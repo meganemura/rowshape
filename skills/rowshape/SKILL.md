@@ -236,7 +236,7 @@ The member is the first shape with exactly one loan, here the member whose name 
 
 - `Rowshape::Hegel.rows(census)` draws from the few shapes that cover every pair of features. `Rowshape::Hegel.rows(census, shapes: census.counts.keys)` draws from every shape.
 - `row.children` holds the number of children to draw, inside the row's class: `2+` draws 2 to 5.
-- Build each generator once, outside `Hegel.test`: `Rowshape::Hegel.rows` chooses the cover each time it is called.
+- A census works out its cover once and keeps it, so a generator can be built inside `Hegel.test` as well as outside.
 - `Member.transaction { ...; raise ActiveRecord::Rollback }` rolls each test case back, so a unique column of one case does not collide with the next. The test's own transaction is not joinable, so this block is a savepoint of its own.
 - A drawn row fills each reference with 1, as a `row` line does. Merge a row the test made, or `nil` where the column allows it, as `"member_id" => member.id` does above. A foreign key refuses 1 with `ActiveRecord::InvalidForeignKey`.
 - Two children drawn in one case can hold the same value. Where a unique index covers a column, merge a value of the same class that differs for each child, such as `.times do |i|` and `"code" => "c#{i}"`. Otherwise the case fails with `ActiveRecord::RecordNotUnique`, and hegeltest spends minutes shrinking a failure that is not the one you look for.

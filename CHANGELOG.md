@@ -26,3 +26,4 @@ First version. rowshape reads a production copy into a file of row shapes that h
 - `absent` prints the pairs whose two features the same two sets of rows hold as one line, the pair that reads the fewest orders, with `echoes=N` for the others. `absent --all` and `Census#absent_lines(all: true)` print every pair.
 - The gem ships the agent skill `skills/rowshape/SKILL.md`. It takes a coding agent from the scan to a decision on each gap line: a failing test that plants the row, a data fix, or chance. The README shows how to link it into an app.
 - Ruby 3.3 or later.
+- `Census#cover` is worked out once per census and kept, so a generator built inside `Hegel.test` no longer chooses the cover again on every test case.

@@ -18,6 +18,16 @@ module Rowshape
   end
 
   class Census
+    @kept: Hash[Symbol, Array[Shape]]
+
+    # A census never changes, so what it works out once, such as its
+    # cover, it keeps. Data freezes the census when it is made, so the
+    # place to keep it in is made first.
+    # @rbs table: Table
+    # @rbs counts: Hash[Shape, Integer]
+    # @rbs return: void
+    def initialize: (table: Table, counts: Hash[Shape, Integer]) -> void
+
     # @rbs table: Table
     # @rbs shapes: Enumerable[Shape]
     # @rbs return: Census
@@ -42,7 +52,9 @@ module Rowshape
 
     # The fewest shapes, found greedily, that hold every observed feature
     # and every observed pair of features. Pairs, not whole rows: the number
-    # of shapes grows with every column, and pairs keep the rows few.
+    # of shapes grows with every column, and pairs keep the rows few. It is
+    # worked out on the first ask and kept: a generator built inside a
+    # property's body asks for it on every test case.
     # @rbs return: Array[Shape]
     def cover: () -> Array[Shape]
 

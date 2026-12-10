@@ -148,7 +148,7 @@ MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_tes
 Expected -1.000011574074074 to be >= 0.
 ```
 
-The failure shrank to one loan, so the member is the first shape that has exactly one, here the member whose name an older version let be empty. The loan is the simplest shape that still fails. The rollback keeps each test case's rows out of the next one. Build each generator once, outside `Hegel.test`: `Rowshape::Hegel.rows` chooses the cover each time it is called.
+The failure shrank to one loan, so the member is the first shape that has exactly one, here the member whose name an older version let be empty. The loan is the simplest shape that still fails. The rollback keeps each test case's rows out of the next one. A census works out its cover once and keeps it, so `Rowshape::Hegel.rows` costs little inside `Hegel.test` too, as in the first example.
 
 The same rows without hegeltest come from `rowshape rows`, one JSON line per covering shape:
 

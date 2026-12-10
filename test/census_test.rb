@@ -111,4 +111,13 @@ class CensusTest < Minitest::Test
     assert_equal ["loans never a x + b y expected=17.8 echoes=1", "loans never c x + rule a:blank expected=1.9 echoes=1"], census.absent_lines(min_expected: 1.5)
     assert_equal 4, census.absent_lines(min_expected: 1.5, all: true).size
   end
+
+  # A generator built inside a property asks for the cover on every test
+  # case, and the census never changes, so the cover is worked out once.
+  def test_a_census_works_out_its_cover_once
+    census = Rowshape::Census.new(table: TABLE, counts: {shape(%w[a x], %w[b x]) => 3, shape(%w[a y], %w[b x]) => 1})
+    assert_same census.cover, census.cover
+    other = census.with(counts: {shape(%w[a x], %w[b y]) => 1})
+    assert_equal [shape(%w[a x], %w[b y])], other.cover
+  end
 end
