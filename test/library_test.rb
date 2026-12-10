@@ -37,28 +37,65 @@ class LibraryTest < Minitest::Test
       "members feature rule name:blank rows=1",
       "members feature rule name:too_long rows=1",
       "members feature rule plan:inclusion rows=1",
-      "members row rule=name:blank {\"name\":\"\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null,\"b\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=fines_cents:less_than_or_equal_to {\"name\":\"a 0\",\"plan\":\"basic\",\"fines_cents\":5001,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=plan:inclusion {\"name\":\"aa\",\"plan\":\"a\",\"fines_cents\":1,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=ok {\"name\":\"a \",\"plan\":\"basic\",\"fines_cents\":0,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=ok {\"name\":\"ああ\",\"plan\":\"plus\",\"fines_cents\":0,\"preferences\":\"\\\"\\\"\",\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=name:too_long {\"name\":\"aaaaaaaaaaaaaaaaaaaaa\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}"
+      "members row rule=name:blank {\"name\":\"\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null,\"b\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"} children={\"loans\":\"1\"}",
+      "members row rule=fines_cents:less_than_or_equal_to {\"name\":\"a 0\",\"plan\":\"basic\",\"fines_cents\":5001,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"} children={\"loans\":\"1\"}",
+      "members row rule=plan:inclusion {\"name\":\"aa\",\"plan\":\"a\",\"fines_cents\":1,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"} children={\"loans\":\"0\"}",
+      "members row rule=ok {\"name\":\"a \",\"plan\":\"basic\",\"fines_cents\":0,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"} children={\"loans\":\"2+\"}",
+      "members row rule=ok {\"name\":\"ああ\",\"plan\":\"plus\",\"fines_cents\":0,\"preferences\":\"\\\"\\\"\",\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"} children={\"loans\":\"0\"}",
+      "members row rule=name:too_long {\"name\":\"aaaaaaaaaaaaaaaaaaaaa\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"} children={\"loans\":\"1\"}"
     ], gap_lines(prod, now)
     assert_empty gap_lines(now, now)
   end
 
-  # A smallest row, loaded the way the database would hand it back, has
-  # the same shape as the rows it stands for, the rule's verdict included.
+  # A smallest row, loaded the way the database would hand it back, with
+  # as many loans as its counts name, has the same shape as the rows it
+  # stands for, the rule's verdict included.
   def test_the_smallest_row_of_each_shape_keeps_its_shape_on_the_real_model
     Library.legacy!
+    loan = Rowshape.scan([Loan]).table("loans").smallest_rows.values.first
     { Member => "members", Loan => "loans" }.each do |model, name|
       census = Rowshape.scan([model]).table(name)
-      features = Rowshape.features(census.table)
-      census.smallest_rows.each do |shape, row|
-        record = model.instantiate(row.transform_values { _1.is_a?(Time) ? _1.iso8601 : _1 })
+      features = Rowshape.features(census.table, count: Rowshape::Source::ActiveRecord.counter(model, census.table.children))
+      census.smallest_rows.each.with_index(1000) do |(shape, row), id|
+        census.children(shape).each do |association, klass|
+          Rowshape::Count.build(association, klass, Rowshape::Kinds::Least).times { Loan.insert!(loan.merge("member_id" => id)) }
+        end
+        record = model.instantiate(row.transform_values { _1.is_a?(Time) ? _1.iso8601 : _1 }.merge("id" => id))
         assert_equal shape, Rowshape::Shape.new(features: features.call([record]).first), row.inspect
       end
     end
+  end
+
+  # Associations of each kind, on the members table: a count reads the
+  # ones one query per batch can count, and keeps an association's scope
+  # but its order.
+  class Patron < ActiveRecord::Base
+    self.table_name = "members"
+    has_many :loans, foreign_key: "member_id"
+    has_many :lost_loans, -> { where(lost: true).order(:title) }, class_name: "Loan", foreign_key: "member_id"
+    has_one :first_loan, class_name: "Loan", foreign_key: "member_id"
+    has_many :titles, through: :loans
+    has_many :notes, as: :subject
+    has_many :loans_since_joining, ->(patron) { where(borrowed_at: patron.created_at..) }, class_name: "Loan", foreign_key: "member_id"
+  end
+
+  def test_a_row_counts_its_children_with_one_query_per_association_and_batch
+    Library.legacy!
+    assert_equal %w[loans lost_loans first_loan], Rowshape::Source::ActiveRecord.table(Patron).children
+    queries = []
+    counting = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << payload[:sql] if payload[:sql].include?("COUNT") }
+    counts = Rowshape.scan([Patron], rule: false).table("members").counts.keys.map { _1.to_h.values_at("loans count", "lost_loans count", "first_loan count") }
+    assert_equal [%w[0 0 0], %w[0 0 0], %w[1 0 1], %w[1 1 1], %w[1 1 1], %w[2+ 1 2+]], counts.sort
+    assert_equal 3, queries.size
+    assert queries.none? { _1.include?("ORDER BY") }, queries.join("\n")
+  ensure
+    ActiveSupport::Notifications.unsubscribe(counting) if counting
+  end
+
+  def test_children_false_counts_no_children
+    file = Rowshape.scan([Member], children: false)
+    assert_empty file.table("members").table.children
+    assert file.table("members").counts.keys.none? { _1.to_h.key?("loans count") }
   end
 
   def test_the_table_the_scan_reads_from_the_models

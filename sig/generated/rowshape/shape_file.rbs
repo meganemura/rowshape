@@ -2,7 +2,8 @@
 
 module Rowshape
   # The one thing that leaves the production copy: for each table, its
-  # columns as the code declares them, and how many rows have each shape.
+  # columns as the code declares them, the associations whose children it
+  # counts, and how many rows have each shape.
   # It holds no value of a row except the values a column's code lists.
   class ShapeFile < Data
     attr_reader tables(): Hash[String, Census]

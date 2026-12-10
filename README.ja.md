@@ -5,7 +5,7 @@ rowshape は、本番のデータベースにはあってテストでは作ら�
 本物の値はデータベースの外に一切出さずに、そうした行の形をテストに渡します。
 
 本番のコピーの各行を、**形** として読みます。
-形とは、列ごとの値の分類(`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など)と、時刻の組ごとの前後(`borrowed_at <=> returned_at after`)です。
+形とは、列ごとの値の分類(`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など)、時刻の組ごとの前後(`borrowed_at <=> returned_at after`)、`has_many` と `has_one` ごとの子の数(`loans count 2+`)です。
 値そのものは含みません。
 rowshape は形ごとの件数をシェイプファイルに残し、そのファイルからテストに次のものを渡します。
 
@@ -56,12 +56,12 @@ members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
 ```
 
 - `feature` の行は確かな差です。
@@ -84,6 +84,8 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fi
   同じ形が持つ特徴とペアは 1 つと数えるので、`nil` の時刻を繰り返すだけの前後で行は増えません。
   行の時刻は、形のすべての前後を守ります。
   `rule=` は、その行を今のバリデーションがどう見るかで、`ok` か、報告された `attribute:error` の並びです。
+  `children=` は、形が持つ子の数の分類です。
+  テストは、行のそばにその数だけ子を作ります。
 
 テストがすべての特徴とペアを持っていれば、`gaps` は何も出さずに 0 で終わります。
 差があれば 1 で終わるので、CI のジョブで走らせられます。
@@ -152,6 +154,8 @@ $ rowshape rows prod.json loans
 
 参照の列は、どの行でも 1 です。
 テストが作った行を指すように書き換えてください。
+子を数えるテーブルでは、各行に `"children"` も付きます。
+`gaps` と同じく、子の数ごとの分類です。
 
 ## 値が分類になるまで
 
@@ -215,7 +219,7 @@ JSON の分類は、ふつうキーを含みません。
 
 ```
 $ rowshape rows test.json members   # scanned with --keys members.preferences
-{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","loans count":"1","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"1"}}
 ```
 
 ### 2 つの時刻の前後
@@ -238,6 +242,27 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 1 つの行の時刻は、順位の順に 1 日から 1 年ほどの間をあけて引きます。
 古い行の値は範囲の端にあることが多いので、整数の選択の半分はいちばん小さいものを取ります。
 
+### 行が持つ子の数
+
+モデルの `has_many` と `has_one` ごとに、形は `<関連> count` という特徴を持ちます。
+分類は `0`、`1`、`2+` のどれかで、子のテーブルのうち外部キーがその行を指す行の数です。
+子が 2 つある `has_one` は `2+` です。
+古いデータには、そうした形もありえます。
+スキャンは、行のバッチごとに、関連 1 つにつきグループ化した問い合わせを 1 回走らせて子を数えます。
+1 行ごとに問い合わせることはありません。
+子のテーブルはほかのテーブルと同じくデフォルトスコープを外して読み、関連自身のスコープは並び順を除いて守ります。
+
+次の 3 種類の関連は、グループ化した問い合わせ 1 回では数えられないので、数えません。
+`through:` の子は、3 つ目のテーブルの行です。
+`as:` の子は、親の id に加えて親の型も持ちます。
+`->(member) { ... }` のようにオーナーを受け取るスコープは、オーナーごとに問い合わせが変わります。
+`children: false` か `--no-children` を付けると、子を数えず、その問い合わせも走らせません。
+
+子の数は列ではないので、形から作った行には入りません。
+ファイルは、数えた関連の名前をテーブルの `children` に残します。
+`gaps` と `rows` は、子の数ごとの分類を行のそばに出します。
+`2+` の最小の数は 2 です。
+
 ## シェイプファイル
 
 ```json
@@ -253,13 +278,14 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
         {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
         {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
       ],
+      "children": ["loans"],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["loans count","2+"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:too_long"]]}
       ]
     }
   }
@@ -271,6 +297,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
   ファイルから件数を足した値は、下限です。
 - 列はコードの宣言で、データではありません。
   データベースから来る値は、`listed` の値と `=value` の分類(どちらもコードがすでに持っています)と、`keys` が true の JSON の列のキー(名前を挙げたのはあなたです)だけです。
+- `children` は、形が数を持つ関連の名前です。
 - テーブルと形は並べ替えてあり、1 行に 1 つの列か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
 
@@ -279,11 +306,11 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ## ほかのコマンド
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
+usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N]
-       rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
+       rowshape results MODEL... [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
 ```
 
 `absent` は、1 つのファイルの中で一度も同じ行にそろわない特徴のペアを並べます。
@@ -311,6 +338,7 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 行の id を含むので、出力はコピーのあるマシンの外に出さないでください。
 
 `--no-rule` を付けると `rule` の特徴を除き、スキャンはバリデーションを走らせません。
+`--no-children` を付けると子の数を除き、スキャンは子のテーブルに問い合わせません。
 
 ## Ruby から使う
 
@@ -324,6 +352,8 @@ members.smallest_rows                  # {shape => row} for the cover
 members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)
 (members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
+
+members.children(shape)                # {"loans" => "2+"}, the class of each child count
 
 Rowshape::Hegel.rows(members)                                  # rows of the cover
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape

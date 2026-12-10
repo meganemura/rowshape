@@ -63,6 +63,13 @@ module Rowshape
     # @rbs return: Hash[String, untyped]
     def row: (Shape shape, ?Kinds::_Choices choose) -> Hash[String, untyped]
 
+    # The class of each child count the shape holds, by association. A
+    # count is no value of the row, so row leaves it out, and a test makes
+    # that many children beside the row.
+    # @rbs shape: Shape
+    # @rbs return: Hash[String, String]
+    def children: (Shape shape) -> Hash[String, String]
+
     # @rbs shapes: Array[Shape]
     # @rbs return: Hash[Shape, Hash[String, untyped]]
     def smallest_rows: (?Array[Shape] shapes) -> Hash[Shape, Hash[String, untyped]]
@@ -140,6 +147,11 @@ module Rowshape
     # @rbs all: bool
     # @rbs return: Array[String]
     def lines: (?all: bool) -> Array[String]
+
+    # The child counts that go beside a row, for a table that counts them.
+    # @rbs shape: Shape
+    # @rbs return: String
+    def beside: (Shape shape) -> String
 
     # The pairs grouped by the shapes that hold them, or each pair alone
     # when all, each group as one pair, its rows, and the number of other

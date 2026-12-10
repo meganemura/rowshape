@@ -7,6 +7,7 @@ require_relative "rowshape/version"
 require_relative "rowshape/column"
 require_relative "rowshape/kinds"
 require_relative "rowshape/order"
+require_relative "rowshape/count"
 require_relative "rowshape/shape"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
@@ -27,15 +28,18 @@ module Rowshape
   # Reads each model's rows, inside the app that holds the copy, into a
   # shape file. Each row becomes its shape, and only the count of each
   # shape is kept. keys names the JSON columns, as "table.column", whose
-  # object keys the shapes keep.
+  # object keys the shapes keep. children: false leaves out how many
+  # children each row has, and the queries that count them.
   # @rbs models: Array[untyped]
   # @rbs rule: bool
   # @rbs keys: Array[String]
+  # @rbs children: bool
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true, keys: [])
-    tables = tables(models, keys:).to_h do |model, table|
+  def self.scan(models, rule: true, keys: [], children: true)
+    tables = tables(models, keys:, children:).to_h do |model, table|
       counts = Hash.new(0) #: Hash[Shape, Integer]
-      Source::ActiveRecord.each_result(model, features(table, rule:)) { counts[Shape.new(features: _1[:key])] += 1 }
+      function = features(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
+      Source::ActiveRecord.each_result(model, function) { counts[Shape.new(features: _1[:key])] += 1 }
       [table.name, Census.new(table:, counts: counts.to_h)]
     end
     ShapeFile.new(tables:)
@@ -46,9 +50,10 @@ module Rowshape
   # otherwise scan for hours and keep no key.
   # @rbs models: Array[untyped]
   # @rbs keys: Array[String]
+  # @rbs children: bool
   # @rbs return: Hash[untyped, Table]
-  def self.tables(models, keys: [])
-    tables = models.to_h { [_1, Source::ActiveRecord.table(_1, keys:)] }
+  def self.tables(models, keys: [], children: true)
+    tables = models.to_h { [_1, Source::ActiveRecord.table(_1, keys:, children:)] }
     kept = tables.values.flat_map { |table| table.columns.select(&:keys).map { "#{table.name}.#{_1.name}" } }
     unknown = keys - kept
     raise Error, "no JSON column #{unknown.join(", ")} in #{tables.values.map(&:name).join(", ")}" unless unknown.empty?
@@ -58,13 +63,21 @@ module Rowshape
 
   # The feature functions of a table as one function of a batch of
   # records, which gives each record its features in the batch's order.
+  # count counts the children of a batch, as Source::ActiveRecord.counter
+  # does; a table that counts children needs it.
   # @rbs table: Table
   # @rbs rule: bool
+  # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
   # @rbs return: ^(Array[Features::_Record]) -> Array[Array[Feature]]
-  def self.features(table, rule: true)
+  def self.features(table, rule: true, count: nil)
     raise Error, "#{table.name} has a column named rule, the name of the rule feature; scan it with rule: false" if rule && table.column(Feature::RULE)
 
     functions = [Features::Columns.new(table)] #: Array[Features::_Function]
+    unless table.children.empty?
+      raise Error, "#{table.name} counts #{table.children.join(", ")}, and no count was given to count them with" unless count
+
+      functions << Features::Children.new(table, count)
+    end
     functions << Features::Rule.new(table) if rule
     lambda do |batch|
       results = functions.map { _1.call(batch) }

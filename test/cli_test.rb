@@ -75,12 +75,12 @@ class CLITest < Minitest::Test
       members feature rule name:blank rows=1
       members feature rule name:too_long rows=1
       members feature rule plan:inclusion rows=1
-      members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-      members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-      members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-      members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-      members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-      members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+      members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+      members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+      members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+      members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"2+"}
+      members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+      members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
     TEXT
 
     out, err, status = rowshape("gaps", prod, now, "--all")
@@ -96,12 +96,12 @@ class CLITest < Minitest::Test
   def test_rows_prints_the_smallest_row_of_each_shape_of_the_cover
     now, = scan("now.json", @now)
     assert_equal [<<~'JSONL', "", 0], rowshape("rows", now, "members")
-      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"in","preferences":"nil","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
-      {"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object 1","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
-      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"min","preferences":"nil","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":0,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
-      {"count":1,"shape":{"name":"len 2+ [ascii digit space]","plan":"=basic","fines_cents":"max","preferences":"nil","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a 0","plan":"basic","fines_cents":5000,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
-      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"min","preferences":"object 1","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
-      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"in","preferences":"object 2+","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"in","preferences":"nil","created_at":"set","updated_at":"set","loans count":"0","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"0"}}
+      {"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object 1","created_at":"set","updated_at":"set","loans count":"1","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"1"}}
+      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"min","preferences":"nil","created_at":"set","updated_at":"set","loans count":"0","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":0,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"0"}}
+      {"count":1,"shape":{"name":"len 2+ [ascii digit space]","plan":"=basic","fines_cents":"max","preferences":"nil","created_at":"set","updated_at":"set","loans count":"1","rule":"ok"},"row":{"name":"a 0","plan":"basic","fines_cents":5000,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"1"}}
+      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"min","preferences":"object 1","created_at":"set","updated_at":"set","loans count":"2+","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"2+"}}
+      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"in","preferences":"object 2+","created_at":"set","updated_at":"set","loans count":"1","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"1"}}
     JSONL
   end
 

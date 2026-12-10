@@ -10,11 +10,11 @@ module Rowshape
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
-      usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
+      usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N]
-             rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
+             rowshape results MODEL... [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
     TEXT
 
     # @rbs argv: Array[String]
@@ -45,11 +45,12 @@ module Rowshape
     # @rbs return: Integer
     def self.scan(args, out)
       rule = !args.delete("--no-rule")
+      children = !args.delete("--no-children")
       keys = keys(args)
       at = args.index("--out") or raise Usage
       path = args.delete_at(at + 1) or raise Usage
       args.delete_at(at)
-      file = Rowshape.scan(models(args), rule:, keys:)
+      file = Rowshape.scan(models(args), rule:, keys:, children:)
       file.write(path)
       out.puts "wrote #{path}"
       file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
@@ -64,7 +65,8 @@ module Rowshape
       path, name = two(args)
       census = Rowshape.load(path).table(name)
       census.smallest_rows.each do |shape, row|
-        out.puts %({"count":#{census.counts.fetch(shape)},"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}})
+        children = %(,"children":#{JSON.generate(census.children(shape))}) unless census.table.children.empty?
+        out.puts %({"count":#{census.counts.fetch(shape)},"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}#{children}})
       end
       0
     end
@@ -106,9 +108,10 @@ module Rowshape
     # @rbs return: Integer
     def self.results(args, out)
       rule = !args.delete("--no-rule")
+      children = !args.delete("--no-children")
       keys = keys(args)
-      Rowshape.tables(models(args), keys:).each do |model, table|
-        function = Rowshape.features(table, rule:)
+      Rowshape.tables(models(args), keys:, children:).each do |model, table|
+        function = Rowshape.features(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
         Source::ActiveRecord.each_result(model, function) do |result|
           out.puts JSON.generate(result.merge(key: result.fetch(:key).map(&:to_a)))
         end

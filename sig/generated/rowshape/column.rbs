@@ -29,18 +29,23 @@ module Rowshape
     def members: () -> [ :name, :kind, :min, :max, :max_length, :listed, :keys ]
   end
 
-  # A table and the columns its shapes describe.
+  # A table, the columns its shapes describe, and children, the
+  # associations whose counts its shapes hold beside the columns. A count
+  # is no column, so the file names the associations: nothing else tells
+  # a reader that "loans count" was counted and not read.
   class Table < Data
     attr_reader name(): String
 
     attr_reader columns(): Array[Column]
 
-    def self.new: (String name, Array[Column] columns) -> instance
-                | (name: String, columns: Array[Column]) -> instance
+    attr_reader children(): Array[String]
 
-    def self.members: () -> [ :name, :columns ]
+    def self.new: (String name, Array[Column] columns, Array[String] children) -> instance
+                | (name: String, columns: Array[Column], children: Array[String]) -> instance
 
-    def members: () -> [ :name, :columns ]
+    def self.members: () -> [ :name, :columns, :children ]
+
+    def members: () -> [ :name, :columns, :children ]
   end
 
   class Table
@@ -48,6 +53,13 @@ module Rowshape
     # says only whether a row was saved again, which a copy and a test
     # database each show at random.
     UNORDERED: Array[String]
+
+    # A table built by hand in a test most often counts no children.
+    # @rbs name: String
+    # @rbs columns: Array[Column]
+    # @rbs children: Array[String]
+    # @rbs return: void
+    def initialize: (name: String, columns: Array[Column], ?children: Array[String]) -> void
 
     # @rbs name: String
     # @rbs return: Column?

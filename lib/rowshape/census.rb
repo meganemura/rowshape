@@ -81,6 +81,19 @@ module Rowshape
       end
     end
 
+    # The class of each child count the shape holds, by association. A
+    # count is no value of the row, so row leaves it out, and a test makes
+    # that many children beside the row.
+    # @rbs shape: Shape
+    # @rbs return: Hash[String, String]
+    def children(shape)
+      classes = shape.to_h
+      table.children.each_with_object({}) do |name, counts| #$ Hash[String, String]
+        klass = classes[Count.name(name)]
+        counts[name] = klass if klass
+      end
+    end
+
     # @rbs shapes: Array[Shape]
     # @rbs return: Hash[Shape, Hash[String, untyped]]
     def smallest_rows(shapes = cover) = shapes.to_h { [_1, row(_1)] }
@@ -181,7 +194,16 @@ module Rowshape
       name = census.table.name
       features.map { |feature, count| "#{name} feature #{feature} rows=#{count}" } +
         groups(all).map { |pair, count, echoes| "#{name} candidate pair #{pair.join(" + ")} rows=#{count}#{" echoes=#{echoes}" if echoes.positive?}" } +
-        shapes.map { |shape| "#{name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}" }
+        shapes.map { |shape| "#{name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}#{beside(shape)}" }
+    end
+
+    # The child counts that go beside a row, for a table that counts them.
+    # @rbs shape: Shape
+    # @rbs return: String
+    def beside(shape)
+      return "" if census.table.children.empty?
+
+      " children=#{JSON.generate(census.children(shape))}"
     end
 
     # The pairs grouped by the shapes that hold them, or each pair alone

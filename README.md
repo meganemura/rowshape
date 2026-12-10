@@ -2,7 +2,7 @@
 
 rowshape finds the rows that your production database holds and your tests never make: rows an older version of the code wrote, manual fixes, imports. It gives the tests those rows' shapes, without any real value leaving the database.
 
-It reads each row of a production copy as a **shape**: for each column, the class of its value (`nil`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, and for each pair of times, their order (`borrowed_at <=> returned_at after`). It keeps the count of each shape in a shape file, and from that file it gives the tests:
+It reads each row of a production copy as a **shape**: for each column, the class of its value (`nil`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, for each pair of times, their order (`borrowed_at <=> returned_at after`), and for each `has_many` and `has_one`, how many children the row has (`loans count 2+`). It keeps the count of each shape in a shape file, and from that file it gives the tests:
 
 - the shapes production has and the tests do not (`rowshape gaps`),
 - the smallest row of each of the few shapes that cover every pair of features (`rowshape rows`),
@@ -46,18 +46,18 @@ members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
 ```
 
 - A `feature` line is certain: production holds a class of a column, or an order of two times, that no row of the tests holds. Here, a loan returned before it was borrowed, and so before the row was created. The `rule` features say what today's validations reject in those rows.
 - A `candidate pair` line names two features that both files hold, but only production holds together. Here, a lost loan that was also returned. A pair is a candidate, not a certainty: a column the tests fill at random on each run (a code, a token) makes pairs come and go.
 - The pairs that the same rows hold are one line. `echoes=3` says that three more pairs name the same rows: here, the orders of the returned time with the other times of the lost loan. The line names the pair that reads the fewest orders, because an order with a `nil` time only repeats the `nil`. `gaps --all` prints each pair on a line of its own.
-- A `row` line is the smallest row of one shape. The shapes are chosen greedily, a shape that alone holds a feature or a pair first, so that a few rows show every gap. Features and pairs that the same shapes hold count once, so the orders that repeat a `nil` time add no row. Its times keep every order of the shape. `rule=` is what today's validations say about the row: `ok`, or each `attribute:error` they report.
+- A `row` line is the smallest row of one shape. The shapes are chosen greedily, a shape that alone holds a feature or a pair first, so that a few rows show every gap. Features and pairs that the same shapes hold count once, so the orders that repeat a `nil` time add no row. Its times keep every order of the shape. `rule=` is what today's validations say about the row: `ok`, or each `attribute:error` they report. `children=` is the class of each child count of the shape: a test makes that many children beside the row.
 
 `gaps` prints nothing and exits 0 when the tests hold every feature and pair. It exits 1 when there is a gap, so a CI job can run it.
 
@@ -113,7 +113,7 @@ $ rowshape rows prod.json loans
 {"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"<min","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"renewals:greater_than_or_equal_to"},"row":{"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
 ```
 
-A reference column holds 1 in every row. Point it at a row the test made.
+A reference column holds 1 in every row. Point it at a row the test made. For a table that counts children, each line also has `"children"`, the class of each count, as `gaps` prints it.
 
 ## How a value becomes a class
 
@@ -148,7 +148,7 @@ Name only a column whose keys the code writes. In a column keyed by people's dat
 
 ```
 $ rowshape rows test.json members   # scanned with --keys members.preferences
-{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","loans count":"1","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"1"}}
 ```
 
 ### The order of two times
@@ -158,6 +158,14 @@ For each pair of time columns, in column order, a shape holds a feature `a <=> b
 A row of a shape gets all its times at once. The orders put the times in ranks, `same` holding two times on one rank, and each rank is a day and a second after the one before it, from 2000-01-01 00:00:00 UTC. A date column keeps the day and a time-of-day column keeps the time, so either keeps the order once the row is written. A shape whose orders no row can have, such as a cycle of `before`, raises `Rowshape::Unsatisfiable` rather than build a row of another shape. A shape read from real rows never does.
 
 The generator draws other values of the same class: an integer anywhere in its band (an open end stops at the 4-byte range), a string of the band's length and character kinds, a time from 2000 on, and the times of a row a day to a year apart in the order of their ranks. Half of its integer choices take the least one, because an old row's value tends to sit at the edge of its band.
+
+### How many children a row has
+
+For each `has_many` and `has_one` of the model, a shape holds a feature `<association> count` with the class `0`, `1`, or `2+`: the rows of the child table whose foreign key names the row. A `has_one` with two children is `2+`, a shape that old data can have. The scan counts the children of each batch of rows with one grouped query per association, never one per row. It reads the child table as it reads any table, without the default scope, and keeps the association's own scope but its order.
+
+Three kinds of association are not counted, because one grouped query cannot count them: `through:`, whose children are rows of a third table; `as:`, whose children name the parent's type as well; and a scope that takes the owner, such as `->(member) { ... }`. `children: false` and `--no-children` count no children and run none of those queries.
+
+A count is not a column, so a row built from a shape leaves it out. The file names the associations it counted as the table's `children`, and `gaps` and `rows` print the class of each count beside the row. The smallest count of `2+` is 2.
 
 ## The shape file
 
@@ -174,13 +182,14 @@ The generator draws other values of the same class: an integer anywhere in its b
         {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
         {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
       ],
+      "children": ["loans"],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["loans count","2+"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:too_long"]]}
       ]
     }
   }
@@ -189,6 +198,7 @@ The generator draws other values of the same class: an integer anywhere in its b
 
 - **A count under 5 is written as 1.** A rare shape can point at one person, and a count from 1 to 4 adds nothing to "rare". A sum of counts from the file is a lower bound.
 - The columns are the code's declarations, not the data. The only values from the database are the `listed` values and the `=value` classes, which the code already holds, and the keys of a JSON column whose `keys` is true, which you named.
+- `children` names the associations whose counts the shapes hold.
 - Tables and shapes are sorted, one column or shape per line, so the diff of two scans reads line by line.
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
@@ -196,11 +206,11 @@ The generator draws other values of the same class: an integer anywhere in its b
 ## Other commands
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
+usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N]
-       rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
+       rowshape results MODEL... [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
 ```
 
 `absent` lists pairs of features that never occur together in one file, although both are common enough that they would if they were independent. Such a pair is often a rule the code keeps without saying so, and a test can ask whether the code depends on it. Two features that read a common column are never paired, so an order of `returned_at` and `returned_at nil`, impossible by construction, is not listed. `--min-expected` is the least count the pair would have if the two features were independent (default 5). From the library's `test.json`:
@@ -218,7 +228,7 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 
 `results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
-`--no-rule` leaves out the `rule` feature, so the scan does not run the validations.
+`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables.
 
 ## Ruby
 
@@ -232,6 +242,8 @@ members.smallest_rows                  # {shape => row} for the cover
 members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)
 (members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
+
+members.children(shape)                # {"loans" => "2+"}, the class of each child count
 
 Rowshape::Hegel.rows(members)                                  # rows of the cover
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape

@@ -1,0 +1,34 @@
+# Generated from lib/rowshape/count.rb with RBS::Inline
+
+module Rowshape
+  # How many children a row has through one association: the feature that
+  # reads other rows. Both directions live here, as a column kind's do in
+  # Kinds, so the smallest count and a drawn one come from the same code.
+  # A count is not a value of the row, so a built row leaves it out, and a
+  # test makes that many children.
+  module Count
+    SUFFIX: String
+
+    # The same bands as a JSON container's size: code most often branches
+    # on none, one, and many.
+    MANY: String
+
+    # How far past 2 a drawn count of 2+ runs. A test makes each child it
+    # is told to, so a wide band would make every case slow.
+    SPAN: Integer
+
+    # @rbs association: String
+    # @rbs return: String
+    def self.name: (String association) -> String
+
+    # @rbs count: Integer
+    # @rbs return: String
+    def self.classify: (Integer count) -> String
+
+    # @rbs association: String
+    # @rbs klass: String
+    # @rbs choose: Kinds::_Choices
+    # @rbs return: Integer
+    def self.build: (String association, String klass, Kinds::_Choices choose) -> Integer
+  end
+end

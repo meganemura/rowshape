@@ -15,11 +15,48 @@ module Rowshape
       # would take the clock's time when a test writes it.
       # @rbs model: untyped
       # @rbs keys: Array[String]
+      # @rbs children: bool
       # @rbs return: Table
-      def self.table(model, keys: [])
+      def self.table(model, keys: [], children: true)
         references = model.reflect_on_all_associations(:belongs_to).map { _1.foreign_key.to_s }
         columns = model.columns.reject { _1.name == model.primary_key }
-        Table.new(name: model.table_name, columns: columns.map { column(model, _1, references, keys) })
+        Table.new(name: model.table_name, columns: columns.map { column(model, _1, references, keys) }, children: children ? counted(model).map { _1.name.to_s } : [])
+      end
+
+      # The has_many and has_one associations whose children a row counts.
+      # One grouped query per batch counts them, so an association that
+      # such a query cannot read is left out: through, whose children are
+      # rows of a third table; as:, whose children name their parent's type
+      # too; and a scope that takes the owner, which is another query for
+      # every row.
+      # @rbs model: untyped
+      # @rbs return: Array[untyped]
+      def self.counted(model)
+        model.reflect_on_all_associations.select do |reflection|
+          %i[has_many has_one].include?(reflection.macro) && !reflection.through_reflection? && !reflection.options[:as] && !reflection.scope&.arity&.positive?
+        end
+      end
+
+      # A function that counts the children of a batch of +model+'s records
+      # through each association +names+ names, in the batch's order: one
+      # grouped count per association and batch, never one per row. It reads
+      # the child table as the scan reads a table, without its default
+      # scope, and keeps the association's own scope but its order, which a
+      # grouped count cannot take on Postgres.
+      # @rbs model: untyped
+      # @rbs names: Array[String]
+      # @rbs return: ^(Array[untyped]) -> Hash[String, Array[Integer]]
+      def self.counter(model, names)
+        reflections = names.map { |name| model.reflect_on_association(name) or raise Error, "#{model.table_name} has no association #{name}" }
+        lambda do |batch|
+          reflections.to_h do |reflection|
+            owners = batch.map { _1.read_attribute(reflection.active_record_primary_key) }
+            children = reflection.klass.unscoped
+            children = reflection.scope_for(children).unscope(:order) if reflection.scope
+            counts = children.where(reflection.foreign_key => owners.compact.uniq).group(reflection.foreign_key).count
+            [reflection.name.to_s, owners.map { counts.fetch(_1, 0) }]
+          end
+        end
       end
 
       # Each row of +model+ in id order, as {table:, id:, key:}. +function+

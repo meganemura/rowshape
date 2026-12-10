@@ -14,8 +14,30 @@ module Rowshape
       # would take the clock's time when a test writes it.
       # @rbs model: untyped
       # @rbs keys: Array[String]
+      # @rbs children: bool
       # @rbs return: Table
-      def self.table: (untyped model, ?keys: Array[String]) -> Table
+      def self.table: (untyped model, ?keys: Array[String], ?children: bool) -> Table
+
+      # The has_many and has_one associations whose children a row counts.
+      # One grouped query per batch counts them, so an association that
+      # such a query cannot read is left out: through, whose children are
+      # rows of a third table; as:, whose children name their parent's type
+      # too; and a scope that takes the owner, which is another query for
+      # every row.
+      # @rbs model: untyped
+      # @rbs return: Array[untyped]
+      def self.counted: (untyped model) -> Array[untyped]
+
+      # A function that counts the children of a batch of +model+'s records
+      # through each association +names+ names, in the batch's order: one
+      # grouped count per association and batch, never one per row. It reads
+      # the child table as the scan reads a table, without its default
+      # scope, and keeps the association's own scope but its order, which a
+      # grouped count cannot take on Postgres.
+      # @rbs model: untyped
+      # @rbs names: Array[String]
+      # @rbs return: ^(Array[untyped]) -> Hash[String, Array[Integer]]
+      def self.counter: (untyped model, Array[String] names) -> ^(Array[untyped]) -> Hash[String, Array[Integer]]
 
       # Each row of +model+ in id order, as {table:, id:, key:}. +function+
       # takes each batch of records and gives one key per record, in order.

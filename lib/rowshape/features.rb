@@ -6,9 +6,9 @@ module Rowshape
   # in the batch's order, and a row's shape is the features of every
   # function in order. A function takes the batch, not one record, so one
   # that reads other tables says so in its signature and asks once per
-  # batch, never once per row. Columns and Rule read each record alone; a
-  # further function (the branches a method takes on the row) is one more
-  # object with the same call.
+  # batch, never once per row. Columns and Rule read each record alone, and
+  # Children reads other tables; a further function (the branches a method
+  # takes on the row) is one more object with the same call.
   module Features
     # @rbs!
     #   interface _Record
@@ -42,6 +42,33 @@ module Rowshape
       # @rbs return: Array[Feature]
       def of(raw)
         @table.columns.map { |column| Feature.new(column: column.name, klass: Kinds.classify(column, raw[column.name])) } + Order.features(@table, raw)
+      end
+    end
+
+    # How many children each record has through each association its table
+    # counts. +count+ is the one part that queries: it counts the children
+    # of the whole batch, one grouped query per association, and gives the
+    # counts in the batch's order. It comes from the source, so this class
+    # reads no database itself.
+    class Children
+      # @rbs @children: Array[String]
+      # @rbs @count: ^(Array[_Record]) -> Hash[String, Array[Integer]]
+
+      # @rbs table: Table
+      # @rbs count: ^(Array[_Record]) -> Hash[String, Array[Integer]]
+      # @rbs return: void
+      def initialize(table, count)
+        @children = table.children
+        @count = count
+      end
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[Feature]]
+      def call(batch)
+        counts = @count.call(batch)
+        batch.each_index.map do |at|
+          @children.map { |name| Feature.new(column: Count.name(name), klass: Count.classify(counts.fetch(name).fetch(at))) }
+        end
       end
     end
 

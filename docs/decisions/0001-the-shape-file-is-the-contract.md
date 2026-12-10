@@ -10,7 +10,7 @@ A first version passed ActiveRecord models from stage to stage: the scan, the co
 
 ## Decision
 
-**The shape file is the only thing that crosses from the copy to the tests.** `rowshape scan` runs in the app, against the copy, with writes refused. It writes JSON: each table's columns, as the code declares them, and each shape with its count. Everything after the scan reads that file and nothing else: the cover, the smallest rows, the hegeltest generator, and the gaps. These are pure functions over `Data` objects, and they run in a test process with no database.
+**The shape file is the only thing that crosses from the copy to the tests.** `rowshape scan` runs in the app, against the copy, with writes refused. It writes JSON: each table's columns, as the code declares them, the associations whose children it counts, and each shape with its count. Everything after the scan reads that file and nothing else: the cover, the smallest rows, the hegeltest generator, and the gaps. These are pure functions over `Data` objects, and they run in a test process with no database.
 
 The layout is stable: tables, columns, and shapes in one order, and one column or shape per line, so a diff of two scans reads as what changed. A count under 5 is written as 1. A rare shape can point at one person, and the count adds nothing to "rare".
 
@@ -23,7 +23,7 @@ The second exception is the keys of a JSON object. Keys are names the code write
 ## Consequences
 
 - The file is safe to commit after a person has read it. The only values in it are the listed ones and the keys of the columns a person named, and the README says to read the file before committing it.
-- A bug that needs one value inside a class (one exact name) is not found by the smallest rows. `Rowshape::Hegel.rows` draws other values inside each class, which covers part of that. The rest needs another feature function: `Features::_Function` is the seam, and a third function, such as the branches a method takes on a row, adds no new stage.
+- A bug that needs one value inside a class (one exact name) is not found by the smallest rows. `Rowshape::Hegel.rows` draws other values inside each class, which covers part of that. The rest needs another feature function: `Features::_Function` is the seam. `Children`, the third, counts each row's children with one grouped query per batch and added no new stage. A fourth, such as the branches a method takes on a row, adds none either.
 - A bug that needs three features at once can fall outside the pair cover. `Rowshape::Hegel.rows(census, shapes: census.counts.keys)` draws from every shape the file holds.
 - Counts summed from the file are lower bounds.
 - A change to the layout or to the meaning of a class changes `ShapeFile::VERSION`, and `Rowshape.load` refuses a file of another version.

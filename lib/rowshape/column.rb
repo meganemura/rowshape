@@ -17,10 +17,14 @@ module Rowshape
     :keys #: bool
   )
 
-  # A table and the columns its shapes describe.
+  # A table, the columns its shapes describe, and children, the
+  # associations whose counts its shapes hold beside the columns. A count
+  # is no column, so the file names the associations: nothing else tells
+  # a reader that "loans count" was counted and not read.
   Table = Data.define(
     :name, #: String
-    :columns #: Array[Column]
+    :columns, #: Array[Column]
+    :children #: Array[String]
   )
 
   class Table
@@ -28,6 +32,13 @@ module Rowshape
     # says only whether a row was saved again, which a copy and a test
     # database each show at random.
     UNORDERED = %w[created_at updated_at].freeze #: Array[String]
+
+    # A table built by hand in a test most often counts no children.
+    # @rbs name: String
+    # @rbs columns: Array[Column]
+    # @rbs children: Array[String]
+    # @rbs return: void
+    def initialize(name:, columns:, children: []) = super
 
     # @rbs name: String
     # @rbs return: Column?

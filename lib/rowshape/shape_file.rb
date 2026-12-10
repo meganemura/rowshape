@@ -5,7 +5,8 @@ require "json"
 
 module Rowshape
   # The one thing that leaves the production copy: for each table, its
-  # columns as the code declares them, and how many rows have each shape.
+  # columns as the code declares them, the associations whose children it
+  # counts, and how many rows have each shape.
   # It holds no value of a row except the values a column's code lists.
   ShapeFile = Data.define(
     :tables #: Hash[String, Census]
@@ -28,7 +29,7 @@ module Rowshape
       raise Error, "not a rowshape file: version #{data["version"].inspect}, expected #{VERSION}" unless data.is_a?(Hash) && data["version"] == VERSION
 
       tables = data.fetch("tables").to_h do |name, entry|
-        table = Table.new(name:, columns: entry.fetch("columns").map { column(_1) })
+        table = Table.new(name:, columns: entry.fetch("columns").map { column(_1) }, children: entry.fetch("children").map { String(_1) })
         counts = entry.fetch("shapes").to_h do |shape|
           [Shape.new(features: shape.fetch("features").map { |column, klass| Feature.new(column: String(column), klass: String(klass)) }), Integer(shape.fetch("count"))]
         end
@@ -64,7 +65,8 @@ module Rowshape
         shapes = census.counts.sort_by { |shape, _| shape.key }.map do |shape, count|
           "        #{JSON.generate({count: count < FLOOR ? 1 : count, features: shape.key})}"
         end
-        "    #{JSON.generate(name)}: {\n      \"columns\": #{list(columns, 6)},\n      \"shapes\": #{list(shapes, 6)}\n    }"
+        children = JSON.generate(census.table.children)
+        "    #{JSON.generate(name)}: {\n      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"shapes\": #{list(shapes, 6)}\n    }"
       end
       "{\n  \"version\": #{VERSION},\n  \"tables\": #{entries.empty? ? "{}" : "{\n#{entries.join(",\n")}\n  }"}\n}\n"
     end

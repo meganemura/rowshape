@@ -14,7 +14,7 @@ class ShapeFileTest < Minitest::Test
         klasses = text(max_size: 8)
         counts = tc.draw(arrays(tuples(arrays(klasses, min_size: columns.size, max_size: columns.size), integers(min_value: 1, max_value: 100)), max_size: 6))
           .to_h { |row, count| [Rowshape::Shape.new(features: columns.zip(row).map { |column, klass| feature(column.name, klass) }), count] }
-        [name, Rowshape::Census.new(table: Rowshape::Table.new(name:, columns:), counts:)]
+        [name, Rowshape::Census.new(table: Rowshape::Table.new(name:, columns:, children: tc.draw(arrays(text(min_size: 1, max_size: 6), max_size: 2)).uniq), counts:)]
       end
       file = Rowshape::ShapeFile.new(tables:)
       assert_equal floored(file), Rowshape::ShapeFile.parse(file.to_json)
@@ -33,6 +33,7 @@ class ShapeFileTest < Minitest::Test
               {"name":"renewals","kind":"integer","min":0,"max":3,"max_length":null,"listed":null,"keys":false},
               {"name":"title","kind":"string","min":null,"max":null,"max_length":40,"listed":null,"keys":false}
             ],
+            "children": [],
             "shapes": [
               {"count":1,"features":[["renewals","<min"],["title","len 1 [ja]"]]},
               {"count":12,"features":[["renewals","in"],["title","len 2+ [ascii]"]]}
