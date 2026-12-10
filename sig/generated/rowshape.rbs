@@ -31,11 +31,12 @@ module Rowshape
   # @rbs return: Hash[untyped, Table]
   def self.tables: (Array[untyped] models, ?keys: Array[String]) -> Hash[untyped, Table]
 
-  # The feature functions of a table as one function of a record.
+  # The feature functions of a table as one function of a batch of
+  # records, which gives each record its features in the batch's order.
   # @rbs table: Table
   # @rbs rule: bool
-  # @rbs return: ^(Features::_Record) -> Array[Feature]
-  def self.features: (Table table, ?rule: bool) -> ^(Features::_Record) -> Array[Feature]
+  # @rbs return: ^(Array[Features::_Record]) -> Array[Array[Feature]]
+  def self.features: (Table table, ?rule: bool) -> ^(Array[Features::_Record]) -> Array[Array[Feature]]
 
   # @rbs path: String
   # @rbs return: ShapeFile

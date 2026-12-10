@@ -56,16 +56,20 @@ module Rowshape
     tables
   end
 
-  # The feature functions of a table as one function of a record.
+  # The feature functions of a table as one function of a batch of
+  # records, which gives each record its features in the batch's order.
   # @rbs table: Table
   # @rbs rule: bool
-  # @rbs return: ^(Features::_Record) -> Array[Feature]
+  # @rbs return: ^(Array[Features::_Record]) -> Array[Array[Feature]]
   def self.features(table, rule: true)
     raise Error, "#{table.name} has a column named rule, the name of the rule feature; scan it with rule: false" if rule && table.column(Feature::RULE)
 
     functions = [Features::Columns.new(table)] #: Array[Features::_Function]
     functions << Features::Rule.new(table) if rule
-    ->(record) { functions.flat_map { _1.call(record) } }
+    lambda do |batch|
+      results = functions.map { _1.call(batch) }
+      batch.each_index.map { |at| results.flat_map { _1.fetch(at) } }
+    end
   end
 
   # @rbs path: String

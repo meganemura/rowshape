@@ -2,10 +2,13 @@
 # frozen_string_literal: true
 
 module Rowshape
-  # A feature function turns one record into features, and a row's shape
-  # is the features of every function in order. Columns and Rule ship; a
-  # third (the branches a method takes on the row) is one more object with
-  # the same call.
+  # A feature function turns a batch of records into the features of each,
+  # in the batch's order, and a row's shape is the features of every
+  # function in order. A function takes the batch, not one record, so one
+  # that reads other tables says so in its signature and asks once per
+  # batch, never once per row. Columns and Rule read each record alone; a
+  # further function (the branches a method takes on the row) is one more
+  # object with the same call.
   module Features
     # @rbs!
     #   interface _Record
@@ -15,7 +18,7 @@ module Rowshape
     #   end
     #
     #   interface _Function
-    #     def call: (_Record record) -> Array[Feature]
+    #     def call: (Array[_Record] batch) -> Array[Array[Feature]]
     #   end
 
     # The class of each column's stored value, then the order of each pair
@@ -31,9 +34,9 @@ module Rowshape
         @table = table
       end
 
-      # @rbs record: _Record
-      # @rbs return: Array[Feature]
-      def call(record) = of(record.attributes_before_type_cast)
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[Feature]]
+      def call(batch) = batch.map { of(_1.attributes_before_type_cast) }
 
       # @rbs raw: Hash[String, untyped]
       # @rbs return: Array[Feature]
@@ -55,9 +58,9 @@ module Rowshape
         @columns = table.columns.map(&:name)
       end
 
-      # @rbs record: _Record
-      # @rbs return: Array[Feature]
-      def call(record) = [Feature.new(column: Feature::RULE, klass: verdict(record))]
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[Feature]]
+      def call(batch) = batch.map { [Feature.new(column: Feature::RULE, klass: verdict(_1))] }
 
       private
 

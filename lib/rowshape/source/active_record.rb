@@ -22,18 +22,18 @@ module Rowshape
         Table.new(name: model.table_name, columns: columns.map { column(model, _1, references, keys) })
       end
 
-      # Each row of +model+ in id order, as {table:, id:, key:} with key the
-      # result of +function+ on the record. A tool that compares the copy
-      # before and after a change reads the same stream with its own
-      # function.
+      # Each row of +model+ in id order, as {table:, id:, key:}. +function+
+      # takes each batch of records and gives one key per record, in order.
+      # A tool that compares the copy before and after a change reads the
+      # same stream with its own function.
       # @rbs model: untyped
-      # @rbs function: ^(untyped) -> untyped
+      # @rbs function: ^(Array[untyped]) -> Array[untyped]
       # @rbs &block: (Hash[Symbol, untyped]) -> void
       # @rbs return: void
       def self.each_result(model, function, &block)
         ::ActiveRecord::Base.while_preventing_writes do
-          model.unscoped.find_each do |record|
-            block.call({table: model.table_name, id: record.id, key: function.call(record)})
+          model.unscoped.find_in_batches do |batch|
+            batch.zip(function.call(batch)) { |record, key| block.call({table: model.table_name, id: record.id, key:}) }
           end
         end
       end

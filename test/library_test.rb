@@ -59,7 +59,7 @@ class LibraryTest < Minitest::Test
       features = Rowshape.features(census.table)
       census.smallest_rows.each do |shape, row|
         record = model.instantiate(row.transform_values { _1.is_a?(Time) ? _1.iso8601 : _1 })
-        assert_equal shape, Rowshape::Shape.new(features: features.call(record)), row.inspect
+        assert_equal shape, Rowshape::Shape.new(features: features.call([record]).first), row.inspect
       end
     end
   end
@@ -98,7 +98,7 @@ class LibraryTest < Minitest::Test
 
   def test_each_result_streams_ids_and_keys_in_id_order
     results = []
-    Rowshape::Source::ActiveRecord.each_result(Loan, ->(loan) { loan.title }) { results << _1 }
+    Rowshape::Source::ActiveRecord.each_result(Loan, ->(batch) { batch.map(&:title) }) { results << _1 }
     assert_equal [1, 2, 3, 4, 5], results.map { _1[:id] }
     assert_equal({table: "loans", id: 1, key: "Dune"}, results.first)
   end

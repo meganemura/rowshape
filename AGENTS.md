@@ -15,7 +15,7 @@ The design record is in `docs/decisions/`. Read it before you change the shape.
 - `lib/rowshape/kinds.rb` is the registry of column kinds. Each entry owns `classify` (a stored value to its class) and `build` (a class to a value, through a `_Choices`). `Kinds::Least` makes the smallest value, and `Rowshape::Hegel::Draws` draws one, so both stay inside the class by construction.
 - `lib/rowshape/order.rb` holds the order of two times in a row, the one feature that reads two columns: `Order.features` reads it, and `Order.times` builds a shape's times in ranks, for `Least` and for `Draws` alike. `Table#time_pairs` names the pairs.
 - `lib/rowshape/shape.rb` holds `Feature` and `Shape`. `census.rb` holds `Census` (counts, cover, absent pairs, rows) and `Gap`. `shape_file.rb` writes and reads the JSON file.
-- `lib/rowshape/features.rb` holds the feature functions: `Columns` and `Rule`. A third is one more object with the same `call`.
+- `lib/rowshape/features.rb` holds the feature functions: `Columns` and `Rule`. A function takes a batch of records and gives the features of each, so one that reads other tables asks once per batch. A third is one more object with the same `call`.
 - `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model and reads the rows with writes refused.
 - `lib/rowshape/hegel.rb` is the hegeltest adapter and the one file that requires `hegel`.
 - `test/fixtures/library/` is an invented library app (members and loans) with `Library.today!` and `Library.legacy!`, the rows older code left. The README's output comes from it.

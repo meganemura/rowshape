@@ -17,15 +17,15 @@ module Rowshape
       # @rbs return: Table
       def self.table: (untyped model, ?keys: Array[String]) -> Table
 
-      # Each row of +model+ in id order, as {table:, id:, key:} with key the
-      # result of +function+ on the record. A tool that compares the copy
-      # before and after a change reads the same stream with its own
-      # function.
+      # Each row of +model+ in id order, as {table:, id:, key:}. +function+
+      # takes each batch of records and gives one key per record, in order.
+      # A tool that compares the copy before and after a change reads the
+      # same stream with its own function.
       # @rbs model: untyped
-      # @rbs function: ^(untyped) -> untyped
+      # @rbs function: ^(Array[untyped]) -> Array[untyped]
       # @rbs &block: (Hash[Symbol, untyped]) -> void
       # @rbs return: void
-      def self.each_result: (untyped model, ^(untyped) -> untyped function) { (Hash[Symbol, untyped]) -> void } -> void
+      def self.each_result: (untyped model, ^(Array[untyped]) -> Array[untyped] function) { (Hash[Symbol, untyped]) -> void } -> void
 
       # @rbs model: untyped
       # @rbs column: untyped
