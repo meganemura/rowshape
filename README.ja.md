@@ -5,7 +5,8 @@ rowshape は、本番のデータベースにはあってテストでは作ら�
 本物の値はデータベースの外に一切出さずに、そうした行の形をテストに渡します。
 
 本番のコピーの各行を、**形** として読みます。
-形とは、列ごとの値の分類(`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など)で、値そのものは含みません。
+形とは、列ごとの値の分類(`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など)と、時刻の組ごとの前後(`borrowed_at <=> returned_at after`)です。
+値そのものは含みません。
 rowshape は形ごとの件数をシェイプファイルに残し、そのファイルからテストに次のものを渡します。
 
 - 本番にはあってテストには無い形(`rowshape gaps`)
@@ -25,9 +26,9 @@ bundle exec rowshape gaps prod.json test.json
 ```
 
 次の出力は、`test/fixtures/library` で実際に走らせたものです。
-これは架空の図書館アプリで、会員(名前、プラン、延滞料)と貸し出し(書名、延長回数、紛失、返却日時)を持ちます。
+これは架空の図書館アプリで、会員(名前、プラン、延滞料)と貸し出し(書名、延長回数、紛失、貸出日時、返却日時)を持ちます。
 このアプリの `config/environment.rb` は、`DATABASE_URL` の代わりに `LIBRARY_DATABASE` からデータベースのパスを読みます。
-本番のコピーでは、11 行のうち 7 行が、今のコードでは作られない形で古いコードに残されています。
+本番のコピーでは、11 行のうち 8 行が、今のコードでは作られない形で古いコードに残されています。
 
 ```
 wrote prod.json
@@ -36,11 +37,18 @@ members rows=6 shapes=6
 ```
 
 ```
+loans feature borrowed_at <=> returned_at after rows=1
 loans feature renewals <min rows=1
+loans feature returned_at <=> created_at before rows=1
+loans feature returned_at <=> updated_at before rows=1
 loans feature rule renewals:greater_than_or_equal_to rows=1
+loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
 loans candidate pair lost true + returned_at set rows=1
-loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"returned_at":null}
-loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":"2000-01-01T00:00:00Z"}
+loans candidate pair lost true + returned_at <=> created_at after rows=1
+loans candidate pair lost true + returned_at <=> updated_at same rows=1
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
+loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
+loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
 members feature fines_cents >max rows=1
 members feature name empty rows=1
 members feature name len 2+ [ascii] pad rows=1
@@ -50,15 +58,16 @@ members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0}
+members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
 ```
 
 - `feature` の行は確かな差です。
-  本番には、テストのどの行にも無い分類の値を持つ列があります。
+  本番には、テストのどの行にも無い分類の値を持つ列か、テストのどの行にも無い 2 つの時刻の前後があります。
+  ここでは、借りる前に返された貸し出しで、行を作る前に返されたことにもなります。
   `rule` の特徴は、その行を今のバリデーションがどう拒むかを示します。
 - `candidate pair` の行は、どちらのファイルにもある 2 つの特徴が、本番でだけ同じ行にそろっていることを示します。
   ここでは、紛失したのに返却もされた貸し出しです。
@@ -66,6 +75,7 @@ members row rule=ok {"name":"a ","plan":"basic","fines_cents":0}
   テストが走るたびにランダムに埋める列(コードやトークン)があると、ペアは出たり消えたりします。
 - `row` の行は、1 つの形の最小の行です。
   形は貪欲法で選ぶので、少ない行ですべての差が見えます。
+  行の時刻は、形のすべての前後を守ります。
   `rule=` は、その行を今のバリデーションがどう見るかで、`ok` か、報告された `attribute:error` の並びです。
 
 テストがすべての特徴とペアを持っていれば、`gaps` は何も出さずに 0 で終わります。
@@ -104,15 +114,15 @@ end
 `prod.json` の形では、古い版が空の名前を許した会員で落ちます。
 
 ```
-Falsified after 4 test cases (0 discarded):
+Falsified after 8 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1}
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AAIAAAAACgEAAAACAQA="
+    reproduce_failure: "AAMAAAAACgEAAAACAQABAA=="
 ...
 NoMethodError: undefined method `upcase' for nil
-    library.rb:15:in `initial'
+    member_test.rb:6:in `initial'
 ```
 
 `Model.instantiate` は、データベースから読んだときと同じやり方でレコードを作ります。
@@ -126,11 +136,11 @@ hegeltest を使わずに同じ行を得るには `rowshape rows` を使いま�
 
 ```
 $ rowshape rows prod.json loans
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","returned_at":"set","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"returned_at":"2000-01-01T00:00:00Z"}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","returned_at":"nil","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":null}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"<min","lost":"false","returned_at":"nil","rule":"renewals:greater_than_or_equal_to"},"row":{"member_id":1,"title":"ああ","renewals":-1,"lost":false,"returned_at":null}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [digit]","renewals":"in","lost":"true","returned_at":"nil","rule":"ok"},"row":{"member_id":1,"title":"00","renewals":1,"lost":true,"returned_at":null}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","returned_at":"set","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":"2000-01-01T00:00:00Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"after","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"before","returned_at <=> updated_at":"before","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"<min","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"renewals:greater_than_or_equal_to"},"row":{"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"before","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"after","returned_at <=> updated_at":"same","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [digit]","renewals":"in","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"00","renewals":1,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
 ```
 
 参照の列は、どの行でも 1 です。
@@ -163,13 +173,29 @@ $ rowshape rows prod.json loans
   `0`、`"0"`、`"f"`、`"false"`、`"off"` は false です。
 - メソッドやラムダで書いた範囲は、範囲として扱いません。
   走らせるまでコードの事実にならないからです。
-- `created_at`、`updated_at`、主キーは除きます。
+- 主キーは除きます。
 - `rule` の特徴は、`ok` か、今のバリデーションがその行の列について報告する `attribute:error` を並べたものです。
   `taken` と関連のエラーは、ほかの行によるので除きます。
   バリデーションが例外を出したときは `raised ErrorClass` になります。
 
+### 2 つの時刻の前後
+
+時刻の列の組ごとに、列の順で、形は `a <=> b` という特徴を持ちます。
+分類は `before`、`same`、`after` のどれかで、どちらかの時刻が `nil` か `not time` なら `n/a` です。
+除く組は `created_at` と `updated_at` の 1 つだけです。
+Rails は作るときに両方を、そのあとは `updated_at` だけを書くので、この 2 つの前後は行がもう一度保存されたかどうかしか伝えません。
+2 つのどちらも、ほかのすべての時刻とは組にします。
+
+形の行は、すべての時刻を一度に作ります。
+前後から時刻を順位に並べ、`same` の 2 つは同じ順位に置き、各順位を 1 つ前の順位の 1 日と 1 秒あとにします。
+最初の順位は 2000-01-01 00:00:00 UTC です。
+date の列は日を、time の列は時刻を残すので、行を書き込んだあとも前後はどちらでも保たれます。
+どの行も持てない前後を持つ形、たとえば `before` が輪になる形では、別の形の行を作る代わりに `Rowshape::Unsatisfiable` を出します。
+本物の行から読んだ形では、これは起きません。
+
 ジェネレーターは、同じ分類のほかの値も引きます。
 整数は範囲のどこからでも引き(上下が開いた範囲は 4 バイトの範囲で止めます)、文字列はその長さと文字の種類で引き、時刻は 2000 年以降から引きます。
+1 つの行の時刻は、順位の順に 1 日から 1 年ほどの間をあけて引きます。
 古い行の値は範囲の端にあることが多いので、整数の選択の半分はいちばん小さいものを取ります。
 
 ## シェイプファイル
@@ -182,15 +208,17 @@ $ rowshape rows prod.json loans
       "columns": [
         {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null},
         {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"]},
-        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null}
+        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null},
+        {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null},
+        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null}
       ],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
       ]
     }
   }
@@ -220,12 +248,19 @@ usage: rowshape scan MODEL... --out FILE [--no-rule]
 `absent` は、1 つのファイルの中で一度も同じ行にそろわない特徴のペアを並べます。
 どちらの特徴も、互いに無関係ならそろうはずの数だけ現れているものに限ります。
 こうしたペアは、コードが口に出さずに守っているルールであることが多く、テストでコードがそれに頼っているかを確かめられます。
+同じ列を読む 2 つの特徴は組にしません。
+そのため、`returned_at` の前後と `returned_at nil` のように、作り方からしてそろわないペアは出ません。
 `--min-expected` は、2 つの特徴が無関係だった場合にそのペアが持つはずの件数の下限です(既定は 5)。
 図書館アプリの `test.json` では次のようになります。
 
 ```
 $ rowshape absent test.json loans --min-expected 0.7
+loans never borrowed_at <=> returned_at before + lost true expected=0.8
+loans never borrowed_at <=> updated_at before + renewals max expected=0.8
+loans never borrowed_at <=> updated_at before + title len 2+ [ja] expected=0.8
 loans never lost true + returned_at set expected=0.8
+loans never lost true + returned_at <=> created_at after expected=0.8
+loans never lost true + returned_at <=> updated_at same expected=0.8
 loans never renewals in + title len 2+ [ascii] expected=0.8
 ```
 

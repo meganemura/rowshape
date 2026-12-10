@@ -21,8 +21,22 @@ module Rowshape
   )
 
   class Table
+    # Rails sets both on create and only updated_at after, so their order
+    # says only whether a row was saved again, which a copy and a test
+    # database each show at random.
+    UNORDERED = %w[created_at updated_at].freeze #: Array[String]
+
     # @rbs name: String
     # @rbs return: Column?
     def column(name) = columns.find { _1.name == name }
+
+    # Every pair of time columns in column order, but created_at with
+    # updated_at. Derived, not stored, so a file holds each fact once.
+    # @rbs return: Array[[Column, Column]]
+    def time_pairs
+      columns.select { _1.kind == :time }.combination(2).filter_map do |first, second|
+        [first, second] if first && second && [first.name, second.name].sort != UNORDERED
+      end
+    end
   end
 end

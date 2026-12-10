@@ -18,9 +18,10 @@ module Rowshape
     #     def call: (_Record record) -> Array[Feature]
     #   end
 
-    # The class of each column's stored value. It reads values as the
-    # driver handed them over, before ActiveRecord cast them, so neither
-    # normalizes nor an enum rewrites what the database holds.
+    # The class of each column's stored value, then the order of each pair
+    # of times. It reads values as the driver handed them over, before
+    # ActiveRecord cast them, so neither normalizes nor an enum rewrites
+    # what the database holds.
     class Columns
       # @rbs @table: Table
 
@@ -36,7 +37,9 @@ module Rowshape
 
       # @rbs raw: Hash[String, untyped]
       # @rbs return: Array[Feature]
-      def of(raw) = @table.columns.map { |column| Feature.new(column: column.name, klass: Kinds.classify(column, raw[column.name])) }
+      def of(raw)
+        @table.columns.map { |column| Feature.new(column: column.name, klass: Kinds.classify(column, raw[column.name])) } + Order.features(@table, raw)
+      end
     end
 
     # What today's validations say about the row itself: ok, or each

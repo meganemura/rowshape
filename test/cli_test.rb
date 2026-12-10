@@ -56,11 +56,18 @@ class CLITest < Minitest::Test
     out, err, status = rowshape("gaps", prod, now)
     assert_equal [1, ""], [status, err]
     assert_equal <<~TEXT, out
+      loans feature borrowed_at <=> returned_at after rows=1
       loans feature renewals <min rows=1
+      loans feature returned_at <=> created_at before rows=1
+      loans feature returned_at <=> updated_at before rows=1
       loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
       loans candidate pair lost true + returned_at set rows=1
-      loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"returned_at":null}
-      loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":"2000-01-01T00:00:00Z"}
+      loans candidate pair lost true + returned_at <=> created_at after rows=1
+      loans candidate pair lost true + returned_at <=> updated_at same rows=1
+      loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
+      loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
+      loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
       members feature fines_cents >max rows=1
       members feature name empty rows=1
       members feature name len 2+ [ascii] pad rows=1
@@ -70,30 +77,35 @@ class CLITest < Minitest::Test
       members feature rule name:blank rows=1
       members feature rule name:too_long rows=1
       members feature rule plan:inclusion rows=1
-      members row rule=name:blank {"name":"","plan":"plus","fines_cents":1}
-      members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001}
-      members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1}
-      members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1}
-      members row rule=ok {"name":"a ","plan":"basic","fines_cents":0}
+      members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+      members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+      members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+      members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+      members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
     TEXT
   end
 
   def test_rows_prints_the_smallest_row_of_each_shape_of_the_cover
     now, = scan("now.json", @now)
     assert_equal [<<~JSONL, "", 0], rowshape("rows", now, "members")
-      {"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1}}
-      {"count":1,"shape":{"name":"len 2+ [ascii digit space]","plan":"=basic","fines_cents":"max","rule":"ok"},"row":{"name":"a 0","plan":"basic","fines_cents":5000}}
-      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"min","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":0}}
-      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"min","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":0}}
-      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"in","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":1}}
-      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"in","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":1}}
+      {"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+      {"count":1,"shape":{"name":"len 2+ [ascii digit space]","plan":"=basic","fines_cents":"max","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a 0","plan":"basic","fines_cents":5000,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"min","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":0,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"min","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":0,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"in","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"in","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
     JSONL
   end
 
   def test_absent_prints_pairs_no_row_holds
     now, = scan("now.json", @now)
     assert_equal [<<~TEXT, "", 0], rowshape("absent", now, "loans", "--min-expected", "0.7")
+      loans never borrowed_at <=> returned_at before + lost true expected=0.8
+      loans never borrowed_at <=> updated_at before + renewals max expected=0.8
+      loans never borrowed_at <=> updated_at before + title len 2+ [ja] expected=0.8
       loans never lost true + returned_at set expected=0.8
+      loans never lost true + returned_at <=> created_at after expected=0.8
+      loans never lost true + returned_at <=> updated_at same expected=0.8
       loans never renewals in + title len 2+ [ascii] expected=0.8
     TEXT
   end
@@ -102,7 +114,7 @@ class CLITest < Minitest::Test
     out, err, status = rowshape("results", "Loan")
     assert_equal [0, ""], [status, err]
     assert_equal 5, out.lines.size
-    assert_equal %({"table":"loans","id":1,"key":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","false"],["returned_at","set"],["rule","ok"]]}\n), out.lines.first
+    assert_equal %({"table":"loans","id":1,"key":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","false"],["borrowed_at","set"],["returned_at","set"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","before"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","after"],["returned_at <=> updated_at","same"],["rule","ok"]]}\n), out.lines.first
   end
 
   def test_mistakes_are_named

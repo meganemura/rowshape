@@ -7,11 +7,11 @@ module Rowshape
     # writes refused. It requires nothing: the host app has loaded
     # ActiveRecord already.
     module ActiveRecord
-      # A column every row fills the same way says nothing about its shape.
-      HOUSEKEEPING: Array[String]
-
       TIMES: Array[Symbol]
 
+      # created_at and updated_at stay: a time's order with them is a
+      # shape (returned before created), and a row built without them
+      # would take the clock's time when a test writes it.
       # @rbs model: untyped
       # @rbs return: Table
       def self.table: (untyped model) -> Table

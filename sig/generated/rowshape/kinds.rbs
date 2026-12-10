@@ -79,6 +79,11 @@ module Rowshape
       # @rbs return: ::Time | String
       def self.build: (Column column, String klass, _Choices choose) -> (::Time | String)
 
+      # A time from 2000 on. Order builds the times of one row from it.
+      # @rbs choose: _Choices
+      # @rbs return: ::Time
+      def self.instant: (_Choices choose) -> ::Time
+
       # The instant a stored value stands for, or nil when it reads as no
       # time. A driver hands a time over as a Time, a Date, or the text the
       # database holds; text without an offset is UTC, as ActiveRecord

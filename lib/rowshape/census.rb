@@ -43,20 +43,23 @@ module Rowshape
     # @rbs return: Array[Shape]
     def cover = choose(counts.keys.flat_map { items(_1) }.uniq)
 
-    # Pairs of features from two columns that no row holds, although each
-    # is common enough that min_expected rows would hold both if the two
-    # columns were independent. Each is a candidate invariant.
+    # Pairs of features of no common column that no row holds, although
+    # each is common enough that min_expected rows would hold both if the
+    # two were independent. Each is a candidate invariant. An order reads
+    # both its times, so it is never paired with either: an order with a
+    # nil time is impossible by construction, not by the code.
     # @rbs min_expected: Numeric
     # @rbs return: Array[[Feature, Feature, Float]]
     def absent_pairs(min_expected: 5)
       seen = pairs
       single = singles
       total = rows.to_f
+      reads = table.time_pairs.to_h { |first, second| [Order.name(first.name, second.name), [first.name, second.name]] }
       absent = [] #: Array[[Feature, Feature, Float]]
       single.keys.combination(2).each do |pair|
         ordered = pair.sort_by(&:to_a)
         first, second = ordered.fetch(0), ordered.fetch(1)
-        next if first.column == second.column || seen.key?(ordered)
+        next if reads.fetch(first.column, [first.column]).intersect?(reads.fetch(second.column, [second.column])) || seen.key?(ordered)
 
         expected = single.fetch(first) * single.fetch(second) / total
         absent << [first, second, expected.round(1).to_f] if expected >= min_expected
@@ -65,14 +68,16 @@ module Rowshape
     end
 
     # The row of a shape, built from the shape alone, with every value the
-    # least of its class. No value of a real row goes in.
+    # least of its class. No value of a real row goes in. The times are
+    # built together, so that each order the shape names holds.
     # @rbs shape: Shape
     # @rbs choose: Kinds::_Choices
     # @rbs return: Hash[String, untyped]
     def row(shape, choose = Kinds::Least)
+      times = Order.times(table, shape.to_h, choose)
       shape.features.each_with_object({}) do |feature, row| #$ Hash[String, untyped]
         column = table.column(feature.column)
-        row[feature.column] = Kinds.build(column, feature.klass, choose) if column
+        row[feature.column] = times.fetch(feature.column) { Kinds.build(column, feature.klass, choose) } if column
       end
     end
 

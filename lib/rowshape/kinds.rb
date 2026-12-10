@@ -76,8 +76,13 @@ module Rowshape
       def self.build(column, klass, choose)
         return choose.pick(WORDS) if klass == NOT_TIME
 
-        EPOCH + choose.integer(0, HIGH)
+        instant(choose)
       end
+
+      # A time from 2000 on. Order builds the times of one row from it.
+      # @rbs choose: _Choices
+      # @rbs return: ::Time
+      def self.instant(choose) = EPOCH + choose.integer(0, HIGH)
 
       # The instant a stored value stands for, or nil when it reads as no
       # time. A driver hands a time over as a Time, a Date, or the text the

@@ -8,15 +8,16 @@ module Rowshape
     # writes refused. It requires nothing: the host app has loaded
     # ActiveRecord already.
     module ActiveRecord
-      # A column every row fills the same way says nothing about its shape.
-      HOUSEKEEPING = %w[created_at updated_at].freeze #: Array[String]
       TIMES = %i[datetime date time timestamp timestamptz].freeze #: Array[Symbol]
 
+      # created_at and updated_at stay: a time's order with them is a
+      # shape (returned before created), and a row built without them
+      # would take the clock's time when a test writes it.
       # @rbs model: untyped
       # @rbs return: Table
       def self.table(model)
         references = model.reflect_on_all_associations(:belongs_to).map { _1.foreign_key.to_s }
-        columns = model.columns.reject { _1.name == model.primary_key || HOUSEKEEPING.include?(_1.name) }
+        columns = model.columns.reject { _1.name == model.primary_key }
         Table.new(name: model.table_name, columns: columns.map { column(model, _1, references) })
       end
 

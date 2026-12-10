@@ -46,15 +46,18 @@ module Rowshape
     # @rbs return: Array[Shape]
     def cover: () -> Array[Shape]
 
-    # Pairs of features from two columns that no row holds, although each
-    # is common enough that min_expected rows would hold both if the two
-    # columns were independent. Each is a candidate invariant.
+    # Pairs of features of no common column that no row holds, although
+    # each is common enough that min_expected rows would hold both if the
+    # two were independent. Each is a candidate invariant. An order reads
+    # both its times, so it is never paired with either: an order with a
+    # nil time is impossible by construction, not by the code.
     # @rbs min_expected: Numeric
     # @rbs return: Array[[Feature, Feature, Float]]
     def absent_pairs: (?min_expected: Numeric) -> Array[[ Feature, Feature, Float ]]
 
     # The row of a shape, built from the shape alone, with every value the
-    # least of its class. No value of a real row goes in.
+    # least of its class. No value of a real row goes in. The times are
+    # built together, so that each order the shape names holds.
     # @rbs shape: Shape
     # @rbs choose: Kinds::_Choices
     # @rbs return: Hash[String, untyped]

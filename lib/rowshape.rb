@@ -6,6 +6,7 @@ require "time"
 require_relative "rowshape/version"
 require_relative "rowshape/column"
 require_relative "rowshape/kinds"
+require_relative "rowshape/order"
 require_relative "rowshape/shape"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
@@ -18,6 +19,10 @@ require_relative "rowshape/source/active_record"
 # the shapes production has that the tests do not make.
 module Rowshape
   class Error < StandardError; end
+
+  # A shape no row can have, such as times whose orders form a cycle. A
+  # shape read from real rows is never one; a file edited by hand can be.
+  class Unsatisfiable < Error; end
 
   # Reads each model's rows, inside the app that holds the copy, into a
   # shape file. Each row becomes its shape, and only the count of each

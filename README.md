@@ -2,7 +2,7 @@
 
 rowshape finds the rows that your production database holds and your tests never make: rows an older version of the code wrote, manual fixes, imports. It gives the tests those rows' shapes, without any real value leaving the database.
 
-It reads each row of a production copy as a **shape**: for each column, the class of its value (`nil`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value. It keeps the count of each shape in a shape file, and from that file it gives the tests:
+It reads each row of a production copy as a **shape**: for each column, the class of its value (`nil`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, and for each pair of times, their order (`borrowed_at <=> returned_at after`). It keeps the count of each shape in a shape file, and from that file it gives the tests:
 
 - the shapes production has and the tests do not (`rowshape gaps`),
 - the smallest row of each of the few shapes that cover every pair of features (`rowshape rows`),
@@ -18,7 +18,7 @@ DATABASE_URL=sqlite3:db/seeded.sqlite3 bundle exec rowshape scan Member Loan --o
 bundle exec rowshape gaps prod.json test.json
 ```
 
-This is a real run on `test/fixtures/library`, an invented library app with members (a name, a plan, fines) and their loans (a title, renewals, lost, returned at). Its `config/environment.rb` reads the database path from `LIBRARY_DATABASE` in place of `DATABASE_URL`. In its production copy, older code left seven of the eleven rows in a shape today's code does not make:
+This is a real run on `test/fixtures/library`, an invented library app with members (a name, a plan, fines) and their loans (a title, renewals, lost, borrowed at, returned at). Its `config/environment.rb` reads the database path from `LIBRARY_DATABASE` in place of `DATABASE_URL`. In its production copy, older code left eight of the eleven rows in a shape today's code does not make:
 
 ```
 wrote prod.json
@@ -27,11 +27,18 @@ members rows=6 shapes=6
 ```
 
 ```
+loans feature borrowed_at <=> returned_at after rows=1
 loans feature renewals <min rows=1
+loans feature returned_at <=> created_at before rows=1
+loans feature returned_at <=> updated_at before rows=1
 loans feature rule renewals:greater_than_or_equal_to rows=1
+loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
 loans candidate pair lost true + returned_at set rows=1
-loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"returned_at":null}
-loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":"2000-01-01T00:00:00Z"}
+loans candidate pair lost true + returned_at <=> created_at after rows=1
+loans candidate pair lost true + returned_at <=> updated_at same rows=1
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
+loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
+loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
 members feature fines_cents >max rows=1
 members feature name empty rows=1
 members feature name len 2+ [ascii] pad rows=1
@@ -41,16 +48,16 @@ members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0}
+members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
 ```
 
-- A `feature` line is certain: production holds a class of a column that no row of the tests holds. The `rule` features say what today's validations reject in those rows.
+- A `feature` line is certain: production holds a class of a column, or an order of two times, that no row of the tests holds. Here, a loan returned before it was borrowed, and so before the row was created. The `rule` features say what today's validations reject in those rows.
 - A `candidate pair` line names two features that both files hold, but only production holds together. Here, a lost loan that was also returned. A pair is a candidate, not a certainty: a column the tests fill at random on each run (a code, a token) makes pairs come and go.
-- A `row` line is the smallest row of one shape. The shapes are chosen greedily, so that a few rows show every gap. `rule=` is what today's validations say about the row: `ok`, or each `attribute:error` they report.
+- A `row` line is the smallest row of one shape. The shapes are chosen greedily, so that a few rows show every gap. Its times keep every order of the shape. `rule=` is what today's validations say about the row: `ok`, or each `attribute:error` they report.
 
 `gaps` prints nothing and exits 0 when the tests hold every feature and pair. It exits 1 when there is a gap, so a CI job can run it.
 
@@ -82,15 +89,15 @@ end
 With the shapes of `test.json`, the test passes. With the shapes of `prod.json`, it fails on the member whose name an older version let be empty:
 
 ```
-Falsified after 4 test cases (0 discarded):
+Falsified after 8 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1}
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AAIAAAAACgEAAAACAQA="
+    reproduce_failure: "AAMAAAAACgEAAAACAQABAA=="
 ...
 NoMethodError: undefined method `upcase' for nil
-    library.rb:15:in `initial'
+    member_test.rb:6:in `initial'
 ```
 
 `Model.instantiate` builds the record the way a read from the database does, so neither `normalizes` nor a validation changes the row. The generator puts the shapes today's rules accept before the ones they reject, and in each group the shapes more rows have first. A failure shrinks to the simplest shape that still fails, and to the smallest values in it. The rejected shapes take at least half the positions the generator draws a shape from, because the tests cannot make them any other way.
@@ -99,11 +106,11 @@ The same rows without hegeltest come from `rowshape rows`, one JSON line per cov
 
 ```
 $ rowshape rows prod.json loans
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","returned_at":"set","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"returned_at":"2000-01-01T00:00:00Z"}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","returned_at":"nil","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":null}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"<min","lost":"false","returned_at":"nil","rule":"renewals:greater_than_or_equal_to"},"row":{"member_id":1,"title":"ああ","renewals":-1,"lost":false,"returned_at":null}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [digit]","renewals":"in","lost":"true","returned_at":"nil","rule":"ok"},"row":{"member_id":1,"title":"00","renewals":1,"lost":true,"returned_at":null}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","returned_at":"set","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":"2000-01-01T00:00:00Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"after","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"before","returned_at <=> updated_at":"before","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"<min","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"renewals:greater_than_or_equal_to"},"row":{"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"before","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"after","returned_at <=> updated_at":"same","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [digit]","renewals":"in","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"00","renewals":1,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
 ```
 
 A reference column holds 1 in every row. Point it at a row the test made.
@@ -127,10 +134,16 @@ The kind of a column comes from its type and its declarations in the model. Each
 - A time is `not time` when the stored value reads as no time, such as a word, an empty string, or MySQL's zero date. SQLite stores any value in a datetime column, and an import can leave one.
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
-- `created_at`, `updated_at`, and the primary key are left out.
+- The primary key is left out.
 - The `rule` feature is `ok`, or the sorted `attribute:error` that today's validations report on the row's own columns. `taken` and errors on associations are left out, because they depend on other rows. A validation that raises gives `raised ErrorClass`.
 
-The generator draws other values of the same class: an integer anywhere in its band (an open end stops at the 4-byte range), a string of the band's length and character kinds, a time from 2000 on. Half of its integer choices take the least one, because an old row's value tends to sit at the edge of its band.
+### The order of two times
+
+For each pair of time columns, in column order, a shape holds a feature `a <=> b` with the class `before`, `same`, or `after`, or `n/a` when either time is `nil` or `not time`. `created_at` with `updated_at` is the one pair left out: Rails sets both on create and only `updated_at` after, so their order says only whether a row was saved again. Each of the two is paired with every other time.
+
+A row of a shape gets all its times at once. The orders put the times in ranks, `same` holding two times on one rank, and each rank is a day and a second after the one before it, from 2000-01-01 00:00:00 UTC. A date column keeps the day and a time-of-day column keeps the time, so either keeps the order once the row is written. A shape whose orders no row can have, such as a cycle of `before`, raises `Rowshape::Unsatisfiable` rather than build a row of another shape. A shape read from real rows never does.
+
+The generator draws other values of the same class: an integer anywhere in its band (an open end stops at the 4-byte range), a string of the band's length and character kinds, a time from 2000 on, and the times of a row a day to a year apart in the order of their ranks. Half of its integer choices take the least one, because an old row's value tends to sit at the edge of its band.
 
 ## The shape file
 
@@ -142,15 +155,17 @@ The generator draws other values of the same class: an integer anywhere in its b
       "columns": [
         {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null},
         {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"]},
-        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null}
+        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null},
+        {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null},
+        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null}
       ],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
       ]
     }
   }
@@ -173,11 +188,16 @@ usage: rowshape scan MODEL... --out FILE [--no-rule]
        rowshape results MODEL... [--no-rule]
 ```
 
-`absent` lists pairs of features that never occur together in one file, although both are common enough that they would if they were independent. Such a pair is often a rule the code keeps without saying so, and a test can ask whether the code depends on it. `--min-expected` is the least count the pair would have if the two features were independent (default 5). From the library's `test.json`:
+`absent` lists pairs of features that never occur together in one file, although both are common enough that they would if they were independent. Such a pair is often a rule the code keeps without saying so, and a test can ask whether the code depends on it. Two features that read a common column are never paired, so an order of `returned_at` and `returned_at nil`, impossible by construction, is not listed. `--min-expected` is the least count the pair would have if the two features were independent (default 5). From the library's `test.json`:
 
 ```
 $ rowshape absent test.json loans --min-expected 0.7
+loans never borrowed_at <=> returned_at before + lost true expected=0.8
+loans never borrowed_at <=> updated_at before + renewals max expected=0.8
+loans never borrowed_at <=> updated_at before + title len 2+ [ja] expected=0.8
 loans never lost true + returned_at set expected=0.8
+loans never lost true + returned_at <=> created_at after expected=0.8
+loans never lost true + returned_at <=> updated_at same expected=0.8
 loans never renewals in + title len 2+ [ascii] expected=0.8
 ```
 

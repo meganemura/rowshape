@@ -13,6 +13,7 @@ The design record is in `docs/decisions/`. Read it before you change the shape.
 - `lib/rowshape.rb` is the entry: `Rowshape.scan(models, rule:)` and `Rowshape.load(path)`. `lib/rowshape/cli.rb` is the `rowshape` command.
 - `lib/rowshape/column.rb` holds `Column` and `Table`, the columns as the code declares them.
 - `lib/rowshape/kinds.rb` is the registry of column kinds. Each entry owns `classify` (a stored value to its class) and `build` (a class to a value, through a `_Choices`). `Kinds::Least` makes the smallest value, and `Rowshape::Hegel::Draws` draws one, so both stay inside the class by construction.
+- `lib/rowshape/order.rb` holds the order of two times in a row, the one feature that reads two columns: `Order.features` reads it, and `Order.times` builds a shape's times in ranks, for `Least` and for `Draws` alike. `Table#time_pairs` names the pairs.
 - `lib/rowshape/shape.rb` holds `Feature` and `Shape`. `census.rb` holds `Census` (counts, cover, absent pairs, rows) and `Gap`. `shape_file.rb` writes and reads the JSON file.
 - `lib/rowshape/features.rb` holds the feature functions: `Columns` and `Rule`. A third is one more object with the same `call`.
 - `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model and reads the rows with writes refused.
@@ -31,7 +32,7 @@ Do not reference private tools, private repositories, or internal working docume
 - No runtime dependency. The scan uses the host app's ActiveRecord, and `rowshape/hegel` uses the host's hegeltest. The Gemfile pins the development versions exactly. Add a dependency only with the owner's approval, pinned exactly, at least 7 days past its release.
 - No value leaves the database. A class never holds a value, except `=value` for a string column whose values an enum or an inclusion validator lists. A new class keeps that rule (`docs/decisions/0001-the-shape-file-is-the-contract.md`).
 - A new column kind is one entry in `Kinds::ENTRIES`, with `classify` and `build` side by side. `build` makes every value through its `_Choices`, so the smallest value and the drawn ones come from the same code.
-- The core (`kinds`, `shape`, `census`, `shape_file`) is pure over `Data` and runs with no database. Only `source/active_record.rb` reads ActiveRecord.
+- The core (`kinds`, `order`, `shape`, `census`, `shape_file`) is pure over `Data` and runs with no database. Only `source/active_record.rb` reads ActiveRecord.
 - The shape file is the contract. A change to its layout or to the meaning of a class changes `ShapeFile::VERSION`.
 - A change to `lib/` keeps `bundle exec steep check` green and regenerates `sig/generated/` in the same commit. Write `#:` and `# @rbs` types on every method and constant. `lib/rowshape/version.rb` carries none; its type is in `sig/version.rbs`. An ActiveRecord method that `lib/` starts to call goes into `sig-deps/active_record.rbs`.
 - Write property tests with hegeltest wherever a property exists. Example tests assert the exact gap lines, rows, and command output. A seeded hegeltest test pins a measured count; rerun the measurement before you change its bound.
