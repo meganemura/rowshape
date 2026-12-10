@@ -166,6 +166,18 @@ module Rowshape
       # has no upper end.
       SPAN: Integer
 
+      # How many characters a built string chooses. A longer string repeats
+      # them: a class says only which kinds of character a string holds, and
+      # a choice per character would make the number of choices depend on
+      # the length, which is itself a choice.
+      PICKS: Integer
+
+      # One choice names a kind of the class and a character of that kind:
+      # the kind by its remainder, the character by what is left. Enough for
+      # every character of the longest alphabet under each of the kinds but
+      # space.
+      CHOICES: Integer
+
       SHAPE: Regexp
 
       NOT_UTF8: String
@@ -178,6 +190,13 @@ module Rowshape
       # Every choice at its least gives the shortest string of the class:
       # one character of each kind, one inner space between two of them,
       # and one trailing space for a pad.
+      #
+      # The class alone decides which choices are made, and with which
+      # bounds: a choice whose bound came from an earlier one, such as the
+      # pad's share of a drawn length, is made against a fixed bound and
+      # cut to fit. Hegel shrinks a failure by changing earlier choices,
+      # and a change that moved every later choice to another place made
+      # most of its attempts read past the end of the choices it had.
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
@@ -189,11 +208,6 @@ module Rowshape
       # @rbs column: Column
       # @rbs return: [Integer, Integer]
       def self.lengths: (String band, Integer least, Column column) -> [ Integer, Integer ]
-
-      # @rbs count: Integer
-      # @rbs choose: _Choices
-      # @rbs return: String
-      def self.spaces: (Integer count, _Choices choose) -> String
     end
 
     # A string column whose values the code lists (an enum, an inclusion
@@ -203,6 +217,9 @@ module Rowshape
       NOT_LISTED: String
 
       LETTERS: Array[String]
+
+      # The longest word a built unlisted value has.
+      WORD: Integer
 
       # @rbs column: Column
       # @rbs raw: untyped
@@ -281,18 +298,41 @@ module Rowshape
       # @rbs return: untyped
       def self.build: (Column column, String klass, _Choices choose) -> untyped
 
+      # The items of a container of +low+ to +high+ items, each of a type
+      # drawn from TYPES. Every item up to +high+ is chosen, and the size
+      # cuts them, and an item's value is one choice whatever its type, so
+      # neither the size nor a type decides a choice that comes after it.
+      # @rbs low: Integer
+      # @rbs high: Integer
+      # @rbs choose: _Choices
+      # @rbs return: Array[untyped]
+      def self.items: (Integer low, Integer high, _Choices choose) -> Array[untyped]
+
+      # An object of +items+ under the first keys, one key for each item.
+      # @rbs items: Array[untyped]
+      # @rbs return: Hash[String, untyped]
+      def self.object: (Array[untyped] items) -> Hash[String, untyped]
+
       # The type of a value as JSON.parse gives it, or nil for a Ruby
       # object JSON has no type for.
       # @rbs value: untyped
       # @rbs return: String?
       def self.type: (untyped value) -> String?
 
-      # A value of a type as JSON.parse gives it. An array or an object
-      # inside another is empty: its type is all a class says of it.
+      # A value of a type as JSON.parse gives it, from one choice.
       # @rbs type: String
       # @rbs choose: _Choices
       # @rbs return: untyped
       def self.value: (String type, _Choices choose) -> untyped
+
+      # The value of a type that +number+ stands for, so one choice makes a
+      # value of any type: its parity a boolean, its digits a string of up
+      # to SPAN letters, and 0 the least value of every type. An array or an
+      # object inside another is empty: its type is all a class says of it.
+      # @rbs type: String
+      # @rbs number: Integer
+      # @rbs return: untyped
+      def self.of: (String type, Integer number) -> untyped
     end
 
     # Any other type (a float, a decimal, binary). rowshape does not

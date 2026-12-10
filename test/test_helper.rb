@@ -96,3 +96,27 @@ end
     tc.draw(arrays(one_of(sampled_from(PIECES), characters), max_size: 60)).join
   end
 end
+
+# The choices of Kinds.build, passed on to +choose+, each call kept with
+# its bounds, so a test can tell which choices a value made.
+class Calls
+  attr_reader :calls
+
+  def initialize(choose)
+    @choose = choose
+    @calls = []
+  end
+
+  def integer(low, high)
+    @calls << [:integer, low, high]
+    @choose.integer(low, high)
+  end
+
+  def pick(list)
+    @calls << [:pick, list]
+    @choose.pick(list)
+  end
+
+  # The calls alone, so a failure report does not print the test case.
+  def inspect = "#<Calls #{calls.inspect}>"
+end

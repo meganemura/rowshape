@@ -30,14 +30,21 @@ module Rowshape
       # count below its minimum of 1, none drew 0. The boolean shrinks
       # toward false, which is the least choice, so a failure still shrinks
       # to the smallest row.
+      #
+      # The integer is drawn whatever the boolean says, so the number of
+      # draws never depends on a drawn value. When a shrink turned the
+      # boolean off, the draws after it moved one place, and most of the
+      # engine's attempts then read past the end of the choices it had
+      # kept.
       # @rbs low: Integer
       # @rbs high: Integer
       # @rbs return: Integer
       def integer(low, high)
         return low if low == high
-        return Kinds::Least.integer(low, high) unless @source.draw_boolean(0.5)
 
-        @source.draw_integer(low, high)
+        take = @source.draw_boolean(0.5)
+        value = @source.draw_integer(low, high)
+        take ? value : Kinds::Least.integer(low, high)
       end
 
       #: [T] (Array[T] list) -> T

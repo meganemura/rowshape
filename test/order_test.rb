@@ -22,6 +22,21 @@ class OrderTest < Minitest::Test
     end
   end
 
+  # The times of a row make the same choices whatever their values, as a
+  # single value does.
+  def test_the_choices_the_times_of_a_row_make_depend_on_its_shape_alone
+    Hegel.test(test_cases: 300) do |tc|
+      names = tc.draw(sets(sampled_from(NAMES), min_size: 2, max_size: 4)).to_a
+      table = table(*names)
+      shape = Rowshape::Shape.new(features: Rowshape::Features::Columns.new(table).of(names.to_h { [_1, Draw.raw(tc, table.column(_1))] }))
+      census = Rowshape::Census.new(table:, counts: {shape => 1})
+      least = Calls.new(Rowshape::Kinds::Least)
+      census.row(shape, least)
+      drawn = tc.draw(Hegel::Generators.composite { |source| Calls.new(Rowshape::Hegel::Draws.new(source)).tap { census.row(shape, _1) } })
+      assert_equal least.calls, drawn.calls, shape.key
+    end
+  end
+
   def test_each_pair_of_times_in_column_order_but_created_at_with_updated_at
     assert_equal(
       [%w[created_at borrowed_at], %w[updated_at borrowed_at]],

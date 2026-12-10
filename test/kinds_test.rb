@@ -22,6 +22,20 @@ class KindsTest < Minitest::Test
     end
   end
 
+  # The class alone decides which choices a value makes, and with which
+  # bounds, so a shrink that changes one choice leaves every later choice
+  # in its place.
+  def test_the_choices_a_value_makes_depend_on_its_class_alone
+    Hegel.test(test_cases: 500) do |tc|
+      column = Draw.column(tc)
+      klass = Rowshape::Kinds.classify(column, Draw.raw(tc, column))
+      least = Calls.new(Rowshape::Kinds::Least)
+      Rowshape::Kinds.build(column, klass, least)
+      drawn = tc.draw(Hegel::Generators.composite { |source| Calls.new(Rowshape::Hegel::Draws.new(source)).tap { Rowshape::Kinds.build(column, klass, _1) } })
+      assert_equal least.calls, drawn.calls, "#{column.inspect} #{klass}"
+    end
+  end
+
   def test_string_classes
     name = column("name", :string, max_length: 40)
     assert_equal(

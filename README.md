@@ -89,15 +89,15 @@ end
 With the shapes of `test.json`, the test passes. With the shapes of `prod.json`, it fails on the member whose name an older version let be empty:
 
 ```
-Falsified after 9 test cases (0 discarded):
+Falsified after 10 test cases (0 discarded):
 
   row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AXicY2MAAi5GIMHEyACCEA6MAgADJQAt"
+    reproduce_failure: "AXicrcmhEQAACAJAILqB+y8qQYpZAvccDafoEhcIGOgc+N4DQBAA2A=="
 ...
 NoMethodError: undefined method `upcase' for nil
-    member_test.rb:6:in `initial'
+    app/models/member.rb:2:in `initial'
 ```
 
 `Model.instantiate` builds the record the way a read from the database does, so neither `normalizes` nor a validation changes the row. The generator puts the shapes today's rules accept before the ones they reject, and in each group the shapes more rows have first. A failure shrinks to the simplest shape that still fails, and to the smallest values in it. The rejected shapes take at least half the positions the generator draws a shape from, because the tests cannot make them any other way.
@@ -141,7 +141,7 @@ Falsified after 1 test case (0 discarded):
   draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AXicdYoxCgAACAK1sbH/PzajqUAPFOEKSlIVxLDnDQ9GaRMEAG0="
+    reproduce_failure: "AXictc6xCQAwCETR+6bLQNl/tFjEJiLYaCFPhOOOfDa+jAcFCNj30PSdGnSwKHM64AIBOQGx"
 ...
   1) Failure:
 MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:18]:

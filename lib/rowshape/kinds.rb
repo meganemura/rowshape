@@ -232,6 +232,16 @@ module Rowshape
       # How far past its least length a drawn string can run when the band
       # has no upper end.
       SPAN = 32 #: Integer
+      # How many characters a built string chooses. A longer string repeats
+      # them: a class says only which kinds of character a string holds, and
+      # a choice per character would make the number of choices depend on
+      # the length, which is itself a choice.
+      PICKS = 4 #: Integer
+      # One choice names a kind of the class and a character of that kind:
+      # the kind by its remainder, the character by what is left. Enough for
+      # every character of the longest alphabet under each of the kinds but
+      # space.
+      CHOICES = (ALPHABET.size - 1) * ALPHABET.values.map(&:size).max #: Integer
       SHAPE = /\Alen (?<band>\S+) \[(?<kinds>[^\]]*)\](?<pad> pad)?\z/ #: Regexp
       NOT_UTF8 = "not utf-8" #: String
 
@@ -256,6 +266,13 @@ module Rowshape
       # Every choice at its least gives the shortest string of the class:
       # one character of each kind, one inner space between two of them,
       # and one trailing space for a pad.
+      #
+      # The class alone decides which choices are made, and with which
+      # bounds: a choice whose bound came from an earlier one, such as the
+      # pad's share of a drawn length, is made against a fixed bound and
+      # cut to fit. Hegel shrinks a failure by changing earlier choices,
+      # and a change that moved every later choice to another place made
+      # most of its attempts read past the end of the choices it had.
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
@@ -274,21 +291,36 @@ module Rowshape
         raise Error, "no value of #{column.name} is #{klass}" if low > high
 
         length = choose.integer(low, high)
-        return spaces(length, choose) if visible.empty?
+        more_pad = pad ? choose.integer(0, SPAN) : 0
+        more_gap = inner ? choose.integer(0, SPAN) : 0
+        lead = pad ? choose.integer(0, SPAN) : 0
+        # The characters are integers, not picks, so half of them take the
+        # least, as a length does. Through picks, the README's failing
+        # property shrank to a member with two loans, one of which did not
+        # fail; through integers, to the one loan that fails.
+        spaces = ALPHABET.fetch("space")
+        space = spaces.fetch(choose.integer(0, spaces.size - 1))
+        return space * length if visible.empty?
 
+        picks = Array.new(PICKS) { choose.integer(0, CHOICES - 1) }
         # The length past the least goes to the pad, then to the inner
         # space, then to more characters of the kinds the class holds.
         spare = length - least
-        more_pad = pad ? choose.integer(0, spare) : 0
+        more_pad = more_pad.clamp(0, spare)
         spare -= more_pad
-        more_gap = inner ? choose.integer(0, spare) : 0
+        more_gap = more_gap.clamp(0, spare)
         spare -= more_gap
         pads = pad ? 1 + more_pad : 0
         gaps = inner ? 1 + more_gap : 0
-        letters = visible + (twice ? visible : []) + Array.new(spare) { choose.pick(visible) }
-        chars = letters.map { |kind| choose.pick(ALPHABET.fetch(kind)) }
-        lead = choose.integer(0, pads)
-        spaces(lead, choose) + chars.fetch(0) + spaces(gaps, choose) + chars.drop(1).join + spaces(pads - lead, choose)
+        lead = lead.clamp(0, pads)
+        forced = visible + (twice ? visible : [])
+        chars = Array.new(forced.size + spare) do |at|
+          pick = picks.fetch(at % PICKS)
+          kind = forced.fetch(at) { visible.fetch(pick % visible.size) }
+          alphabet = ALPHABET.fetch(kind)
+          alphabet.fetch(pick / visible.size % alphabet.size)
+        end
+        space * lead + chars.fetch(0) + space * gaps + chars.drop(1).join + space * (pads - lead)
       end
 
       # @rbs band: String
@@ -306,11 +338,6 @@ module Rowshape
           [low, low + SPAN]
         end
       end
-
-      # @rbs count: Integer
-      # @rbs choose: _Choices
-      # @rbs return: String
-      def self.spaces(count, choose) = Array.new(count) { choose.pick(ALPHABET.fetch("space")) }.join
     end
 
     # A string column whose values the code lists (an enum, an inclusion
@@ -319,6 +346,8 @@ module Rowshape
     module Listed
       NOT_LISTED = "not listed" #: String
       LETTERS = [*"a".."z"].freeze #: Array[String]
+      # The longest word a built unlisted value has.
+      WORD = 8 #: Integer
 
       # @rbs column: Column
       # @rbs raw: untyped
@@ -332,7 +361,10 @@ module Rowshape
       def self.build(column, klass, choose)
         return klass.delete_prefix("=") if klass.start_with?("=")
 
-        word = Array.new(choose.integer(1, 8)) { choose.pick(LETTERS) }.join
+        # Every letter is chosen, and the length cuts them, so the length
+        # decides no choice that comes after it.
+        length = choose.integer(1, WORD)
+        word = Array.new(WORD) { choose.pick(LETTERS) }.first(length).join
         word += "x" while list(column).include?(word)
         word
       end
@@ -416,7 +448,7 @@ module Rowshape
         when "null" then "null"
         when "string" then JSON.generate(value("string", choose))
         when "bool", "number" then value(klass, choose)
-        when CAPPED then KEYS.take(choose.integer(MANY + 1, MANY + 1 + SPAN)).to_h { [_1, value(choose.pick(TYPES), choose)] }
+        when CAPPED then object(items(MANY + 1, MANY + 1 + SPAN, choose))
         when KEYED
           entries = ::Regexp.last_match(:entries).to_s.scan(ENTRY).map(&:to_s)
           entries.to_h do |entry|
@@ -425,11 +457,29 @@ module Rowshape
           end
         else
           match = CONTAINER.match(klass) or raise Error, "#{column.name} has no JSON class #{klass}"
-          size = match[:size] == "2+" ? choose.integer(2, 2 + SPAN) : Integer(match[:size])
-          items = Array.new(size) { value(choose.pick(TYPES), choose) }
-          match[:type] == "array" ? items : KEYS.take(size).zip(items).to_h
+          size = match[:size] == "2+" ? 2 : Integer(match[:size])
+          items = items(size, match[:size] == "2+" ? 2 + SPAN : size, choose)
+          match[:type] == "array" ? items : object(items)
         end
       end
+
+      # The items of a container of +low+ to +high+ items, each of a type
+      # drawn from TYPES. Every item up to +high+ is chosen, and the size
+      # cuts them, and an item's value is one choice whatever its type, so
+      # neither the size nor a type decides a choice that comes after it.
+      # @rbs low: Integer
+      # @rbs high: Integer
+      # @rbs choose: _Choices
+      # @rbs return: Array[untyped]
+      def self.items(low, high, choose)
+        size = choose.integer(low, high)
+        Array.new(high) { of(choose.pick(TYPES), choose.integer(LOW, HIGH)) }.first(size)
+      end
+
+      # An object of +items+ under the first keys, one key for each item.
+      # @rbs items: Array[untyped]
+      # @rbs return: Hash[String, untyped]
+      def self.object(items) = KEYS.first(items.size).zip(items).to_h
 
       # The type of a value as JSON.parse gives it, or nil for a Ruby
       # object JSON has no type for.
@@ -446,16 +496,26 @@ module Rowshape
         end
       end
 
-      # A value of a type as JSON.parse gives it. An array or an object
-      # inside another is empty: its type is all a class says of it.
+      # A value of a type as JSON.parse gives it, from one choice.
       # @rbs type: String
       # @rbs choose: _Choices
       # @rbs return: untyped
-      def self.value(type, choose)
+      def self.value(type, choose) = of(type, choose.integer(LOW, HIGH))
+
+      # The value of a type that +number+ stands for, so one choice makes a
+      # value of any type: its parity a boolean, its digits a string of up
+      # to SPAN letters, and 0 the least value of every type. An array or an
+      # object inside another is empty: its type is all a class says of it.
+      # @rbs type: String
+      # @rbs number: Integer
+      # @rbs return: untyped
+      def self.of(type, number)
         case type
-        when "bool" then choose.pick([false, true])
-        when "number" then choose.integer(LOW, HIGH)
-        when "string" then Array.new(choose.integer(0, SPAN)) { choose.pick(KEYS) }.join
+        when "bool" then number.odd?
+        when "number" then number
+        when "string"
+          digits = number.abs.digits(KEYS.size)
+          digits.first(number.abs % (SPAN + 1)).map { KEYS.fetch(_1) }.join
         when "array" then []
         when "object" then {}
         end

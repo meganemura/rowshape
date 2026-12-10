@@ -27,3 +27,4 @@ First version. rowshape reads a production copy into a file of row shapes that h
 - The gem ships the agent skill `skills/rowshape/SKILL.md`. It takes a coding agent from the scan to a decision on each gap line: a failing test that plants the row, a data fix, or chance. The README shows how to link it into an app.
 - Ruby 3.3 or later.
 - `Census#cover` is worked out once per census and kept, so a generator built inside `Hegel.test` no longer chooses the cover again on every test case.
+- `Rowshape::Hegel.rows` makes the same draws for every row of one shape, whatever values it draws, so a shrink that changes one draw leaves the others in place. A failing property over the library app's shapes reports after 774 runs of its body, down from 9582, and in under a second. A drawn string repeats four chosen characters, half of which are the least of their kind; a JSON string value is up to 4 letters from one drawn number.
