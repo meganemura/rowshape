@@ -451,6 +451,20 @@ Ruby 3.3 以上で動き、実行時の依存はありません。
 スキャンはアプリ自身の ActiveRecord を使います。
 `require "rowshape/hegel"` には、テストのバンドルに `hegeltest` が要ります。
 
+## エージェント向けのスキル
+
+[skills/rowshape/SKILL.md](skills/rowshape/SKILL.md) は、アプリの中での一巡りをコーディングエージェントに案内するスキルです。
+本番のコピーと、テストが作るデータをスキャンし、`gaps` を読み、1 行ずつ扱いを決め、その行を失敗するテストに書き込むか、データの直しとして報告します。
+gem にスキルが入っているので、`bundle install` のあと、アプリのルートで、アプリが使う版のスキルへのリンクを作ってください。
+
+```sh
+mkdir -p .claude/skills
+ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
+```
+
+`.claude/skills/` は、Claude Code がプロジェクトのスキルを読む場所です。
+ほかのエージェントでは、そのエージェントがスキルを読む場所にリンクを置いてください。
+
 ## 限界
 
 - 読めるのは ActiveRecord のモデルだけです。

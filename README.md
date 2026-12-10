@@ -312,6 +312,17 @@ gem "rowshape", path: "../rowshape"
 
 It needs Ruby 3.3 or later and has no runtime dependency. The scan uses the app's own ActiveRecord. `require "rowshape/hegel"` needs `hegeltest` in the test bundle.
 
+## The agent skill
+
+[skills/rowshape/SKILL.md](skills/rowshape/SKILL.md) takes a coding agent through the loop in an app: scan the copy and what the tests make, read `gaps`, decide each line, and plant the row in a failing test or report it as a data fix. The gem ships the skill, so after `bundle install`, link the copy of the version the app bundles, in the root of the app:
+
+```sh
+mkdir -p .claude/skills
+ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
+```
+
+`.claude/skills/` is where Claude Code reads a project's skills. For another agent, put the link where that agent reads skills.
+
 ## Limits
 
 - It reads ActiveRecord models only.

@@ -16,7 +16,9 @@ Gem::Specification.new do |spec|
     "rubygems_mfa_required" => "true"
   }
   spec.required_ruby_version = ">= 3.3.0"
-  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "exe/*", "README.md", "README.ja.md", "CHANGELOG.md"]
+  # The skill ships with the gem, so an app can link the copy that matches
+  # the version it bundles.
+  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "exe/*", "skills/**/*", "README.md", "README.ja.md", "CHANGELOG.md"]
   spec.bindir = "exe"
   spec.executables = ["rowshape"]
   # No runtime dependency. The scan runs inside the host app and uses its

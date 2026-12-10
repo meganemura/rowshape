@@ -19,6 +19,7 @@ The design record is in `docs/decisions/`. Read it before you change the shape.
 - `lib/rowshape/features.rb` holds the feature functions: `Columns`, `Children`, and `Rule`. `Children` takes its counting function from the source, so it reads no database itself. A function takes a batch of records and gives the features of each, so one that reads other tables asks once per batch. A further one is one more object with the same `call`.
 - `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model, reads the rows with writes refused, counts a batch's children with one grouped query per association (`counter`), and plants a row (`plant`), the one write of the gem, below the model's attribute types (`docs/decisions/0002-plant-below-the-attribute-types.md`).
 - `lib/rowshape/hegel.rb` is the hegeltest adapter and the one file that requires `hegel`.
+- `skills/rowshape/SKILL.md` is the skill an agent follows in an app: scan, read the gaps, decide each line, plant the row in a failing test. Its output comes from the library app.
 - `test/fixtures/library/` is an invented library app (members and loans) with `Library.today!` and `Library.legacy!`, the rows older code left. The README's output comes from it.
 
 ## Visibility
@@ -37,6 +38,7 @@ Do not reference private tools, private repositories, or internal working docume
 - The shape file is the contract. A change to its layout or to the meaning of a class changes `ShapeFile::VERSION`.
 - A change to `lib/` keeps `bundle exec steep check` green and regenerates `sig/generated/` in the same commit. Write `#:` and `# @rbs` types on every method and constant. `lib/rowshape/version.rb` carries none; its type is in `sig/version.rbs`. An ActiveRecord method that `lib/` starts to call goes into `sig-deps/active_record.rbs`.
 - Write property tests with hegeltest wherever a property exists. Example tests assert the exact gap lines, rows, and command output. A seeded hegeltest test pins a measured count; rerun the measurement before you change its bound.
+- A change to the CLI, the API, or an output line changes `skills/rowshape/SKILL.md` in the same commit. Run every command and code block in it on the library app, and paste the output a real run printed.
 - Comments say why: the constraint, or the alternative that was refused. Each file starts with its responsibility.
 - A release, a license choice, or a change of the repository's visibility is the owner's to run. Every change that a gem user can notice adds a line under `## [Unreleased]` in `CHANGELOG.md`.
 

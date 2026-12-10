@@ -1,0 +1,295 @@
+---
+name: rowshape
+description: Use in a Rails app that bundles rowshape and has a copy of production you may read, to find the rows production holds that the tests never make (rows older code wrote, manual fixes, imports), and to decide what to do with each one. Scan the copy and the tests' data into shape files, read `rowshape gaps`, then for each line plant the row in a failing test and fix the code, report it as a data fix or a missing constraint, or set it aside as chance. Also use `rowshape absent` to find candidate invariants.
+---
+
+# rowshape
+
+rowshape answers one question: what does production hold that my tests never make, and what do I do about it?
+
+It reads each row of a production copy as a shape: the class of each column's value (`empty`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, the order of each pair of times, and how many children the row has. It writes the count of each shape to a shape file. `rowshape gaps` compares the copy's file with the file of a database the tests' own code filled, and prints one line per gap. You decide each line. When today's code must handle the row, `Rowshape.plant` puts it into the test database exactly as production holds it, and the test shows what the code does with it.
+
+## When to use it, and when not
+
+Use it when:
+
+- you have a copy of production you may read: a restored backup, or a replica, that the app can reach through `DATABASE_URL`;
+- a change or a bug report touches a table whose rows older code wrote, or that people fixed by hand or imported.
+
+Do not use it when:
+
+- there is no production copy. A scan of the test database alone shows only what the tests already make.
+- the rows you care about have no ActiveRecord model. rowshape reads models only.
+- the question is one exact value, such as one customer's name. A shape holds the class of a value, never the value.
+
+## Install
+
+rowshape is not on RubyGems yet. Add it from a checkout to the development and test groups, and keep the app's own `hegeltest` pin if it has one:
+
+```ruby
+group :development, :test do
+  gem "rowshape", path: "../rowshape"
+end
+
+group :test do
+  gem "hegeltest", "0.1.1" # only for Rowshape::Hegel.rows
+end
+```
+
+```sh
+bundle install
+```
+
+`bundle install` also writes the `rowshape` command. Until it has run, `bundle exec rowshape` says `command not found` even when the lock names the gem. `Rowshape.plant` and the commands need no other gem. `require "rowshape/hegel"` needs `hegeltest`.
+
+## The loop
+
+### 1. Scan the copy
+
+Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in id order, and refuses to write. Name the model of every table whose rows you care about. This lists the app's models:
+
+```sh
+bin/rails runner 'Rails.application.eager_load!; puts ApplicationRecord.descendants.reject(&:abstract_class?).map(&:name).sort'
+```
+
+Write the shape files under `tmp/`, which git ignores in a Rails app, until a person has read them (see "What the shape file holds"):
+
+```sh
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan Member Loan --out tmp/prod.json
+```
+
+On the library app in rowshape's `test/fixtures/library`, an invented app of members and their loans:
+
+```text
+wrote tmp/prod.json
+loans rows=5 shapes=5
+members rows=6 shapes=6
+```
+
+The scan runs every validation on every row to give its `rule` feature, the ones that query included. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
+
+### 2. Scan what the tests make
+
+Scan a database that today's code filled, the same way, with the same models. Fill it the way the tests make their rows. When the tests load fixtures, load them into a scratch database:
+
+```sh
+DATABASE_URL=sqlite3:tmp/fixtures.sqlite3 bin/rails db:schema:load db:fixtures:load
+DATABASE_URL=sqlite3:tmp/fixtures.sqlite3 bundle exec rowshape scan Member Loan --out tmp/test.json
+```
+
+When the tests make their rows in each test, through factories or the app's own commands, fixtures hold nothing. Fill a database through the same code instead: the seeds, a script that runs the app's commands, or the database the app's acceptance scenarios leave behind. Scan that.
+
+A scan that prints `rows=0` for a table read an empty table. `gaps` against it lists every feature production holds, which tells you nothing.
+
+### 3. Read the gaps
+
+```sh
+bundle exec rowshape gaps tmp/prod.json tmp/test.json
+```
+
+On the library app, where older code left nine of the eleven rows in a shape today's code does not make:
+
+```text
+loans feature borrowed_at <=> returned_at after rows=1
+loans feature renewals <min rows=1
+loans feature returned_at <=> created_at before rows=1
+loans feature returned_at <=> updated_at before rows=1
+loans feature rule renewals:greater_than_or_equal_to rows=1
+loans candidate pair lost true + returned_at set rows=1 echoes=3
+loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
+loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members feature fines_cents >max rows=1
+members feature name empty rows=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1
+members feature plan not listed rows=1
+members feature preferences string rows=1
+members feature rule fines_cents:less_than_or_equal_to rows=1
+members feature rule name:blank rows=1
+members feature rule name:too_long rows=1
+members feature rule plan:inclusion rows=1
+members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+```
+
+- A `feature` line is certain: production holds a class of a column, or an order of two times, that no row of the tests holds. `rows=` is a lower bound of the rows that hold it: the file writes the count of each shape under 5 as 1, so `rows=1` is 1 to 4 rows, and `rows=2` is two shapes of 1 to 4 rows each.
+- A `rule` feature names what today's validations say about such rows: `rule renewals:greater_than_or_equal_to` is a row that `validates :renewals, numericality: {greater_than_or_equal_to: 0}` would refuse.
+- A `candidate pair` line needs a look: both files hold each feature, and only production holds them in one row. `echoes=3` says that three more pairs name the same rows; `gaps --all` prints each.
+- A `row` line is the smallest row of one shape that shows the lines above it, built from the shape alone, so it holds no value from the database. `rule=` says which validation today's code would refuse the row with, or `ok`. `children=` is the class of each child count: `1`, `0`, or `2+` children through that association.
+
+`gaps` exits 1 when there is a gap and 0 with no output when there is none.
+
+### 4. Decide each line
+
+For each `feature` and `candidate pair` line, decide one of three, and write down which and why:
+
+1. **Today's code must handle the row.** The row is real, and a page, a job, a report, or an export reads it. Plant it in a test (step 5), see the test fail, and fix the code. Do not change the row to make the test pass: production holds it as it is.
+2. **The row should not exist.** It is wrong data, such as a loan returned before it was borrowed. Report it as a data fix, or as a database constraint the table lacks, with the count from the line (step 6). Do not paper over it in a test, and do not make today's code accept it in silence. When the code must also survive the row until the data is fixed, do 1 as well.
+3. **The pair is chance.** A candidate pair whose feature comes from a column the tests fill at random on each run (a code, a token, a time from the clock) comes and goes between runs. Say which column and move on.
+
+`rule=` other than `ok` says that today's validations refuse the row: a form that edits it will fail, and a job that calls `save!` on it will raise. That alone is a reason for 1, even when the code that shows the row works.
+
+On the library app: `members feature name empty` is 1, because every page that lists members reads that name. `loans feature borrowed_at <=> returned_at after` is 2, and 1 too where the code sums the days a loan was out. `loans candidate pair lost true + returned_at set` is no chance: today's code never returns a lost loan, and production holds one that was returned, so it is 1 or 2.
+
+### 5. Plant the row in a test and see it fail
+
+Copy the JSON of a `row` line into the test as it is. It holds the least value of each class and no value from the database, so it can live in the test file, and the test needs no shape file. Point each reference (a column whose name ends in `_id`, which the line fills with 1) at a row the test made, and plant it:
+
+```ruby
+require "test_helper"
+
+class LoanTest < ActiveSupport::TestCase
+  # A row line of `rowshape gaps tmp/prod.json tmp/test.json`.
+  RETURNED_BEFORE_BORROWED = JSON.parse(<<~'JSON')
+    {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
+  JSON
+
+  test "a member's days on loan are never below zero" do
+    member = Member.create!(name: "Aki", plan: "basic")
+    Rowshape.plant(Loan, RETURNED_BEFORE_BORROWED.merge("member_id" => member.id))
+    assert_operator member.days_borrowed, :>=, 0
+  end
+end
+```
+
+```sh
+bin/rails test test/models/loan_test.rb
+```
+
+On the library app, whose `Loan#days_out` is `returned_at && (returned_at - borrowed_at) / 86_400` and which runs the test with `ruby -Itest` in place of `bin/rails test`:
+
+```text
+  1) Failure:
+LoanTest#test_a_member's_days_on_loan_are_never_below_zero [test/models/loan_test.rb:12]:
+Expected -1.000011574074074 to be >= 0.
+```
+
+`Rowshape.plant(Model, row)` writes the row exactly as given and returns `Model.unscoped.find(id)`:
+
+- No validation, callback, `normalizes`, or enum runs, so a padded name keeps its padding and an unlisted plan stays. `Model.insert!` and `update_columns` strip a name that `normalizes` strips.
+- A time as ISO 8601 text, as the line prints it, is written as ActiveRecord writes the column's type. A JSON column's value is written as JSON text.
+- What the database refuses (a NOT NULL, a check, a foreign key, a unique index) raises the error ActiveRecord raises for it, such as `ActiveRecord::InvalidForeignKey` or `ActiveRecord::RecordNotUnique`. A refusal of the row you copied is information: production cannot hold the row either, unless the constraint came after the row. A reference left at 1 fails this way when the table has a foreign key.
+- A line holds the least value of each class, so two rows of one shape hold the same values. When you plant one line twice and a unique index covers a column, the second plant raises `ActiveRecord::RecordNotUnique`. Give the second row its own value inside the same class: `"a1"` is `len 2+ [ascii digit]` as `"a0"` is.
+- It raises `Rowshape::InProduction` where `Rails.env.production?` is true, and writes nothing.
+
+**Children.** `children={"loans":"2+"}` says the row had two or more loans. A test that reads the children makes that many: plant the smallest rows of the child table, printed one per line, with the class of each column, by `rowshape rows`:
+
+```sh
+bundle exec rowshape rows tmp/prod.json loans
+```
+
+```text
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
+```
+
+That is the first of five lines. Choose the line whose `shape` the test needs, and plant its `row` with the foreign key pointing at the parent.
+
+`children=` gives a count and nothing more. It does not say which shape each child had, and it says nothing of grandchildren. Plant the children and grandchildren that the code under test reads, choose each from `rowshape rows` of its table, and say in the test which you chose. Another choice can make the same parent fail in another way, so write down each failure you see.
+
+**Draw instead of plant.** To try every shape of a table, and not one row, draw rows with hegeltest. A failure shrinks to the simplest shape that still fails. This needs the shape file in the test, so do it only where the file may live beside the tests (see "What the shape file holds"):
+
+```ruby
+require "test_helper"
+require "rowshape/hegel"
+
+class MemberShapesTest < ActiveSupport::TestCase
+  SHAPES = Rowshape.load("tmp/prod.json")
+  MEMBERS = Rowshape::Hegel.rows(SHAPES.table("members"))
+  LOANS = Rowshape::Hegel.rows(SHAPES.table("loans"))
+
+  test "no member has borrowed for fewer than zero days" do
+    Hegel.test do |tc|
+      row = tc.draw(MEMBERS)
+      Member.transaction do
+        member = Rowshape.plant(Member, row)
+        row.children.fetch("loans").times do
+          Rowshape.plant(Loan, tc.draw(LOANS).merge("member_id" => member.id))
+        end
+        assert_operator member.days_borrowed, :>=, 0
+        raise ActiveRecord::Rollback
+      end
+    end
+  end
+end
+```
+
+```text
+Falsified after 1 test case (0 discarded):
+
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
+  draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+
+To reproduce this failure, pass the blob below to Hegel.test:
+    reproduce_failure: "AXicdYoxCgAACAK1sbH/PzajqUAPFOEKSlIVxLDnDQ9GaRMEAG0="
+...
+  1) Failure:
+MemberShapesTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/models/member_shapes_test.rb:17]:
+Expected -1.000011574074074 to be >= 0.
+```
+
+The member is the first shape with exactly one loan, here the member whose name an older version let be empty, and the loan is the one returned before it was borrowed. The run took 7 to 11 seconds, most of it the shrink.
+
+- `Rowshape::Hegel.rows(census)` draws from the few shapes that cover every pair of features. `Rowshape::Hegel.rows(census, shapes: census.counts.keys)` draws from every shape.
+- `row.children` holds the number of children to draw, inside the row's class: `2+` draws 2 to 5.
+- Build each generator once, outside `Hegel.test`: `Rowshape::Hegel.rows` chooses the cover each time it is called.
+- `Member.transaction { ...; raise ActiveRecord::Rollback }` rolls each test case back, so a unique column of one case does not collide with the next. The test's own transaction is not joinable, so this block is a savepoint of its own.
+- A drawn row fills each reference with 1, as a `row` line does. Merge a row the test made, or `nil` where the column allows it, as `"member_id" => member.id` does above. A foreign key refuses 1 with `ActiveRecord::InvalidForeignKey`.
+- Two children drawn in one case can hold the same value. Where a unique index covers a column, merge a value of the same class that differs for each child, such as `.times do |i|` and `"code" => "c#{i}"`. Otherwise the case fails with `ActiveRecord::RecordNotUnique`, and hegeltest spends minutes shrinking a failure that is not the one you look for.
+- A drawn time falls anywhere from 2000 to 2068. A property that compares a row's time with the clock sees times in the future, which production never holds. Compare the times inside the row, or set the clock.
+
+When the test fails, fix the code, and keep the test: it is the row production holds.
+
+### 6. Report a row that should not exist
+
+Give the table, the feature, the count, and what to do, from the lines alone:
+
+```text
+loans: 1 to 4 rows have returned_at before borrowed_at (gaps: "loans feature borrowed_at <=> returned_at after rows=1").
+Fix the data, then add the check the table lacks: CHECK (returned_at IS NULL OR returned_at >= borrowed_at).
+```
+
+Write the count as the line gives it: `rows=1` is 1 to 4 rows, because the file writes a count under 5 as 1. The person who fixes the data finds the rows on the machine that holds the copy, where `rowshape results` prints the features of each row with its id:
+
+```sh
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape results Loan | grep '"borrowed_at <=> returned_at","after"'
+```
+
+On the library app this prints one line, which starts `{"table":"loans","id":4,`. Ids point at real rows, so that output stays on that machine.
+
+## Never-together pairs as invariants
+
+`rowshape absent FILE TABLE` lists pairs of features that no row of one file holds together, although each is common enough that the pair would show if the two were independent. On the file of what the tests make, a pair names a rule today's code keeps without saying so:
+
+```sh
+bundle exec rowshape absent tmp/test.json loans --min-expected 0.7
+```
+
+```text
+loans never borrowed_at <=> updated_at before + renewals max expected=0.8 echoes=1
+loans never lost true + returned_at set expected=0.8 echoes=3
+loans never renewals in + title len 2+ [ascii] expected=0.8
+```
+
+`lost true + returned_at set` is a rule: today's code never returns a lost loan. A rule like that is a candidate for a database constraint (`CHECK (NOT (lost AND returned_at IS NOT NULL))`) or a narrower type (one `state` column in place of `lost` and `returned_at`). Before you propose one, scan the copy and run `gaps`: here production holds one lost loan that was returned, the `candidate pair` line above, so the constraint would refuse a row production has.
+
+A pair can be absent by chance. `expected=` is the number of rows that would hold the pair if the two features were independent, and below 5 it is weak: the other two lines above are five loans that happen not to meet. `--min-expected` is that least number (default 5). Two features that read one column are never paired. A pair of `rule ok` and a class the validations refuse is absent by construction, not by a rule of the data. The pairs that the same two sets of rows hold are one line with `echoes=N`, and `absent --all` prints each.
+
+## What the shape file holds
+
+- Each table's columns as the code declares them (kind, bounds, length limit, listed values), and each shape with its count. A count under 5 is written as 1, because a rare shape can point at one person.
+- No value from the database, with two exceptions: the values of a string column that an enum or an inclusion validator lists, which the code already holds, and the top-level keys of a JSON column named with `--keys TABLE.COLUMN`.
+- `--keys` is opt-in, and the owner of the data decides it. In one app a JSON column's keys are names the code writes (`language`, `newsletter`); in another they are people's data, such as a map keyed by email. The file records the choice as the column's `"keys":true`.
+- The file from a company's database stays where that database's rules say. Read it before it leaves the machine that holds the copy, and commit it only when the owner of the data agrees. A `row` line holds no value from the database, so a test that holds one needs no shape file.
+- `rowshape results` prints each row's features with its id. Ids point at real rows, so its output stays on the machine that holds the copy.
+
+## What rowshape does not see
+
+- A value inside a class. Two names of the same length and kinds of character are one class, so a bug that needs one exact value is not found.
+- Rows across tables, beyond how many children a row has through each `has_many` and `has_one`. What the children hold, and a `through:` or polymorphic (`as:`) association, are not read.
+- Three features at once. The cover holds every pair; draw from `census.counts.keys` for a bug that needs three.
+- A table with no model, a column of a kind it does not know (a float, a binary: only `nil` or `set`), and rows the scan was not pointed at.
