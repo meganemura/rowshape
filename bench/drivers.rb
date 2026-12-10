@@ -65,23 +65,38 @@ table = Rowshape::Source::ActiveRecord.table(Driver)
 read = {}
 Rowshape::Source::ActiveRecord.each_batch(Driver, records: false) { |batch| batch.each { read[_1.read_attribute("id")] = _1.attributes_before_type_cast } }
 
+# What ActiveRecord's own read of the row hands over, as a find reads it,
+# beside what the scan reads: they differ where the source reads a
+# column its own way.
+def found(id)
+  Driver.with_connection { _1.select_all(Driver.unscoped.where(id:).arel).to_a.first }
+rescue => e
+  e
+end
+
+def shown(value)
+  text = value.nil? ? "nil" : "#{value.class} #{value.inspect.then { _1.size > 40 ? "#{_1[0, 37]}..." : _1 }}"
+  text.gsub("|", "\|")
+end
+
 server = Driver.with_connection { "#{_1.adapter_name} #{_1.database_version}" }
 puts "#{server}, ActiveRecord #{ActiveRecord.version}, Ruby #{RUBY_VERSION}"
 puts
-puts "| row | column | type | kind | driver hands | class |"
-puts "| --- | --- | --- | --- | --- | --- |"
+puts "| row | column | type | kind | a find reads | the scan reads | class |"
+puts "| --- | --- | --- | --- | --- | --- | --- |"
 ids.each do |label, id|
   if id.is_a?(String)
-    puts "| #{label} | | | | #{id} | |"
+    puts "| #{label} | | | | #{id} | | |"
     next
   end
   raw = read.fetch(id)
+  find = found(id)
   table.columns.each do |column|
     next unless label == "set" || label == "null" || ROWS.fetch(label).key?(column.name)
 
     sql = Driver.columns_hash.fetch(column.name).sql_type
     value = raw.fetch(column.name)
-    shown = value.nil? ? "nil" : "#{value.class} #{value.inspect.then { _1.size > 40 ? "#{_1[0, 37]}..." : _1 }}"
-    puts "| #{label} | #{column.name} | #{sql} | #{column.kind} | #{shown.gsub("|", "\\|")} | #{Rowshape::Kinds.classify(column, value)} |"
+    by_find = find.is_a?(Exception) ? "raises #{find.class}" : shown(find.fetch(column.name))
+    puts "| #{label} | #{column.name} | #{sql} | #{column.kind} | #{by_find} | #{shown(value)} | #{Rowshape::Kinds.classify(column, value)} |"
   end
 end
