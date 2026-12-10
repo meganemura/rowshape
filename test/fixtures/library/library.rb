@@ -47,14 +47,20 @@ module Library
   # with no database in its path, because the tests make their own
   # databases on it. Without it, the driver's defaults apply.
   #
-  # MySQL's sql_mode is strict, as ActiveRecord makes it, so text in an
-  # integer column is refused as Postgres refuses it. It leaves out
-  # NO_ZERO_DATE and NO_ZERO_IN_DATE, as servers before 5.7 did, so the
-  # tests can make the zero dates that a copy of such a server holds.
+  # MySQL's sql_mode is the server's default, with STRICT_ALL_TABLES and
+  # NO_AUTO_VALUE_ON_ZERO as ActiveRecord adds them, so text in an integer
+  # column is refused as Postgres refuses it and a grouped count must
+  # pass ONLY_FULL_GROUP_BY. It leaves out NO_ZERO_IN_DATE and
+  # NO_ZERO_DATE, as servers before 5.7 did, so the tests can make the
+  # zero dates that a copy of such a server holds.
+  MYSQL_MODE = %w[
+    ONLY_FULL_GROUP_BY STRICT_TRANS_TABLES ERROR_FOR_DIVISION_BY_ZERO NO_ENGINE_SUBSTITUTION
+    STRICT_ALL_TABLES NO_AUTO_VALUE_ON_ZERO
+  ].join(",").freeze
   DATABASES = {
     "sqlite" => {adapter: "sqlite3"},
     "postgres" => {adapter: "postgresql", server: "postgres"},
-    "mysql" => {adapter: "mysql2", server: nil, variables: {sql_mode: "STRICT_ALL_TABLES"}}
+    "mysql" => {adapter: "mysql2", server: nil, variables: {sql_mode: MYSQL_MODE}}
   }.freeze
   DATABASE = ENV.fetch("ROWSHAPE_DATABASE", "sqlite")
   SETTINGS = DATABASES.fetch(DATABASE) { raise ArgumentError, "ROWSHAPE_DATABASE is #{DATABASE}; it takes #{DATABASES.keys.join(", ")}" }
