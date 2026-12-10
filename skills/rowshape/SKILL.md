@@ -208,7 +208,8 @@ class MemberShapesTest < ActiveSupport::TestCase
       Member.transaction do
         member = Rowshape.plant(Member, row)
         row.children.fetch("loans").times do
-          Rowshape.plant(Loan, tc.draw(LOANS).merge("member_id" => member.id))
+          loan = tc.draw(LOANS)
+          Rowshape.plant(Loan, loan.merge("member_id" => member.id))
         end
         assert_operator member.days_borrowed, :>=, 0
         raise ActiveRecord::Rollback
@@ -222,17 +223,17 @@ end
 Falsified after 1 test case (0 discarded):
 
   row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
-  draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+  loan = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
     reproduce_failure: "AXictc6xCQAwCETR+6bLQNl/tFjEJiLYaCFPhOOOfDa+jAcFCNj30PSdGnSwKHM64AIBOQGx"
 ...
   1) Failure:
-MemberShapesTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/models/member_shapes_test.rb:17]:
+MemberShapesTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/models/member_shapes_test.rb:18]:
 Expected -1.000011574074074 to be >= 0.
 ```
 
-The member is the first shape with exactly one loan, here the member whose name an older version let be empty, and the loan is the one returned before it was borrowed. The run took under a second on the library app, most of it the shrink.
+The member is the first shape with exactly one loan, here the member whose name an older version let be empty, and the loan is the one returned before it was borrowed. The run took under a second on the library app, most of it the shrink. The report names each drawn value after the local variable it goes into, so draw each value into a variable of its own: hegeltest names a value drawn inside an expression `draw`. Ruby 3.3 printed this report; Ruby 3.4 and later print a Hash as `{"name" => ""}`.
 
 - `Rowshape::Hegel.rows(census)` draws from the few shapes that cover every pair of features. `Rowshape::Hegel.rows(census, shapes: census.counts.keys)` draws from every shape.
 - `row.children` holds the number of children to draw, inside the row's class: `2+` draws 2 to 5.

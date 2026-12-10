@@ -121,6 +121,9 @@ end
 
 `test.json` の形では、このテストは通ります。
 `prod.json` の形では、古い版が空の名前を許した会員で落ちます。
+hegeltest は引いた値を `inspect` で表示します。
+ここに載せた報告は Ruby 3.3 が表示したものです。
+Ruby 3.4 以降は Hash を `{"name" => ""}` のように表示します。
 
 ```
 Falsified after 10 test cases (0 discarded):
@@ -167,7 +170,8 @@ class MemberTest < Minitest::Test
       Member.transaction do
         member = Rowshape.plant(Member, row)
         row.children.fetch("loans").times do
-          Rowshape.plant(Loan, tc.draw(LOANS).merge("member_id" => member.id))
+          loan = tc.draw(LOANS)
+          Rowshape.plant(Loan, loan.merge("member_id" => member.id))
         end
         assert_operator member.days_borrowed, :>=, 0
         raise ActiveRecord::Rollback
@@ -184,19 +188,22 @@ end
 Falsified after 1 test case (0 discarded):
 
   row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
-  draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+  loan = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
     reproduce_failure: "AXictc6xCQAwCETR+6bLQNl/tFjEJiLYaCFPhOOOfDa+jAcFCNj30PSdGnSwKHM64AIBOQGx"
 ...
   1) Failure:
-MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:18]:
+MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:19]:
 Expected -1.000011574074074 to be >= 0.
 ```
 
 失敗は貸し出し 1 件まで縮んだので、会員は貸し出しをちょうど 1 件持つ最初の形になります。
 ここでは、古い版が空の名前を許した会員です。
 貸し出しは、まだ落ちる中でいちばん単純な形です。
+報告は、引いた値を、それを入れたローカル変数の名前で示します。
+ここでは `row` と `loan` です。
+式の中で引いた値は `draw` という名前になるので、引いた値はそれぞれ変数に入れてください。
 ロールバックするので、あるテストケースの行は次のテストケースに残りません。
 覆う形は表ごとに 1 度だけ選ばれて残ります。
 そのため、最初の例のように `Rowshape::Hegel.rows` を `Hegel.test` の中で呼んでも重くなりません。

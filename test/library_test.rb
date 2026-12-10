@@ -141,7 +141,8 @@ class LibraryTest < Minitest::Test
       Member.transaction do
         member = Rowshape.plant(Member, row)
         row.children.fetch("loans").times do
-          Rowshape.plant(Loan, tc.draw(loans).merge("member_id" => member.id))
+          loan = tc.draw(loans)
+          Rowshape.plant(Loan, loan.merge("member_id" => member.id))
         end
         assert_operator member.days_borrowed, :>=, 0
         raise ActiveRecord::Rollback
@@ -166,7 +167,7 @@ class LibraryTest < Minitest::Test
       "borrowed_at" => Time.utc(2000, 1, 2, 0, 0, 1), "returned_at" => Time.utc(2000, 1, 1),
       "created_at" => Time.utc(2000, 1, 2, 0, 0, 1), "updated_at" => Time.utc(2000, 1, 3, 0, 0, 2)
     }
-    assert_includes output.string, "draw = #{loan.inspect}"
+    assert_includes output.string, "loan = #{loan.inspect}"
   end
 
   def test_each_result_streams_ids_and_keys_in_id_order

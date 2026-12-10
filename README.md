@@ -86,7 +86,7 @@ class MemberTest < Minitest::Test
 end
 ```
 
-With the shapes of `test.json`, the test passes. With the shapes of `prod.json`, it fails on the member whose name an older version let be empty:
+With the shapes of `test.json`, the test passes. With the shapes of `prod.json`, it fails on the member whose name an older version let be empty. hegeltest prints each drawn value with `inspect`, and Ruby 3.3 printed the reports here: Ruby 3.4 and later print a Hash as `{"name" => ""}`.
 
 ```
 Falsified after 10 test cases (0 discarded):
@@ -122,7 +122,8 @@ class MemberTest < Minitest::Test
       Member.transaction do
         member = Rowshape.plant(Member, row)
         row.children.fetch("loans").times do
-          Rowshape.plant(Loan, tc.draw(LOANS).merge("member_id" => member.id))
+          loan = tc.draw(LOANS)
+          Rowshape.plant(Loan, loan.merge("member_id" => member.id))
         end
         assert_operator member.days_borrowed, :>=, 0
         raise ActiveRecord::Rollback
@@ -138,17 +139,17 @@ With the shapes of `test.json`, the test passes. With the shapes of `prod.json`,
 Falsified after 1 test case (0 discarded):
 
   row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
-  draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+  loan = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
     reproduce_failure: "AXictc6xCQAwCETR+6bLQNl/tFjEJiLYaCFPhOOOfDa+jAcFCNj30PSdGnSwKHM64AIBOQGx"
 ...
   1) Failure:
-MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:18]:
+MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:19]:
 Expected -1.000011574074074 to be >= 0.
 ```
 
-The failure shrank to one loan, so the member is the first shape that has exactly one, here the member whose name an older version let be empty. The loan is the simplest shape that still fails. The rollback keeps each test case's rows out of the next one. A census works out its cover once and keeps it, so `Rowshape::Hegel.rows` costs little inside `Hegel.test` too, as in the first example.
+The failure shrank to one loan, so the member is the first shape that has exactly one, here the member whose name an older version let be empty. The loan is the simplest shape that still fails. The report names each drawn value after the local variable it goes into, here `row` and `loan`, so draw a value into a variable of its own: hegeltest names one drawn inside an expression `draw`. The rollback keeps each test case's rows out of the next one. A census works out its cover once and keeps it, so `Rowshape::Hegel.rows` costs little inside `Hegel.test` too, as in the first example.
 
 The same rows without hegeltest come from `rowshape rows`, one JSON line per covering shape:
 
