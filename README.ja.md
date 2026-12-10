@@ -123,9 +123,9 @@ end
 `prod.json` の形では、古い版が空の名前を許した会員で落ちます。
 
 ```
-Falsified after 24 test cases (0 discarded):
+Falsified after 9 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
 
 To reproduce this failure, pass the blob below to Hegel.test:
     reproduce_failure: "AXicY2MAAi5GIMHEyACCEA6MAgADJQAt"
@@ -139,6 +139,32 @@ NoMethodError: undefined method `upcase' for nil
 ジェネレーターは、今のルールが受け入れる形を拒む形より前に置き、それぞれの中では行の多い形を前に置きます。
 失敗は、まだ落ちる中でいちばん単純な形と、その中のいちばん小さい値まで縮みます。
 拒まれる形は、テストがほかの方法では作れないので、形を引く位置の半分以上を占めます。
+
+引いた行は Hash で、読み出しが 1 つ増えています。
+`row.children` は、テーブルが数える関連ごとに、作る子の数を `{"loans" => 3}` のように返します。
+その数は、行の分類の中で引きます(`2+` なら 2 から 5)。
+子の数は列ではないので、行には入りません。
+子はテストが作ります。
+たとえば、アプリが `def loan_titles = loans.map(&:title).join(", ")` で会員の貸し出しを並べているとします。
+
+```ruby
+LOANS = Rowshape.load("prod.json").table("loans")
+
+def test_every_member_lists_their_loans
+  Hegel.test do |tc|
+    row = tc.draw(Rowshape::Hegel.rows(MEMBERS))
+    Member.transaction do
+      id = Member.insert!(row).first.fetch("id")
+      row.children.fetch("loans").times { Loan.insert!(tc.draw(Rowshape::Hegel.rows(LOANS)).merge("member_id" => id)) }
+      assert Member.find(id).loan_titles
+      raise ActiveRecord::Rollback
+    end
+  end
+end
+```
+
+`insert!` は、バリデーションもコールバックも通さずに、行をそのまま書き込みます。
+ロールバックするので、あるテストケースの行は次のテストケースに残りません。
 
 hegeltest を使わずに同じ行を得るには `rowshape rows` を使います。
 覆う形ごとに JSON を 1 行ずつ出します。
@@ -261,7 +287,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 子の数は列ではないので、形から作った行には入りません。
 ファイルは、数えた関連の名前をテーブルの `children` に残します。
 `gaps` と `rows` は、子の数ごとの分類を行のそばに出します。
-`2+` の最小の数は 2 です。
+`2+` の最小の数は 2 で、ジェネレーターは 2 から 5 を引きます。
 
 ## シェイプファイル
 
@@ -355,7 +381,7 @@ members.absent_pairs(min_expected: 5)
 
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 
-Rowshape::Hegel.rows(members)                                  # rows of the cover
+Rowshape::Hegel.rows(members)                                  # rows of the cover; row.children counts the children to make
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape
 ```
 
@@ -386,4 +412,6 @@ Ruby 3.3 以上で動き、実行時の依存はありません。
   3 つの特徴がそろって初めて起きるバグには、`members.counts.keys` から引いてください。
 - ほかの種類の列は `nil` か `set` だけで、最小の値は 0 です。
   0 がその型の値にならないところでは、テストが正しい型の値を入れてください。
+- 子の数は、行が持つ子の数だけを伝え、子が何を持つかは伝えません。
+  子は、上の例のように、子のテーブル自身の形から引いてください。
 - ライセンスはまだ決めていません。

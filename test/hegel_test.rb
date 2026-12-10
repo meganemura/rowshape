@@ -52,6 +52,41 @@ class HegelTest < Minitest::Test
     assert_operator drawn.count(0), :>=, 8
   end
 
+  MEMBERS = Rowshape::Table.new(name: "members", columns: [TABLE.column("name")], children: %w[loans])
+
+  # Each count class with a name of its own, so a row tells its shape.
+  NAMES = {"0" => "len 1 [ascii]", "1" => "len 1 [digit]", "2+" => "len 1 [ja]"}.freeze
+
+  def members_census(rows) = Rowshape::Census.new(table: MEMBERS, counts: rows.to_h { |klass, count| [shape(["name", NAMES.fetch(klass)], ["loans count", klass], %w[rule ok]), count] })
+
+  def test_a_drawn_row_says_how_many_children_to_make_within_their_class
+    census = members_census("0" => 40, "1" => 9, "2+" => 3)
+    columns = Rowshape::Features::Columns.new(MEMBERS)
+    drawn = []
+    Hegel.test(test_cases: 300) do |tc|
+      row = tc.draw(Rowshape::Hegel.rows(census, shapes: census.counts.keys))
+      assert_kind_of Hash, row
+      klass = NAMES.key(columns.of(row).fetch(0).klass)
+      assert_equal({"loans" => klass}, row.children.transform_values { Rowshape::Count.classify(_1) })
+      assert_operator row.children.fetch("loans"), :<=, 2 + Rowshape::Count::SPAN
+      drawn << row.children.fetch("loans")
+    end
+    assert_equal [0, 1, 2, 3, 4, 5], drawn.uniq.sort
+  end
+
+  def test_a_failure_on_the_children_shrinks_to_the_fewest_and_names_them
+    output = StringIO.new
+    census = members_census("0" => 40, "2+" => 3)
+    error = assert_raises(RuntimeError) do
+      Hegel.test(test_cases: 300, output:, seed: 1, derandomize: true) do |tc|
+        row = tc.draw(Rowshape::Hegel.rows(census, shapes: census.counts.keys))
+        raise "#{row.children.fetch("loans")} loans" if row.children.fetch("loans") > 1
+      end
+    end
+    assert_equal "2 loans", error.message
+    assert_includes output.string, "row = #{{"name" => "あ"}.inspect} children=#{{"loans" => 2}.inspect}"
+  end
+
   def test_a_census_with_no_shapes_has_nothing_to_draw
     error = assert_raises(Rowshape::Error) { Rowshape::Hegel.rows(Rowshape::Census.empty(TABLE)) }
     assert_equal "branches has no shapes to draw from", error.message

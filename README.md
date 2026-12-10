@@ -89,9 +89,9 @@ end
 With the shapes of `test.json`, the test passes. With the shapes of `prod.json`, it fails on the member whose name an older version let be empty:
 
 ```
-Falsified after 24 test cases (0 discarded):
+Falsified after 9 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
 
 To reproduce this failure, pass the blob below to Hegel.test:
     reproduce_failure: "AXicY2MAAi5GIMHEyACCEA6MAgADJQAt"
@@ -101,6 +101,26 @@ NoMethodError: undefined method `upcase' for nil
 ```
 
 `Model.instantiate` builds the record the way a read from the database does, so neither `normalizes` nor a validation changes the row. The generator puts the shapes today's rules accept before the ones they reject, and in each group the shapes more rows have first. A failure shrinks to the simplest shape that still fails, and to the smallest values in it. The rejected shapes take at least half the positions the generator draws a shape from, because the tests cannot make them any other way.
+
+A drawn row is a Hash with one more reader: `row.children` says how many children to make through each association the table counts, such as `{"loans" => 3}`, drawn inside the row's class (`2+` draws 2 to 5). A child count is no column, so the row leaves it out, and the test makes the children. Say the app lists a member's loans with `def loan_titles = loans.map(&:title).join(", ")`:
+
+```ruby
+LOANS = Rowshape.load("prod.json").table("loans")
+
+def test_every_member_lists_their_loans
+  Hegel.test do |tc|
+    row = tc.draw(Rowshape::Hegel.rows(MEMBERS))
+    Member.transaction do
+      id = Member.insert!(row).first.fetch("id")
+      row.children.fetch("loans").times { Loan.insert!(tc.draw(Rowshape::Hegel.rows(LOANS)).merge("member_id" => id)) }
+      assert Member.find(id).loan_titles
+      raise ActiveRecord::Rollback
+    end
+  end
+end
+```
+
+`insert!` writes the row as it is, with no validation and no callback. The rollback keeps each test case's rows out of the next one.
 
 The same rows without hegeltest come from `rowshape rows`, one JSON line per covering shape:
 
@@ -165,7 +185,7 @@ For each `has_many` and `has_one` of the model, a shape holds a feature `<associ
 
 Three kinds of association are not counted, because one grouped query cannot count them: `through:`, whose children are rows of a third table; `as:`, whose children name the parent's type as well; and a scope that takes the owner, such as `->(member) { ... }`. `children: false` and `--no-children` count no children and run none of those queries.
 
-A count is not a column, so a row built from a shape leaves it out. The file names the associations it counted as the table's `children`, and `gaps` and `rows` print the class of each count beside the row. The smallest count of `2+` is 2.
+A count is not a column, so a row built from a shape leaves it out. The file names the associations it counted as the table's `children`, and `gaps` and `rows` print the class of each count beside the row. The smallest count of `2+` is 2, and the generator draws 2 to 5.
 
 ## The shape file
 
@@ -245,7 +265,7 @@ members.absent_pairs(min_expected: 5)
 
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 
-Rowshape::Hegel.rows(members)                                  # rows of the cover
+Rowshape::Hegel.rows(members)                                  # rows of the cover; row.children counts the children to make
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape
 ```
 
@@ -267,6 +287,7 @@ It needs Ruby 3.3 or later and has no runtime dependency. The scan uses the app'
 - A class says nothing about a value inside it. A bug that needs one exact value needs another feature function: `Rowshape::Features::_Function` is the seam.
 - The cover holds every pair of features, not every whole shape. Draw from `members.counts.keys` for a bug that needs three features at once.
 - A column of another kind is only `nil` or `set`, and its smallest value is 0. A test sets a value of the right type where 0 is not one.
+- A child count says how many children a row has, not what they hold. Draw the children from their own table's shapes, as above.
 - No license is chosen yet.
 
 [Japanese](README.ja.md)

@@ -31,7 +31,24 @@ module Rowshape
       def pick: [T] (Array[T] list) -> T
     end
 
-    # A generator of rows of +census+'s table, each of one of +shapes+. The
+    # A drawn row, and how many children to make through each association
+    # its table counts. It stays a Hash, so Model.instantiate and insert!
+    # take it as it is, and its inspect shows the counts, so a failure
+    # report names them too.
+    class Row < ::Hash[String, untyped]
+      attr_reader children: Hash[String, Integer]
+
+      # @rbs row: Hash[String, untyped]
+      # @rbs children: Hash[String, Integer]
+      # @rbs return: void
+      def initialize: (Hash[String, untyped] row, Hash[String, Integer] children) -> void
+
+      # @rbs return: String
+      def inspect: () -> String
+    end
+
+    # A generator of rows of +census+'s table, each of one of +shapes+, as
+    # a Row whose children are drawn within their classes. The
     # shapes go simplest first: the ones today's rules let in, then the
     # ones more rows have. Hegel shrinks the choice of shape toward the
     # front, so a failure is reported on the simplest shape that still

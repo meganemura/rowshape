@@ -20,5 +20,6 @@ First version. rowshape reads a production copy into a file of row shapes that h
 - A cover counts the features and pairs that the same shapes hold once, so the orders that echo a `nil` time add no shape to it, and it takes first each shape that alone holds a feature or a pair.
 - Each `has_many` and `has_one` that is not `through:`, not `as:`, and has no scope that takes the owner adds the feature `<association> count`: `0`, `1`, or `2+`. The scan counts each batch's children with one grouped query per association. `Rowshape.scan(models, children: false)` and `--no-children` count none. The file names the counted associations as the table's `children`.
 - `gaps` and `rows` print the class of each child count beside a row (`children={"loans":"2+"}`), and `Census#children(shape)` gives it.
+- A row from `Rowshape::Hegel.rows` has `children`, the number of children to make through each association, drawn inside its class.
 - The shape file is version 2. Its classes mean more than version 1's did, so `Rowshape.load` refuses a version 1 file: scan again.
 - Ruby 3.3 or later.

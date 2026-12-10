@@ -44,7 +44,28 @@ module Rowshape
       def pick(list) = list.fetch(@source.draw_integer(0, list.size - 1))
     end
 
-    # A generator of rows of +census+'s table, each of one of +shapes+. The
+    # A drawn row, and how many children to make through each association
+    # its table counts. It stays a Hash, so Model.instantiate and insert!
+    # take it as it is, and its inspect shows the counts, so a failure
+    # report names them too.
+    class Row < ::Hash #[String, untyped]
+      attr_reader :children #: Hash[String, Integer]
+
+      # @rbs row: Hash[String, untyped]
+      # @rbs children: Hash[String, Integer]
+      # @rbs return: void
+      def initialize(row, children)
+        super()
+        merge!(row)
+        @children = children
+      end
+
+      # @rbs return: String
+      def inspect = children.empty? ? super : "#{super} children=#{children.inspect}"
+    end
+
+    # A generator of rows of +census+'s table, each of one of +shapes+, as
+    # a Row whose children are drawn within their classes. The
     # shapes go simplest first: the ones today's rules let in, then the
     # ones more rows have. Hegel shrinks the choice of shape toward the
     # front, so a failure is reported on the simplest shape that still
@@ -67,7 +88,9 @@ module Rowshape
       ok, refused = shapes.sort_by { |shape| [-census.counts.fetch(shape, 0), shape.key] }.partition(&:ok?)
       positions = ok + refused * (refused.empty? ? 0 : [1, ok.size.fdiv(refused.size).ceil].max)
       ::Hegel::Generators.composite do |source|
-        census.row(positions.fetch(source.draw_integer(0, positions.size - 1)), Draws.new(source))
+        shape = positions.fetch(source.draw_integer(0, positions.size - 1))
+        draws = Draws.new(source)
+        Row.new(census.row(shape, draws), census.children(shape).to_h { |name, klass| [name, Count.build(name, klass, draws)] })
       end
     end
 
