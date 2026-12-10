@@ -23,4 +23,5 @@ First version. rowshape reads a production copy into a file of row shapes that h
 - A row from `Rowshape::Hegel.rows` has `children`, the number of children to make through each association, drawn inside its class.
 - The shape file is version 2. Its classes mean more than version 1's did, so `Rowshape.load` refuses a version 1 file: scan again.
 - `Rowshape.plant(model, row)` writes a row of a shape into the model's table as given, and returns the record read back. It builds the INSERT below the model's attribute types, so no validation, callback, `normalizes`, or enum runs, and a constraint of the database raises the error ActiveRecord raises for it. A time, or ISO 8601 text that reads as one, is written as ActiveRecord writes the column's type. It raises `Rowshape::InProduction` where `Rails.env.production?` is true.
+- `absent` prints the pairs whose two features the same two sets of rows hold as one line, the pair that reads the fewest orders, with `echoes=N` for the others. `absent --all` and `Census#absent_lines(all: true)` print every pair.
 - Ruby 3.3 or later.

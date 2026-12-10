@@ -35,6 +35,8 @@ module Rowshape
     # @rbs return: Integer
     def self.gaps: (Array[String] args, untyped out) -> Integer
 
+    # Pairs of common features no row holds together, one line per fact.
+    # --all prints each pair that echoes another on a line of its own.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer

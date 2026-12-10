@@ -106,5 +106,9 @@ class CensusTest < Minitest::Test
       [["a x", "b y", 17.8], ["a y", "b x", 17.8], ["c x", "rule a:blank", 1.9], ["c y", "rule ok", 1.9]],
       census.absent_pairs(min_expected: 1.5).map { |a, b, expected| [a.to_s, b.to_s, expected] }
     )
+    # a x and b x hold the same 40 rows, and a y and b y the other 32, so
+    # the first two pairs say one thing: a and b change together.
+    assert_equal ["loans never a x + b y expected=17.8 echoes=1", "loans never c x + rule a:blank expected=1.9 echoes=1"], census.absent_lines(min_expected: 1.5)
+    assert_equal 4, census.absent_lines(min_expected: 1.5, all: true).size
   end
 end

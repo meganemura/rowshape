@@ -55,6 +55,23 @@ module Rowshape
     # @rbs return: Array[[Feature, Feature, Float]]
     def absent_pairs: (?min_expected: Numeric) -> Array[[ Feature, Feature, Float ]]
 
+    # The absent pairs, one line per fact, in a stable order, for an agent
+    # to read. Pairs whose two features the same two sets of shapes hold
+    # are one fact: a lost loan is never returned, and each order of the
+    # returned time echoes it. The line names the simplest pair and how many
+    # others echo it; all: true gives every pair a line.
+    # @rbs min_expected: Numeric
+    # @rbs all: bool
+    # @rbs return: Array[String]
+    def absent_lines: (?min_expected: Numeric, ?all: bool) -> Array[String]
+
+    # The pair that says the most of pairs that echo one another: the one
+    # of fewest orders, because an order with a nil time only echoes the
+    # nil, then the first by its features.
+    # @rbs pairs: Array[Array[Feature]]
+    # @rbs return: Array[Feature]
+    def simplest: (Array[Array[Feature]] pairs) -> Array[Feature]
+
     # The row of a shape, built from the shape alone, with every value the
     # least of its class. No value of a real row goes in. The times are
     # built together, so that each order the shape names holds.
@@ -154,10 +171,8 @@ module Rowshape
     def beside: (Shape shape) -> String
 
     # The pairs grouped by the shapes that hold them, or each pair alone
-    # when all, each group as one pair, its rows, and the number of other
-    # pairs in it. The pair is the one of fewest orders: an order with a
-    # nil time only echoes the nil, so a pair that names the nil itself
-    # says the most.
+    # when all, each group as its simplest pair, its rows, and the number
+    # of other pairs in it.
     # @rbs all: bool
     # @rbs return: Array[[Array[Feature], Integer, Integer]]
     def groups: (bool all) -> Array[[ Array[Feature], Integer, Integer ]]

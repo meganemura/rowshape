@@ -257,7 +257,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
-       rowshape absent FILE TABLE [--min-expected N]
+       rowshape absent FILE TABLE [--min-expected N] [--all]
        rowshape results MODEL... [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
 ```
 
@@ -265,14 +265,12 @@ usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TAB
 
 ```
 $ rowshape absent test.json loans --min-expected 0.7
-loans never borrowed_at <=> returned_at before + lost true expected=0.8
-loans never borrowed_at <=> updated_at before + renewals max expected=0.8
-loans never borrowed_at <=> updated_at before + title len 2+ [ja] expected=0.8
-loans never lost true + returned_at set expected=0.8
-loans never lost true + returned_at <=> created_at after expected=0.8
-loans never lost true + returned_at <=> updated_at same expected=0.8
+loans never borrowed_at <=> updated_at before + renewals max expected=0.8 echoes=1
+loans never lost true + returned_at set expected=0.8 echoes=3
 loans never renewals in + title len 2+ [ascii] expected=0.8
 ```
+
+Pairs whose two features the same two sets of rows hold are one line, as in `gaps`. `echoes=3` says that three more pairs name the same two sets of rows: here, a lost loan is never returned, and each order of the returned time says it again. The one loan with `renewals max` is also the one with `title len 2+ [ja]`, so the first line's pair with the title is an echo too. `absent --all` prints each pair on a line of its own.
 
 `results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
@@ -288,7 +286,8 @@ members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features
 members.smallest_rows                  # {shape => row} for the cover
 members.rejected                       # the shapes today's validations reject
-members.absent_pairs(min_expected: 5)
+members.absent_pairs(min_expected: 5)       # every absent pair, with the count it would have
+members.absent_lines(min_expected: 5)       # one line per set of rows, as absent prints them; all: true gives each pair a line
 (members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
 
 members.children(shape)                # {"loans" => "2+"}, the class of each child count

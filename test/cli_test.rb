@@ -108,6 +108,11 @@ class CLITest < Minitest::Test
   def test_absent_prints_pairs_no_row_holds
     now, = scan("now.json", @now)
     assert_equal [<<~TEXT, "", 0], rowshape("absent", now, "loans", "--min-expected", "0.7")
+      loans never borrowed_at <=> updated_at before + renewals max expected=0.8 echoes=1
+      loans never lost true + returned_at set expected=0.8 echoes=3
+      loans never renewals in + title len 2+ [ascii] expected=0.8
+    TEXT
+    assert_equal [<<~TEXT, "", 0], rowshape("absent", now, "loans", "--min-expected", "0.7", "--all")
       loans never borrowed_at <=> returned_at before + lost true expected=0.8
       loans never borrowed_at <=> updated_at before + renewals max expected=0.8
       loans never borrowed_at <=> updated_at before + title len 2+ [ja] expected=0.8

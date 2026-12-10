@@ -67,6 +67,38 @@ module Rowshape
       absent.sort_by { |entry| [-entry[2], entry[0].to_a, entry[1].to_a] }
     end
 
+    # The absent pairs, one line per fact, in a stable order, for an agent
+    # to read. Pairs whose two features the same two sets of shapes hold
+    # are one fact: a lost loan is never returned, and each order of the
+    # returned time echoes it. The line names the simplest pair and how many
+    # others echo it; all: true gives every pair a line.
+    # @rbs min_expected: Numeric
+    # @rbs all: bool
+    # @rbs return: Array[String]
+    def absent_lines(min_expected: 5, all: false)
+      holders = self.holders
+      groups = absent_pairs(min_expected:).group_by do |first, second, _|
+        all ? [first, second] : [holders.fetch([first]), holders.fetch([second])].to_set
+      end
+      lines = groups.values.map do |group|
+        pair = simplest(group.map { |first, second, _| [first, second] })
+        [pair, group.fetch(0)[2], group.size - 1] #: [Array[Feature], Float, Integer]
+      end
+      lines.sort_by { |pair, expected, _| [-expected, pair.map(&:to_a)] }.map do |pair, expected, echoes|
+        "#{table.name} never #{pair.join(" + ")} expected=#{expected}#{" echoes=#{echoes}" if echoes.positive?}"
+      end
+    end
+
+    # The pair that says the most of pairs that echo one another: the one
+    # of fewest orders, because an order with a nil time only echoes the
+    # nil, then the first by its features.
+    # @rbs pairs: Array[Array[Feature]]
+    # @rbs return: Array[Feature]
+    def simplest(pairs)
+      orders = table.orders
+      pairs.sort_by { |pair| [pair.count { orders.key?(_1.column) }, pair.map(&:to_a)] }.fetch(0)
+    end
+
     # The row of a shape, built from the shape alone, with every value the
     # least of its class. No value of a real row goes in. The times are
     # built together, so that each order the shape names holds.
@@ -207,17 +239,14 @@ module Rowshape
     end
 
     # The pairs grouped by the shapes that hold them, or each pair alone
-    # when all, each group as one pair, its rows, and the number of other
-    # pairs in it. The pair is the one of fewest orders: an order with a
-    # nil time only echoes the nil, so a pair that names the nil itself
-    # says the most.
+    # when all, each group as its simplest pair, its rows, and the number
+    # of other pairs in it.
     # @rbs all: bool
     # @rbs return: Array[[Array[Feature], Integer, Integer]]
     def groups(all)
       holders = census.holders
-      orders = census.table.orders
       groups = pairs.keys.group_by { all ? _1 : holders.fetch(_1) }.values.map do |group|
-        pair = group.sort_by { |features| [features.count { orders.key?(_1.column) }, features.map(&:to_a)] }.fetch(0)
+        pair = census.simplest(group)
         [pair, pairs.fetch(pair), group.size - 1] #: [Array[Feature], Integer, Integer]
       end
       groups.sort_by { |pair, _, _| pair.map(&:to_a) }

@@ -13,7 +13,7 @@ module Rowshape
       usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
-             rowshape absent FILE TABLE [--min-expected N]
+             rowshape absent FILE TABLE [--min-expected N] [--all]
              rowshape results MODEL... [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
     TEXT
 
@@ -86,17 +86,18 @@ module Rowshape
       gaps.all?(&:empty?) ? 0 : 1
     end
 
+    # Pairs of common features no row holds together, one line per fact.
+    # --all prints each pair that echoes another on a line of its own.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.absent(args, out)
+      all = !args.delete("--all").nil?
       at = args.index("--min-expected")
       min_expected = at ? Float(args.delete_at(at + 1).to_s, exception: false) || raise(Usage) : 5
       args.delete_at(at) if at
       path, name = two(args)
-      Rowshape.load(path).table(name).absent_pairs(min_expected:).each do |first, second, expected|
-        out.puts "#{name} never #{first} + #{second} expected=#{expected}"
-      end
+      Rowshape.load(path).table(name).absent_lines(min_expected:, all:).each { out.puts _1 }
       0
     end
 
