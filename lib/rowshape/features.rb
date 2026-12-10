@@ -8,7 +8,11 @@ module Rowshape
   # that reads other tables says so in its signature and asks once per
   # batch, never once per row. Columns and Rule read each record alone, and
   # Children reads other tables; a further function (the branches a method
-  # takes on the row) is one more object with the same call.
+  # takes on the row) is one more object with the same names and classes.
+  #
+  # A function names its features once and gives each record only their
+  # classes, so the scan counts a shape by its classes, and builds the
+  # features of a shape once, not once per row.
   module Features
     # @rbs!
     #   interface _Record
@@ -18,30 +22,67 @@ module Rowshape
     #   end
     #
     #   interface _Function
+    #     def names: () -> Array[String]
+    #     def classes: (Array[_Record] batch) -> Array[Array[String]]
     #     def call: (Array[_Record] batch) -> Array[Array[Feature]]
     #   end
+
+    # The features that +names+ and +classes+, side by side, stand for.
+    # @rbs names: Array[String]
+    # @rbs classes: Array[String]
+    # @rbs return: Array[Feature]
+    def self.named(names, classes) = names.each_with_index.map { |name, at| Feature.new(column: name, klass: classes.fetch(at)) }
 
     # The class of each column's stored value, then the order of each pair
     # of times. It reads values as the driver handed them over, before
     # ActiveRecord cast them, so neither normalizes nor an enum rewrites
     # what the database holds.
     class Columns
-      # @rbs @table: Table
+      # @rbs @entries: Array[[String, Column, Kinds::_Entry, bool]]
+      # @rbs @pairs: Array[[String, String]]
 
+      attr_reader :names #: Array[String]
+
+      # What a row's classes need of the table is worked out here once:
+      # the entry of each column and the names of the pairs of times.
       # @rbs table: Table
       # @rbs return: void
       def initialize(table)
-        @table = table
+        @entries = table.columns.map { [_1.name, _1, Kinds.entry(_1), _1.kind == :time] }
+        @pairs = table.time_pairs.map { |first, second| [first.name, second.name] }
+        @names = table.columns.map(&:name) + @pairs.map { |first, second| Order.name(first, second) }
       end
 
       # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[String]]
+      def classes(batch) = batch.map { classes_of(_1.attributes_before_type_cast) }
+
+      # @rbs batch: Array[_Record]
       # @rbs return: Array[Array[Feature]]
-      def call(batch) = batch.map { of(_1.attributes_before_type_cast) }
+      def call(batch) = classes(batch).map { Features.named(names, _1) }
 
       # @rbs raw: Hash[String, untyped]
       # @rbs return: Array[Feature]
-      def of(raw)
-        @table.columns.map { |column| Feature.new(column: column.name, klass: Kinds.classify(column, raw[column.name])) } + Order.features(@table, raw)
+      def of(raw) = Features.named(names, classes_of(raw))
+
+      # Each time is read once, for its class and for its orders: reading
+      # times was half of a scan, and reading each twice was half of that.
+      # @rbs raw: Hash[String, untyped]
+      # @rbs return: Array[String]
+      def classes_of(raw)
+        times = {} #: Hash[String, ::Time?]
+        classes = @entries.map do |name, column, entry, time|
+          value = raw[name]
+          if value.nil?
+            Kinds::NIL
+          elsif time
+            Kinds::Moment.of(times[name] = Kinds::Moment.at(value))
+          else
+            entry.classify(column, value)
+          end
+        end
+        @pairs.each { |first, second| classes << Order.classify(times[first], times[second]) }
+        classes
       end
     end
 
@@ -54,22 +95,29 @@ module Rowshape
       # @rbs @children: Array[String]
       # @rbs @count: ^(Array[_Record]) -> Hash[String, Array[Integer]]
 
+      attr_reader :names #: Array[String]
+
       # @rbs table: Table
       # @rbs count: ^(Array[_Record]) -> Hash[String, Array[Integer]]
       # @rbs return: void
       def initialize(table, count)
         @children = table.children
+        @names = @children.map { Count.name(_1) }
         @count = count
       end
 
       # @rbs batch: Array[_Record]
-      # @rbs return: Array[Array[Feature]]
-      def call(batch)
+      # @rbs return: Array[Array[String]]
+      def classes(batch)
         counts = @count.call(batch)
         batch.each_index.map do |at|
-          @children.map { |name| Feature.new(column: Count.name(name), klass: Count.classify(counts.fetch(name).fetch(at))) }
+          @children.map { |name| Count.classify(counts.fetch(name).fetch(at)) }
         end
       end
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[Feature]]
+      def call(batch) = classes(batch).map { Features.named(names, _1) }
     end
 
     # What today's validations say about the row itself: ok, or each
@@ -77,6 +125,8 @@ module Rowshape
     # other rows (taken, a missing parent) is left out, because a shape is
     # about one row.
     class Rule
+      NAMES = [Feature::RULE].freeze #: Array[String]
+
       # @rbs @columns: Array[String]
 
       # @rbs table: Table
@@ -85,9 +135,16 @@ module Rowshape
         @columns = table.columns.map(&:name)
       end
 
+      # @rbs return: Array[String]
+      def names = NAMES
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[String]]
+      def classes(batch) = batch.map { [verdict(_1)] }
+
       # @rbs batch: Array[_Record]
       # @rbs return: Array[Array[Feature]]
-      def call(batch) = batch.map { [Feature.new(column: Feature::RULE, klass: verdict(_1))] }
+      def call(batch) = classes(batch).map { Features.named(names, _1) }
 
       private
 

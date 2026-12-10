@@ -68,10 +68,23 @@ module Rowshape
 
       WORDS: Array[String]
 
+      # The text ActiveRecord writes a time as, with no offset, which a
+      # copy holds in nearly every time column. Date._parse reads any form,
+      # at eight times the cost of reading this one by its positions, and
+      # it was a third of the time of a scan without the rule.
+      PLAIN: Regexp
+
       # @rbs column: Column
       # @rbs raw: untyped
       # @rbs return: String
       def self.classify: (Column column, untyped raw) -> String
+
+      # The class of a stored value that is there, from the instant it
+      # stands for, so a row that reads a time once for its orders reads
+      # it once for its class too.
+      # @rbs time: ::Time?
+      # @rbs return: String
+      def self.of: (::Time? time) -> String
 
       # @rbs column: Column
       # @rbs klass: String
@@ -96,6 +109,16 @@ module Rowshape
       # @rbs text: String
       # @rbs return: ::Time?
       def self.parse: (String text) -> ::Time?
+
+      # The instant of PLAIN text: the parts Date._parse finds in it, given
+      # to Time.utc as parse gives them, so the two agree on every text,
+      # the ones Time.utc rolls over (the 30th of February) and refuses
+      # (the zero date) alike. The fraction goes in as microseconds, an
+      # integer where it has six digits or fewer, which Time.utc takes
+      # faster than a Rational.
+      # @rbs text: String
+      # @rbs return: ::Time?
+      def self.plain: (String text) -> ::Time?
     end
 
     # A driver hands a boolean over as true, 1, or "t" before ActiveRecord
@@ -158,6 +181,14 @@ module Rowshape
     # members would put the names in the file.
     module Text
       CHARACTERS: Hash[String, Regexp]
+
+      # Each kind, in the order a class lists them, with a pattern that
+      # finds a character of it. The kinds share no character, so a string
+      # holds a kind when its pattern matches anywhere: one pass in C per
+      # kind, where a lookup per character made the class of a string 7 in
+      # 100 of a scan without the rule. other is every character the others
+      # leave, built from their own classes.
+      FIND: Hash[String, Regexp]
 
       # The first character of each alphabet is the smallest of its kind.
       ALPHABET: Hash[String, Array[String]]

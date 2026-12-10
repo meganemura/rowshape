@@ -63,11 +63,23 @@ module Rowshape
       # string, MySQL's zero date.
       NOT_TIME = "not time" #: String
       WORDS = ["x", "0000-00-00 00:00:00"].freeze #: Array[String]
+      # The text ActiveRecord writes a time as, with no offset, which a
+      # copy holds in nearly every time column. Date._parse reads any form,
+      # at eight times the cost of reading this one by its positions, and
+      # it was a third of the time of a scan without the rule.
+      PLAIN = /\A\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,9})?\z/ #: Regexp
 
       # @rbs column: Column
       # @rbs raw: untyped
       # @rbs return: String
-      def self.classify(column, raw) = at(raw) ? SET : NOT_TIME
+      def self.classify(column, raw) = of(at(raw))
+
+      # The class of a stored value that is there, from the instant it
+      # stands for, so a row that reads a time once for its orders reads
+      # it once for its class too.
+      # @rbs time: ::Time?
+      # @rbs return: String
+      def self.of(time) = time ? SET : NOT_TIME
 
       # @rbs column: Column
       # @rbs klass: String
@@ -103,6 +115,8 @@ module Rowshape
       # @rbs text: String
       # @rbs return: ::Time?
       def self.parse(text)
+        return plain(text) if text.match?(PLAIN)
+
         parts = ::Date._parse(text)
         parts = {year: 2000, mon: 1, mday: 1, **parts} if parts.slice(:year, :mon, :mday).empty? && parts[:hour]
         year, month, mday = parts[:year], parts[:mon], parts[:mday]
@@ -113,6 +127,22 @@ module Rowshape
       rescue ArgumentError, RangeError
         # Date._parse refuses text over 128 characters, and Time.utc a
         # month or a day out of range, such as the zero date's.
+        nil
+      end
+
+      # The instant of PLAIN text: the parts Date._parse finds in it, given
+      # to Time.utc as parse gives them, so the two agree on every text,
+      # the ones Time.utc rolls over (the 30th of February) and refuses
+      # (the zero date) alike. The fraction goes in as microseconds, an
+      # integer where it has six digits or fewer, which Time.utc takes
+      # faster than a Rational.
+      # @rbs text: String
+      # @rbs return: ::Time?
+      def self.plain(text)
+        fraction = text.byteslice(20..).to_s
+        micro = fraction.size <= 6 ? fraction.ljust(6, "0").to_i : Rational(fraction.ljust(9, "0").to_i, 1000)
+        ::Time.utc(text.byteslice(0, 4).to_i, text.byteslice(5, 2).to_i, text.byteslice(8, 2).to_i, text.byteslice(11, 2).to_i, text.byteslice(14, 2).to_i, text.byteslice(17, 2).to_i, micro)
+      rescue ArgumentError, RangeError
         nil
       end
     end
@@ -220,6 +250,16 @@ module Rowshape
         "ja" => /[\p{Hiragana}\p{Katakana}\p{Han}ー]/
       }.freeze #: Hash[String, Regexp]
 
+      # Each kind, in the order a class lists them, with a pattern that
+      # finds a character of it. The kinds share no character, so a string
+      # holds a kind when its pattern matches anywhere: one pass in C per
+      # kind, where a lookup per character made the class of a string 7 in
+      # 100 of a scan without the rule. other is every character the others
+      # leave, built from their own classes.
+      FIND = CHARACTERS.merge(
+        "other" => Regexp.new("[^#{CHARACTERS.values.map { _1.source.delete_prefix("[").delete_suffix("]") }.join}]")
+      ).sort.to_h.freeze #: Hash[String, Regexp]
+
       # The first character of each alphabet is the smallest of its kind.
       ALPHABET = {
         "space" => [" ", "\t", "\n"],
@@ -259,7 +299,7 @@ module Rowshape
         max = column.max_length
         length = max && text.length > max ? ">#{max}" : (text.length == 1 ? "1" : "2+")
         stripped = text.strip
-        kinds = stripped.each_char.map { |char| CHARACTERS.find { |_, pattern| char.match?(pattern) }&.first || "other" }.uniq.sort
+        kinds = FIND.filter_map { |kind, pattern| kind if stripped.match?(pattern) }
         "len #{length} [#{kinds.join(" ")}]#{" pad" if text != stripped}"
       end
 

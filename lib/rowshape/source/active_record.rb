@@ -10,6 +10,50 @@ module Rowshape
     # app has loaded ActiveRecord already.
     module ActiveRecord
       TIMES = %i[datetime date time timestamp timestamptz].freeze #: Array[Symbol]
+      # Rows per query of a scan.
+      BATCH = 1000 #: Integer
+
+      # A row as the driver handed it over, which answers what a feature
+      # function asks of a record. A scan that reads no rule builds no
+      # record: building one and reading its values back was a tenth of such
+      # a scan, and the classes of the columns read the values the driver
+      # handed over, as the record keeps them. A scan that reads the rule builds each record as it
+      # reads the row, as a find does, so a callback that runs on a find
+      # runs there, and not inside the rule, which turns an error into the
+      # row's verdict.
+      class Row
+        # @rbs @model: untyped
+        # @rbs @values: Hash[String, untyped]
+        # @rbs @record: untyped
+
+        # @rbs model: untyped
+        # @rbs values: Hash[String, untyped]
+        # @rbs record: bool
+        # @rbs return: void
+        def initialize(model, values, record)
+          @model = model
+          @values = values
+          @record = model.instantiate(values) if record
+        end
+
+        # @rbs return: Hash[String, untyped]
+        def attributes_before_type_cast = @values
+
+        # A column's value as the record reads it, through the column's type.
+        # @rbs name: String
+        # @rbs return: untyped
+        def read_attribute(name) = @model.type_for_attribute(name).deserialize(@values[name])
+
+        # @rbs return: bool
+        def valid? = record.valid?
+
+        # @rbs return: untyped
+        def errors = record.errors
+
+        # The record a read of the row by the model gives.
+        # @rbs return: untyped
+        def record = @record ||= @model.instantiate(@values)
+      end
 
       # created_at and updated_at stay: a time's order with them is a
       # shape (returned before created), and a row built without them
@@ -72,6 +116,34 @@ module Rowshape
         ::ActiveRecord::Base.while_preventing_writes do
           model.unscoped.find_in_batches do |batch|
             batch.zip(function.call(batch)) { |record, key| block.call({table: model.table_name, id: record.id, key:}) }
+          end
+        end
+      end
+
+      # Each batch of +model+'s rows in id order, as Rows, with writes
+      # refused, and with the record of each row when +records+ is true. It
+      # reads the table as each_result does, without its default scope, and
+      # pages by the last id it read, so each query starts where the last
+      # one stopped.
+      # @rbs model: untyped
+      # @rbs records: bool
+      # @rbs size: Integer
+      # @rbs &block: (Array[Row]) -> void
+      # @rbs return: void
+      def self.each_batch(model, records:, size: BATCH, &block)
+        key = model.primary_key
+        first = model.unscoped.order(key).limit(size)
+        last = nil
+        ::ActiveRecord::Base.while_preventing_writes do
+          loop do
+            page = last.nil? ? first : first.where(model.arel_table[key].gt(last))
+            rows = model.with_connection { _1.select_all(page.arel, "Rowshape scan") }.to_a
+            break if rows.empty?
+
+            block.call(rows.map { Row.new(model, _1, records) })
+            break if rows.size < size
+
+            last = rows.fetch(-1).fetch(key)
           end
         end
       end

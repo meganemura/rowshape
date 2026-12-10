@@ -170,6 +170,27 @@ class LibraryTest < Minitest::Test
     assert_includes output.string, "loan = #{loan.inspect}"
   end
 
+  # Without the rule, the scan reads the values the driver hands over and
+  # builds no record, so a callback that runs when a record is read does
+  # not run. With it, each record is read as a find reads it.
+  def test_a_scan_without_the_rule_builds_no_record
+    Member.after_find { raise "read a record" }
+    assert_equal Member.count, Rowshape.scan([Member], rule: false).table("members").rows
+    error = assert_raises(RuntimeError) { Rowshape.scan([Member]) }
+    assert_equal "read a record", error.message
+  ensure
+    Member.reset_callbacks(:find)
+  end
+
+  # Pages of one row each read every row once, in id order, with a gap in
+  # the ids where a row was deleted.
+  def test_the_scan_reads_every_row_once_in_pages
+    Loan.where(title: "1984").delete_all
+    titles = []
+    Rowshape::Source::ActiveRecord.each_batch(Loan, records: false, size: 1) { |batch| titles.concat(batch.map { _1.attributes_before_type_cast.fetch("title") }) }
+    assert_equal Loan.order(:id).pluck(:title), titles
+  end
+
   def test_each_result_streams_ids_and_keys_in_id_order
     results = []
     Rowshape::Source::ActiveRecord.each_result(Loan, ->(batch) { batch.map(&:title) }) { results << _1 }

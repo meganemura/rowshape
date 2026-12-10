@@ -34,6 +34,10 @@ module Rowshape
   # shape is kept. keys names the JSON columns, as "table.column", whose
   # object keys the shapes keep. children: false leaves out how many
   # children each row has, and the queries that count them.
+  #
+  # A row is counted by its classes alone, and a shape is made once for
+  # each set of classes, after the last row: a shape per row, hashed as a
+  # list of features, was a tenth of a scan.
   # @rbs models: Array[untyped]
   # @rbs rule: bool
   # @rbs keys: Array[String]
@@ -41,10 +45,14 @@ module Rowshape
   # @rbs return: ShapeFile
   def self.scan(models, rule: true, keys: [], children: true)
     tables = tables(models, keys:, children:).to_h do |model, table|
-      counts = Hash.new(0) #: Hash[Shape, Integer]
-      function = features(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
-      Source::ActiveRecord.each_result(model, function) { counts[Shape.new(features: _1[:key])] += 1 }
-      [table.name, Census.new(table:, counts: counts.to_h)]
+      functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
+      names = functions.flat_map(&:names)
+      counts = Hash.new(0) #: Hash[Array[String], Integer]
+      Source::ActiveRecord.each_batch(model, records: rule) do |batch|
+        results = functions.map { _1.classes(batch) }
+        batch.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+      end
+      [table.name, Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] })]
     end
     ShapeFile.new(tables:)
   end
@@ -74,6 +82,20 @@ module Rowshape
   # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
   # @rbs return: ^(Array[Features::_Record]) -> Array[Array[Feature]]
   def self.features(table, rule: true, count: nil)
+    functions = functions(table, rule:, count:)
+    lambda do |batch|
+      results = functions.map { _1.call(batch) }
+      batch.each_index.map { |at| results.flat_map { _1.fetch(at) } }
+    end
+  end
+
+  # The feature functions of a table, in the order a shape holds their
+  # features.
+  # @rbs table: Table
+  # @rbs rule: bool
+  # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
+  # @rbs return: Array[Features::_Function]
+  def self.functions(table, rule: true, count: nil)
     raise Error, "#{table.name} has a column named rule, the name of the rule feature; scan it with rule: false" if rule && table.column(Feature::RULE)
 
     functions = [Features::Columns.new(table)] #: Array[Features::_Function]
@@ -83,10 +105,7 @@ module Rowshape
       functions << Features::Children.new(table, count)
     end
     functions << Features::Rule.new(table) if rule
-    lambda do |batch|
-      results = functions.map { _1.call(batch) }
-      batch.each_index.map { |at| results.flat_map { _1.fetch(at) } }
-    end
+    functions
   end
 
   # @rbs path: String

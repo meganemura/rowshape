@@ -7,7 +7,11 @@ module Rowshape
   # that reads other tables says so in its signature and asks once per
   # batch, never once per row. Columns and Rule read each record alone, and
   # Children reads other tables; a further function (the branches a method
-  # takes on the row) is one more object with the same call.
+  # takes on the row) is one more object with the same names and classes.
+  #
+  # A function names its features once and gives each record only their
+  # classes, so the scan counts a shape by its classes, and builds the
+  # features of a shape once, not once per row.
   module Features
     interface _Record
       def attributes_before_type_cast: () -> Hash[String, untyped]
@@ -18,19 +22,39 @@ module Rowshape
     end
 
     interface _Function
+      def names: () -> Array[String]
+
+      def classes: (Array[_Record] batch) -> Array[Array[String]]
+
       def call: (Array[_Record] batch) -> Array[Array[Feature]]
     end
+
+    # The features that +names+ and +classes+, side by side, stand for.
+    # @rbs names: Array[String]
+    # @rbs classes: Array[String]
+    # @rbs return: Array[Feature]
+    def self.named: (Array[String] names, Array[String] classes) -> Array[Feature]
 
     # The class of each column's stored value, then the order of each pair
     # of times. It reads values as the driver handed them over, before
     # ActiveRecord cast them, so neither normalizes nor an enum rewrites
     # what the database holds.
     class Columns
-      @table: Table
+      @entries: Array[[ String, Column, Kinds::_Entry, bool ]]
 
+      @pairs: Array[[ String, String ]]
+
+      attr_reader names: Array[String]
+
+      # What a row's classes need of the table is worked out here once:
+      # the entry of each column and the names of the pairs of times.
       # @rbs table: Table
       # @rbs return: void
       def initialize: (Table table) -> void
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[String]]
+      def classes: (Array[_Record] batch) -> Array[Array[String]]
 
       # @rbs batch: Array[_Record]
       # @rbs return: Array[Array[Feature]]
@@ -39,6 +63,12 @@ module Rowshape
       # @rbs raw: Hash[String, untyped]
       # @rbs return: Array[Feature]
       def of: (Hash[String, untyped] raw) -> Array[Feature]
+
+      # Each time is read once, for its class and for its orders: reading
+      # times was half of a scan, and reading each twice was half of that.
+      # @rbs raw: Hash[String, untyped]
+      # @rbs return: Array[String]
+      def classes_of: (Hash[String, untyped] raw) -> Array[String]
     end
 
     # How many children each record has through each association its table
@@ -51,10 +81,16 @@ module Rowshape
 
       @count: ^(Array[_Record]) -> Hash[String, Array[Integer]]
 
+      attr_reader names: Array[String]
+
       # @rbs table: Table
       # @rbs count: ^(Array[_Record]) -> Hash[String, Array[Integer]]
       # @rbs return: void
       def initialize: (Table table, ^(Array[_Record]) -> Hash[String, Array[Integer]] count) -> void
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[String]]
+      def classes: (Array[_Record] batch) -> Array[Array[String]]
 
       # @rbs batch: Array[_Record]
       # @rbs return: Array[Array[Feature]]
@@ -66,11 +102,20 @@ module Rowshape
     # other rows (taken, a missing parent) is left out, because a shape is
     # about one row.
     class Rule
+      NAMES: Array[String]
+
       @columns: Array[String]
 
       # @rbs table: Table
       # @rbs return: void
       def initialize: (Table table) -> void
+
+      # @rbs return: Array[String]
+      def names: () -> Array[String]
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[String]]
+      def classes: (Array[_Record] batch) -> Array[Array[String]]
 
       # @rbs batch: Array[_Record]
       # @rbs return: Array[Array[Feature]]

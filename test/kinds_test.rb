@@ -119,6 +119,33 @@ end
     assert_equal [*"a".."m"], Rowshape::Kinds.smallest(data, "object 13+ keys").keys
   end
 
+  # A time as ActiveRecord writes it is read by its positions, and gives
+  # the instant Date._parse gives for the same text with a zero offset,
+  # which takes the general path: every part to Time.utc, which rolls the
+  # 30th of February over and refuses a 13th month.
+  def test_a_time_as_active_record_writes_it_reads_as_any_other_text_does
+    Hegel.test(test_cases: 1000) do |tc|
+      parts = [tc.draw(integers(min_value: 0, max_value: 9999)), *Array.new(5) { tc.draw(one_of(integers(min_value: 0, max_value: 99), integers(min_value: 0, max_value: 61))) }]
+      fraction = tc.draw(arrays(integers(min_value: 0, max_value: 9), max_size: 9)).join
+      text = format("%04d-%02d-%02d %02d:%02d:%02d", *parts) + (fraction.empty? ? "" : ".#{fraction}")
+      assert_match Rowshape::Kinds::Moment::PLAIN, text
+      # In a list, because Minitest refuses to compare nil with assert_equal.
+      assert_equal [Rowshape::Kinds::Moment.at("#{text}+00:00")], [Rowshape::Kinds::Moment.at(text)], text
+    end
+  end
+
+  # The kinds of a string are those of its characters, each the first kind
+  # whose characters it is one of, and other when it is none.
+  def test_a_string_holds_the_kinds_of_its_characters
+    Hegel.test(test_cases: 1000) do |tc|
+      text = Draw.string(tc).dup.force_encoding(Encoding::UTF_8)
+      next unless text.valid_encoding? && !text.strip.empty?
+
+      kinds = text.strip.each_char.map { |char| Rowshape::Kinds::Text::CHARACTERS.find { |_, pattern| char.match?(pattern) }&.first || "other" }.uniq.sort
+      assert_equal "[#{kinds.join(" ")}]", Rowshape::Kinds.classify(column("name", :string), text)[/\[.*\]/], text.inspect
+    end
+  end
+
   def test_a_class_the_column_cannot_hold_names_the_column
     error = assert_raises(Rowshape::Error) { Rowshape::Kinds.smallest(column("desks", :integer), "<min") }
     assert_equal "desks has no bound for <min", error.message

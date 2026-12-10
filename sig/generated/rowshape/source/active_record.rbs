@@ -10,6 +10,49 @@ module Rowshape
     module ActiveRecord
       TIMES: Array[Symbol]
 
+      # Rows per query of a scan.
+      BATCH: Integer
+
+      # A row as the driver handed it over, which answers what a feature
+      # function asks of a record. A scan that reads no rule builds no
+      # record: building one and reading its values back was a tenth of such
+      # a scan, and the classes of the columns read the values the driver
+      # handed over, as the record keeps them. A scan that reads the rule builds each record as it
+      # reads the row, as a find does, so a callback that runs on a find
+      # runs there, and not inside the rule, which turns an error into the
+      # row's verdict.
+      class Row
+        @model: untyped
+
+        @values: Hash[String, untyped]
+
+        @record: untyped
+
+        # @rbs model: untyped
+        # @rbs values: Hash[String, untyped]
+        # @rbs record: bool
+        # @rbs return: void
+        def initialize: (untyped model, Hash[String, untyped] values, bool record) -> void
+
+        # @rbs return: Hash[String, untyped]
+        def attributes_before_type_cast: () -> Hash[String, untyped]
+
+        # A column's value as the record reads it, through the column's type.
+        # @rbs name: String
+        # @rbs return: untyped
+        def read_attribute: (String name) -> untyped
+
+        # @rbs return: bool
+        def valid?: () -> bool
+
+        # @rbs return: untyped
+        def errors: () -> untyped
+
+        # The record a read of the row by the model gives.
+        # @rbs return: untyped
+        def record: () -> untyped
+      end
+
       # created_at and updated_at stay: a time's order with them is a
       # shape (returned before created), and a row built without them
       # would take the clock's time when a test writes it.
@@ -49,6 +92,18 @@ module Rowshape
       # @rbs &block: (Hash[Symbol, untyped]) -> void
       # @rbs return: void
       def self.each_result: (untyped model, ^(Array[untyped]) -> Array[untyped] function) { (Hash[Symbol, untyped]) -> void } -> void
+
+      # Each batch of +model+'s rows in id order, as Rows, with writes
+      # refused, and with the record of each row when +records+ is true. It
+      # reads the table as each_result does, without its default scope, and
+      # pages by the last id it read, so each query starts where the last
+      # one stopped.
+      # @rbs model: untyped
+      # @rbs records: bool
+      # @rbs size: Integer
+      # @rbs &block: (Array[Row]) -> void
+      # @rbs return: void
+      def self.each_batch: (untyped model, records: bool, ?size: Integer) { (Array[Row]) -> void } -> void
 
       # Writes +row+ into +model+'s table as the database will hold it, and
       # gives the record read back. The INSERT is built below the model's
