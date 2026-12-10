@@ -130,7 +130,7 @@ module Rowshape
 
     # A string by its length band, the kinds of character it holds, and
     # whether whitespace pads it. A value is never a class: two names of six
-    # acts would put the names in the file.
+    # members would put the names in the file.
     module Text
       CHARACTERS: Hash[String, Regexp]
 

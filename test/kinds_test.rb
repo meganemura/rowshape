@@ -39,7 +39,7 @@ class KindsTest < Minitest::Test
   end
 
   def test_integer_classes_and_their_smallest_values
-    bounded = column("judges", :integer, min: 1, max: 20)
+    bounded = column("desks", :integer, min: 1, max: 20)
     open = column("version", :integer)
     assert_equal ["<min", "min", "in", "max", ">max", "nil", "not integer"], [-3, 1, 7, 20, 21, nil, "x"].map { Rowshape::Kinds.classify(bounded, _1) }
     assert_equal [0, 1, 2, 20, 21, nil, "x"], ["<min", "min", "in", "max", ">max", "nil", "not integer"].map { Rowshape::Kinds.smallest(bounded, _1) }
@@ -48,21 +48,21 @@ class KindsTest < Minitest::Test
   end
 
   def test_a_value_is_a_class_only_where_the_code_lists_it
-    phase = column("phase", :string, listed: %w[lobby final])
-    assert_equal ["=lobby", "not listed", "nil"], ["lobby", "draft", nil].map { Rowshape::Kinds.classify(phase, _1) }
-    assert_equal "a", Rowshape::Kinds.smallest(phase, "not listed")
+    status = column("status", :string, listed: %w[open closed])
+    assert_equal ["=open", "not listed", "nil"], ["open", "moved", nil].map { Rowshape::Kinds.classify(status, _1) }
+    assert_equal "a", Rowshape::Kinds.smallest(status, "not listed")
     assert_equal "ax", Rowshape::Kinds.smallest(column("grade", :string, listed: %w[a b]), "not listed")
   end
 
   def test_the_other_kinds
-    assert_equal ["set", 1], [Rowshape::Kinds.classify(column("room_id", :reference), 812), Rowshape::Kinds.smallest(column("room_id", :reference), "set")]
+    assert_equal ["set", 1], [Rowshape::Kinds.classify(column("member_id", :reference), 812), Rowshape::Kinds.smallest(column("member_id", :reference), "set")]
     assert_equal Time.utc(2000, 1, 1), Rowshape::Kinds.smallest(column("opened_at", :time), "set")
     assert_equal ["true", "false", "true", "false"], [true, 0, "t", "f"].map { Rowshape::Kinds.classify(column("lost", :boolean), _1) }
     assert_equal ["set", 0], [Rowshape::Kinds.classify(column("price", :other), 1.5), Rowshape::Kinds.smallest(column("price", :other), "set")]
   end
 
   def test_a_class_the_column_cannot_hold_names_the_column
-    error = assert_raises(Rowshape::Error) { Rowshape::Kinds.smallest(column("judges", :integer), "<min") }
-    assert_equal "judges has no bound for <min", error.message
+    error = assert_raises(Rowshape::Error) { Rowshape::Kinds.smallest(column("desks", :integer), "<min") }
+    assert_equal "desks has no bound for <min", error.message
   end
 end
