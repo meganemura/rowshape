@@ -1,0 +1,12 @@
+# Changelog
+
+## [Unreleased]
+
+First version. rowshape reads a production copy into a file of row shapes that holds no value, and gives tests the rows production has and the tests do not make.
+
+- `rowshape scan MODEL... --out FILE` reads each model's rows, in the app and with writes refused, into a shape file: per table, the columns as the code declares them, and each shape with its count. A count under 5 is written as 1.
+- A value becomes a class by its column's kind: references and times are `nil` or `set`, integers fall in bands around their validators' bounds, strings by length band, character kinds, and padding, and a string column whose values the code lists keeps `=value` or `not listed`. The `rule` feature records what today's validations say about the row.
+- `rowshape gaps PROD_FILE TEST_FILE` prints the features only production holds, the pairs only production holds together (as candidates), and the smallest rows that show them, and exits 1 when there is a gap.
+- `rowshape rows FILE TABLE` prints the smallest row of each shape in the cover, the few shapes that hold every pair of features. `rowshape absent FILE TABLE` prints pairs of common features that never occur together. `rowshape results MODEL...` prints each row's features as JSON Lines, keyed by id.
+- `Rowshape::Hegel.rows(census)`, after `require "rowshape/hegel"`, is a hegeltest generator of rows inside the shapes, which shrinks a failure to the simplest shape that fails.
+- Ruby 3.3 or later.
