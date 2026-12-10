@@ -10,7 +10,7 @@ module Rowshape
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
-      usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
+      usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -24,7 +24,7 @@ module Rowshape
     def self.run(argv, out: $stdout, err: $stderr)
       command, *args = argv
       case command
-      when "scan" then scan(args, out)
+      when "scan" then scan(args, out, err)
       when "rows" then rows(args, out)
       when "gaps" then gaps(args, out)
       when "absent" then absent(args, out)
@@ -40,21 +40,47 @@ module Rowshape
 
     class Usage < StandardError; end
 
+    # The progress goes to err, where a terminal shows it, or with
+    # --progress, where a log keeps it.
     # @rbs args: Array[String]
     # @rbs out: IO
+    # @rbs err: IO
     # @rbs return: Integer
-    def self.scan(args, out)
+    def self.scan(args, out, err)
       rule = !args.delete("--no-rule")
       children = !args.delete("--no-children")
+      progress = !args.delete("--progress").nil? || err.tty?
       keys = keys(args)
       at = args.index("--out") or raise Usage
       path = args.delete_at(at + 1) or raise Usage
       args.delete_at(at)
-      file = Rowshape.scan(models(args), rule:, keys:, children:)
+      file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil)
       file.write(path)
       out.puts "wrote #{path}"
       file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
       0
+    end
+
+    # A line on +err+ at most once a second: the table, the rows read from
+    # it so far, and the rows per second since its scan began. A copy of
+    # millions of rows takes minutes, and a scan that says nothing for
+    # minutes cannot be told from one that hangs. It keeps no place to
+    # resume from: a scan holds only counts, and a second scan reads the
+    # copy again from the start.
+    # @rbs err: IO
+    # @rbs clock: ^() -> Float
+    # @rbs return: ^(String, Integer) -> void
+    def self.progress(err, clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
+      began = said = clock.call
+      lambda do |table, rows|
+        now = clock.call
+        if rows.zero?
+          began = said = now
+        elsif now - said >= 1
+          said = now
+          err.puts "#{table} rows=#{rows} rows/s=#{(rows / (now - began)).round}"
+        end
+      end
     end
 
     # The smallest row of each shape of the cover, with the shape it keeps.

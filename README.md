@@ -255,7 +255,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 ## Other commands
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
+usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -275,7 +275,7 @@ Pairs whose two features the same two sets of rows hold are one line, as in `gap
 
 `results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
-`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables.
+`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--progress` prints a line to stderr at most once a second, `members rows=104000 rows/s=20344`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. A scan keeps no place to resume from: if it stops, run it again.
 
 ## Ruby
 

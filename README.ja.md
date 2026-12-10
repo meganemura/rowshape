@@ -373,7 +373,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ## ほかのコマンド
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
+usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -409,6 +409,11 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 
 `--no-rule` を付けると `rule` の特徴を除き、スキャンはバリデーションを走らせません。
 `--no-children` を付けると子の数を除き、スキャンは子のテーブルに問い合わせません。
+`--progress` を付けると、スキャンは 1 秒に 1 回まで、`members rows=104000 rows/s=20344` のような行を stderr に出します。
+テーブル、そこまでに読んだ行数、そのテーブルを読み始めてからの毎秒の行数です。
+stderr が端末のときは、付けなくても出します。
+スキャンは途中から再開する場所を残しません。
+止まったときは、もう一度はじめから走らせてください。
 
 ## Ruby から使う
 

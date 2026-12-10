@@ -16,10 +16,24 @@ module Rowshape
     class Usage < StandardError
     end
 
+    # The progress goes to err, where a terminal shows it, or with
+    # --progress, where a log keeps it.
     # @rbs args: Array[String]
     # @rbs out: IO
+    # @rbs err: IO
     # @rbs return: Integer
-    def self.scan: (Array[String] args, untyped out) -> Integer
+    def self.scan: (Array[String] args, untyped out, IO err) -> Integer
+
+    # A line on +err+ at most once a second: the table, the rows read from
+    # it so far, and the rows per second since its scan began. A copy of
+    # millions of rows takes minutes, and a scan that says nothing for
+    # minutes cannot be told from one that hangs. It keeps no place to
+    # resume from: a scan holds only counts, and a second scan reads the
+    # copy again from the start.
+    # @rbs err: IO
+    # @rbs clock: ^() -> Float
+    # @rbs return: ^(String, Integer) -> void
+    def self.progress: (IO err, ?^() -> Float clock) -> ^(String, Integer) -> void
 
     # The smallest row of each shape of the cover, with the shape it keeps.
     # @rbs args: Array[String]

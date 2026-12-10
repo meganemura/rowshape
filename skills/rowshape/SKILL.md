@@ -68,6 +68,17 @@ members rows=6 shapes=6
 
 The scan runs every validation on every row to give its `rule` feature, the ones that query included. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
 
+A copy of millions of rows takes minutes. When stderr is a terminal, or with `--progress`, the scan prints a line there at most once a second: the table, the rows read from it so far, and the rows per second since its scan began. On a copy of the library app with 200,000 members and 600,000 loans:
+
+```text
+members rows=19000 rows/s=18594
+members rows=39000 rows/s=19085
+...
+loans rows=576000 rows/s=26849
+```
+
+A scan keeps no place to resume from. If it stops, run it again from the start.
+
 ### 2. Scan what the tests make
 
 Scan a database that today's code filled, the same way, with the same models. Fill it the way the tests make their rows. When the tests load fixtures, load them into a scratch database:

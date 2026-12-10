@@ -3,6 +3,7 @@
 require "test_helper"
 require "active_record"
 require "open3"
+require "stringio"
 require "tmpdir"
 require "rowshape/cli"
 require_relative "fixtures/library/library"
@@ -137,6 +138,26 @@ class CLITest < Minitest::Test
     assert_equal "wrote #{path}\nmembers rows=6 shapes=6\n", out
     assert_includes File.read(path), %({"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":true})
     assert_includes File.read(path), %(["preferences","object {language:string, newsletter:bool}"])
+  end
+
+  # --progress takes the same scan and writes the same file. A line comes
+  # only after a second, which a scan of the library app never reaches.
+  def test_scan_with_progress_writes_the_same_file
+    path = File.join(@dir, "progress.json")
+    out, err, status = rowshape("scan", "Member", "Loan", "--progress", "--out", path)
+    assert_equal [0, ""], [status, err]
+    assert_equal "wrote #{path}\nloans rows=5 shapes=5\nmembers rows=6 shapes=6\n", out
+    assert_equal File.read(scan("now.json", @now).first), File.read(path)
+  end
+
+  # One line at most each second, with the rows per second since the
+  # table's scan began, read off a clock the test turns.
+  def test_progress_is_a_line_at_most_once_a_second
+    err = StringIO.new
+    times = [0.0, 10.0, 10.5, 11.0, 11.5, 12.5, 20.0, 20.2, 21.2]
+    progress = Rowshape::CLI.progress(err, -> { times.shift || raise("the clock ran out") })
+    [["members", 0], ["members", 1000], ["members", 2000], ["members", 3000], ["members", 5000], ["loans", 0], ["loans", 1000], ["loans", 4000]].each { progress.call(*_1) }
+    assert_equal "members rows=2000 rows/s=2000\nmembers rows=5000 rows/s=2000\nloans rows=4000 rows/s=3333\n", err.string
   end
 
   def test_mistakes_are_named

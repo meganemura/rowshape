@@ -33,7 +33,9 @@ module Rowshape
   # shape file. Each row becomes its shape, and only the count of each
   # shape is kept. keys names the JSON columns, as "table.column", whose
   # object keys the shapes keep. children: false leaves out how many
-  # children each row has, and the queries that count them.
+  # children each row has, and the queries that count them. progress, when
+  # given, is called with a table's name and the rows read from it so far:
+  # with 0 as the table's scan begins, then after each batch.
   #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
@@ -42,15 +44,19 @@ module Rowshape
   # @rbs rule: bool
   # @rbs keys: Array[String]
   # @rbs children: bool
+  # @rbs progress: (^(String, Integer) -> void)?
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true, keys: [], children: true)
+  def self.scan(models, rule: true, keys: [], children: true, progress: nil)
     tables = tables(models, keys:, children:).to_h do |model, table|
       functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
       names = functions.flat_map(&:names)
       counts = Hash.new(0) #: Hash[Array[String], Integer]
+      read = 0
+      progress&.call(table.name, read)
       Source::ActiveRecord.each_batch(model, records: rule) do |batch|
         results = functions.map { _1.classes(batch) }
         batch.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+        progress&.call(table.name, read += batch.size)
       end
       [table.name, Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] })]
     end

@@ -22,7 +22,9 @@ module Rowshape
   # shape file. Each row becomes its shape, and only the count of each
   # shape is kept. keys names the JSON columns, as "table.column", whose
   # object keys the shapes keep. children: false leaves out how many
-  # children each row has, and the queries that count them.
+  # children each row has, and the queries that count them. progress, when
+  # given, is called with a table's name and the rows read from it so far:
+  # with 0 as the table's scan begins, then after each batch.
   #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
@@ -31,8 +33,9 @@ module Rowshape
   # @rbs rule: bool
   # @rbs keys: Array[String]
   # @rbs children: bool
+  # @rbs progress: (^(String, Integer) -> void)?
   # @rbs return: ShapeFile
-  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool) -> ShapeFile
+  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?progress: (^(String, Integer) -> void)?) -> ShapeFile
 
   # The table of each model. A name in keys that is no JSON column of
   # these tables is refused before any row is read: a misspelt name would
