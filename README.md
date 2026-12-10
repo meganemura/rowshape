@@ -257,6 +257,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
                            [--from KEY] [--to KEY] [--batch N]
+       rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -280,7 +281,7 @@ Pairs whose two features the same two sets of rows hold are one line, as in `gap
 
 ## A large copy
 
-A copy of a real service holds hundreds of tables, and some of them hold hundreds of millions of rows. rowshape reads such a copy in parts.
+A copy of a real service holds hundreds of tables, and some of them hold hundreds of millions of rows. rowshape reads such a copy in parts and merges the files.
 
 ### Keys and parts
 
@@ -294,6 +295,22 @@ wrote prod-1.json
 loans rows=3 shapes=3
 members rows=3 shapes=3
 ```
+
+### Merge
+
+`rowshape merge FILE... --out FILE` adds up the counts of each table of the files into one file. Ranges of one table, shards, tenants' databases, and the rows added since an earlier scan are all parts of one copy: scan each, then merge.
+
+```
+$ rowshape scan Member Loan --from 4 --out prod-2.json
+$ rowshape merge prod-1.json prod-2.json --out prod.json
+wrote prod.json
+loans rows=5 shapes=5
+members rows=6 shapes=6
+```
+
+Here `prod.json` is the file of one scan of the copy, byte for byte. A count in a file is a lower bound, because a count under 5 is written as 1, and a merge adds the counts the files hold. So a merged count never says that more rows hold a shape than do, and never passes the count one scan writes. It is that count wherever no part holds the shape 2 to 4 times ([docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md](docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md)).
+
+Files that describe a table differently, read by other code, with other `--keys`, or with other children counted, do not add up, and `merge` refuses them: `members differs: column preferences keys false in prod-1.json, true in keyed.json`. A file says nothing of the range it read, so keep the ranges laid end to end: two files of overlapping ranges count the rows they share twice.
 
 ## Ruby
 

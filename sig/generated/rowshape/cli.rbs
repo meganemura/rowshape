@@ -2,7 +2,7 @@
 
 module Rowshape
   # The rowshape command. scan and results run in the root of the app that
-  # holds the copy; rows, gaps, and absent read shape files anywhere. The
+  # holds the copy; merge, rows, gaps, and absent read shape files anywhere. The
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE: String
@@ -23,6 +23,20 @@ module Rowshape
     # @rbs err: IO
     # @rbs return: Integer
     def self.scan: (Array[String] args, untyped out, IO err) -> Integer
+
+    # The files of parts of one copy, as one file whose counts add up.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.merge: (Array[String] args, untyped out) -> Integer
+
+    # Writes +file+ to +path+, and says so with the rows and shapes of
+    # each table.
+    # @rbs file: ShapeFile
+    # @rbs path: String
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.wrote: (ShapeFile file, String path, untyped out) -> Integer
 
     # A line on +err+ at most once a second: the table, the rows read from
     # it so far, and the rows per second since its scan began. A copy of

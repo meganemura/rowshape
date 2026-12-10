@@ -154,6 +154,39 @@ module Rowshape
       holders
     end
 
+    # The census of the rows of both, as one scan of both counts them, for
+    # one table read in parts: key ranges, shards, tenants' databases. A
+    # count read back from a file is a lower bound (ShapeFile::FLOOR), so a
+    # sum of them is one too. Tables that differ do not add up.
+    # @rbs other: Census
+    # @rbs return: Census
+    def +(other)
+      what, ours, theirs = difference(other)
+      raise Error, "#{table.name} differs: #{what} #{ours} in one, #{theirs} in the other" if what
+
+      with(counts: counts.merge(other.counts) { |_, mine, yours| mine + yours })
+    end
+
+    # The first thing that tells this census's table from +other+'s, as
+    # what differs and the value of each, or nil when they are the same
+    # table: the same columns, as the code declared them, and the same
+    # counted children. Two such censuses were read by two scans that
+    # gave a row the same shape.
+    # @rbs other: Census
+    # @rbs return: [String, String, String]?
+    def difference(other)
+      ours, theirs = table.columns.to_h { [_1.name, _1.to_h] }, other.table.columns.to_h { [_1.name, _1.to_h] }
+      return ["columns", ours.keys.join(", "), theirs.keys.join(", ")] if ours.keys != theirs.keys
+
+      ours.each do |name, column|
+        attribute, value = column.find { |key, held| theirs.fetch(name).fetch(key) != held }
+        return ["column #{name} #{attribute}", JSON.generate(value), JSON.generate(theirs.fetch(name).fetch(attribute))] if attribute
+      end
+      return ["children", listed(table.children), listed(other.table.children)] if table.children != other.table.children
+
+      nil
+    end
+
     # What this census has and +other+ does not.
     # @rbs other: Census
     # @rbs return: Gap
@@ -167,6 +200,10 @@ module Rowshape
     end
 
     private
+
+    # @rbs names: Array[String]
+    # @rbs return: String
+    def listed(names) = names.empty? ? "none" : names.join(", ")
 
     # @rbs &block: (Shape) -> Array[untyped]
     # @rbs return: Hash[untyped, Integer]

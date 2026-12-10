@@ -108,12 +108,33 @@ module Rowshape
     # @rbs return: Hash[Array[Feature], Array[Shape]]
     def holders: () -> Hash[Array[Feature], Array[Shape]]
 
+    # The census of the rows of both, as one scan of both counts them, for
+    # one table read in parts: key ranges, shards, tenants' databases. A
+    # count read back from a file is a lower bound (ShapeFile::FLOOR), so a
+    # sum of them is one too. Tables that differ do not add up.
+    # @rbs other: Census
+    # @rbs return: Census
+    def +: (Census other) -> Census
+
+    # The first thing that tells this census's table from +other+'s, as
+    # what differs and the value of each, or nil when they are the same
+    # table: the same columns, as the code declared them, and the same
+    # counted children. Two such censuses were read by two scans that
+    # gave a row the same shape.
+    # @rbs other: Census
+    # @rbs return: [String, String, String]?
+    def difference: (Census other) -> [ String, String, String ]?
+
     # What this census has and +other+ does not.
     # @rbs other: Census
     # @rbs return: Gap
     def -: (Census other) -> Gap
 
     private
+
+    # @rbs names: Array[String]
+    # @rbs return: String
+    def listed: (Array[String] names) -> String
 
     # @rbs &block: (Shape) -> Array[untyped]
     # @rbs return: Hash[untyped, Integer]

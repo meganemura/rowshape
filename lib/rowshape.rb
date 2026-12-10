@@ -127,6 +127,39 @@ module Rowshape
   # @rbs return: ShapeFile
   def self.load(path) = ShapeFile.load(path)
 
+  # The shape files at +paths+, scans of parts of one copy (key ranges,
+  # shards, tenants' databases), as one file in which the counts of each
+  # table add up (Census#+). A table that two files describe differently
+  # is refused with both files named: its shapes were read by other code.
+  # @rbs paths: Array[String]
+  # @rbs return: ShapeFile
+  def self.merge(paths)
+    first = {} #: Hash[String, String]
+    tables = {} #: Hash[String, Census]
+    paths.each do |path|
+      file = begin
+        load(path)
+      rescue Errno::ENOENT
+        raise Error, "no file #{path}"
+      rescue Error => e
+        raise Error, "#{path}: #{e.message}"
+      end
+      file.tables.each do |name, census|
+        seen = tables[name]
+        unless seen
+          first[name] = path
+          tables[name] = census
+          next
+        end
+        what, ours, theirs = seen.difference(census)
+        raise Error, "#{name} differs: #{what} #{ours} in #{first.fetch(name)}, #{theirs} in #{path}" if what
+
+        tables[name] = seen + census
+      end
+    end
+    ShapeFile.new(tables:)
+  end
+
   # Writes +row+, a row of a shape (Census#row, a row line of gaps or rows,
   # or a draw of Rowshape::Hegel.rows), into +model+'s table exactly as
   # given, as an older version of the code could have left it, and gives

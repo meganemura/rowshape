@@ -75,6 +75,14 @@ module Rowshape
   # @rbs return: ShapeFile
   def self.load: (String path) -> ShapeFile
 
+  # The shape files at +paths+, scans of parts of one copy (key ranges,
+  # shards, tenants' databases), as one file in which the counts of each
+  # table add up (Census#+). A table that two files describe differently
+  # is refused with both files named: its shapes were read by other code.
+  # @rbs paths: Array[String]
+  # @rbs return: ShapeFile
+  def self.merge: (Array[String] paths) -> ShapeFile
+
   # Writes +row+, a row of a shape (Census#row, a row line of gaps or rows,
   # or a draw of Rowshape::Hegel.rows), into +model+'s table exactly as
   # given, as an older version of the code could have left it, and gives

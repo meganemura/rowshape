@@ -6,12 +6,13 @@ require_relative "../rowshape"
 
 module Rowshape
   # The rowshape command. scan and results run in the root of the app that
-  # holds the copy; rows, gaps, and absent read shape files anywhere. The
+  # holds the copy; merge, rows, gaps, and absent read shape files anywhere. The
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
       usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
                            [--from KEY] [--to KEY] [--batch N]
+             rowshape merge FILE... --out FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -26,6 +27,7 @@ module Rowshape
       command, *args = argv
       case command
       when "scan" then scan(args, out, err)
+      when "merge" then merge(args, out)
       when "rows" then rows(args, out)
       when "gaps" then gaps(args, out)
       when "absent" then absent(args, out)
@@ -56,6 +58,27 @@ module Rowshape
       from, to = %w[--from --to].map { |flag| value(args, flag)&.then { Integer(_1, 10, exception: false) || _1 } }
       batch = count(args, "--batch") || Source::ActiveRecord::BATCH
       file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, batch:)
+      wrote(file, path, out)
+    end
+
+    # The files of parts of one copy, as one file whose counts add up.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.merge(args, out)
+      path = value(args, "--out") or raise Usage
+      raise Usage if args.empty? || args.any? { _1.start_with?("-") }
+
+      wrote(Rowshape.merge(args), path, out)
+    end
+
+    # Writes +file+ to +path+, and says so with the rows and shapes of
+    # each table.
+    # @rbs file: ShapeFile
+    # @rbs path: String
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.wrote(file, path, out)
       file.write(path)
       out.puts "wrote #{path}"
       file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }

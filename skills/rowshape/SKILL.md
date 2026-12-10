@@ -77,9 +77,25 @@ members rows=39000 rows/s=19085
 loans rows=576000 rows/s=26849
 ```
 
-A scan keeps no place to resume from. If it stops, run it again from the start.
+A scan keeps no place to resume from. If it stops, run it again from the start. That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
 
-The scan pages each table by its primary key: a number, a string such as a uuid, or several columns. A table with no primary key is refused with its name. `--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out, and a key of several columns is bounded by its first column. `--batch N` sets the rows each query reads (default 1000). That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
+The scan pages each table by its primary key: a number, a string such as a uuid, or several columns. A table with no primary key is refused with its name. `--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out, and a key of several columns is bounded by its first column. `--batch N` sets the rows each query reads (default 1000).
+
+`rowshape merge FILE... --out FILE` adds up the counts of each table of the files into one file. Scan a table too large for one run in ranges laid end to end, or each shard or tenant's database, then merge the files:
+
+```sh
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan Member Loan --to 4 --out tmp/prod-1.json
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan Member Loan --from 4 --out tmp/prod-2.json
+bundle exec rowshape merge tmp/prod-1.json tmp/prod-2.json --out tmp/prod.json
+```
+
+```text
+wrote tmp/prod.json
+loans rows=5 shapes=5
+members rows=6 shapes=6
+```
+
+On the library app that is the file of one scan, byte for byte. A merged count is a lower bound, as every count in a file is, and never above the count one scan writes. `merge` refuses files that describe a table differently, such as one scanned with `--keys` and one without, and names the table, what differs, and both files. Overlapping ranges count the rows they share twice.
 
 ### 2. Scan what the tests make
 

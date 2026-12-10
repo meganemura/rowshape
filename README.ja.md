@@ -377,6 +377,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
                            [--from KEY] [--to KEY] [--batch N]
+       rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -424,7 +425,7 @@ stderr が端末のときは、付けなくても出します。
 ## 大きなコピー
 
 実際のサービスのコピーには数百のテーブルがあり、そのいくつかは数億の行を持ちます。
-rowshape は、そうしたコピーを部分に分けて読みます。
+rowshape は、そうしたコピーを部分に分けて読み、そのファイルを合わせます。
 
 ### キーと部分
 
@@ -448,6 +449,34 @@ wrote prod-1.json
 loans rows=3 shapes=3
 members rows=3 shapes=3
 ```
+
+### 合わせる
+
+`rowshape merge FILE... --out FILE` は、ファイルの各テーブルの件数を足し合わせて、1 つのファイルにします。
+1 つのテーブルの範囲、シャード、テナントごとのデータベース、前のスキャンのあとに増えた行は、どれも 1 つのコピーの部分です。
+それぞれをスキャンしてから、合わせてください。
+
+```
+$ rowshape scan Member Loan --from 4 --out prod-2.json
+$ rowshape merge prod-1.json prod-2.json --out prod.json
+wrote prod.json
+loans rows=5 shapes=5
+members rows=6 shapes=6
+```
+
+この `prod.json` は、コピーを 1 回でスキャンしたファイルとバイト単位で同じです。
+ファイルの件数は下限です。
+5 未満の件数は 1 と書くからです。
+合わせるときは、ファイルにある件数を足します。
+そのため、合わせた件数が、ある形を持つ行の数を上回ることはなく、1 回のスキャンが書く件数を超えることもありません。
+どの部分もその形を 2 から 4 件持っていなければ、1 回のスキャンが書く件数と同じになります([docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md](docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md))。
+
+テーブルを別のように書いたファイルは、足し合わせられないので、`merge` が断ります。
+別のコードで読んだもの、`--keys` が違うもの、数えた子が違うものです。
+`members differs: column preferences keys false in prod-1.json, true in keyed.json` のように出ます。
+ファイルは自分が読んだ範囲を記録しません。
+範囲は端をつないでください。
+重なった範囲の 2 つのファイルは、重なった行を 2 回数えます。
 
 ## Ruby から使う
 

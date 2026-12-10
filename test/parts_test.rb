@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "active_record"
+require "tmpdir"
 require_relative "fixtures/library/catalog"
 
 # A scan of a part of a table: by a key of one column or several, of
@@ -60,6 +61,64 @@ class PartsTest < Minitest::Test
   def test_a_bound_an_integer_key_cannot_read_is_refused
     error = assert_raises(Rowshape::Error) { Rowshape.scan([Member], from: "two") }
     assert_equal "members.id is an integer, and two is none", error.message
+  end
+
+  # How the file writes a count, and so what a count read back is.
+  def floor(count) = count < Rowshape::ShapeFile::FLOOR ? 1 : count
+
+  # Members of the copy's shapes, drawn, planted, and scanned in ranges
+  # laid end to end. Added in memory, the ranges' counts are the counts of
+  # one scan. Through files, which write a count under 5 as 1, a merged
+  # count is the floor of the sum of the parts' floors: never above what
+  # one scan writes, and the same wherever no part holds a shape 2 to 4
+  # times, where the merged file is one scan's file byte for byte.
+  def test_ranges_merged_give_the_file_of_one_scan_but_for_banded_counts
+    Library.legacy!
+    copy = Rowshape.scan([Member], children: false).table("members")
+    Dir.mktmpdir("rowshape") do |dir|
+      Hegel.test(test_cases: 40) do |tc|
+        Member.transaction do
+          Member.delete_all
+          # Runs of one shape, and cuts at the start of a run or anywhere,
+          # so a part often holds a shape once or 5 times or more.
+          starts = tc.draw(arrays(tuples(sampled_from(copy.counts.keys), sampled_from([1, 2, 5, 6])), max_size: 8)).map do |shape, times|
+            times.times.map { Rowshape.plant(Member, copy.row(shape)).id }.first
+          end
+          ids = Member.order(:id).pluck(:id)
+          cuts = tc.draw(arrays(one_of(sampled_from([0] + starts), sampled_from([0] + ids)), max_size: 4)).uniq.sort
+          whole = Rowshape.scan([Member], children: false)
+          parts = ([nil] + cuts).zip(cuts + [nil]).map { |from, to| Rowshape.scan([Member], children: false, from:, to:) }
+          assert_equal whole.table("members"), parts.map { _1.table("members") }.reduce(:+)
+
+          paths = parts.each_with_index.map { |part, at| File.join(dir, "#{at}.json").tap { part.write(_1) } }
+          merged = Rowshape.merge(paths)
+          one = Rowshape::ShapeFile.parse(whole.to_json).table("members").counts
+          assert_equal one.keys.sort_by(&:key), merged.table("members").counts.keys.sort_by(&:key)
+          merged.table("members").counts.each do |shape, count|
+            assert_equal parts.filter_map { _1.table("members").counts[shape] }.sum { floor(_1) }, count
+            assert_operator floor(count), :<=, one.fetch(shape)
+          end
+          banded = parts.any? { |part| part.table("members").counts.values.any? { floor(_1) != _1 } }
+          assert_equal whole.to_json, merged.to_json unless banded
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+  end
+
+  def test_files_that_describe_a_table_differently_are_refused
+    Dir.mktmpdir("rowshape") do |dir|
+      write = ->(name, file) { File.join(dir, name).tap { file.write(_1) } }
+      plain = write.("plain.json", Rowshape.scan([Member]))
+      keyed = write.("keyed.json", Rowshape.scan([Member], keys: ["members.preferences"]))
+      alone = write.("alone.json", Rowshape.scan([Member], children: false))
+      assert_equal "members differs: column preferences keys false in #{plain}, true in #{keyed}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, keyed]) }.message
+      assert_equal "members differs: children loans in #{plain}, none in #{alone}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, alone]) }.message
+      old = File.join(dir, "old.json").tap { File.write(_1, %({"version":1,"tables":{}})) }
+      assert_equal "#{old}: not a rowshape file: version 1, expected 2", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
+      error = assert_raises(Rowshape::Error) { Rowshape.scan([Member]).table("members") + Rowshape.scan([Member], keys: ["members.preferences"]).table("members") }
+      assert_equal "members differs: column preferences keys false in one, true in the other", error.message
+    end
   end
 
   # Ranges laid end to end, of any page size, read each row once, in key
