@@ -13,6 +13,8 @@ class Member < ActiveRecord::Base
   validates :name, presence: true, length: {maximum: 20}
   validates :fines_cents, numericality: {only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 5000}
   normalizes :name, with: ->(name) { name.strip }
+
+  def days_borrowed = loans.filter_map(&:days_out).sum
 end
 
 class Loan < ActiveRecord::Base
@@ -25,6 +27,10 @@ class Loan < ActiveRecord::Base
 
   # Today a lost loan is never returned.
   def lose! = update!(lost: true)
+
+  # The days a returned loan was out. Today a loan is returned after it
+  # was borrowed, so this is never below zero.
+  def days_out = returned_at && (returned_at - borrowed_at) / 86_400
 end
 
 module Library

@@ -2,6 +2,7 @@
 
 require "test_helper"
 require "active_record"
+require "rowshape/hegel"
 require_relative "fixtures/library/library"
 
 class LibraryTest < Minitest::Test
@@ -128,6 +129,37 @@ class LibraryTest < Minitest::Test
     assert_raises(ActiveRecord::ReadOnlyError) { Rowshape.scan([Member]) }
   ensure
     Member.reset_callbacks(:find)
+  end
+
+  # The README's test: members of the copy's shapes, planted with as many
+  # loans as each row says, against a total that today's loans keep at
+  # zero or more. Seeded, so it fails on the same rows on every run.
+  def borrowed_days_property(file, output)
+    members, loans = Rowshape::Hegel.rows(file.table("members")), Rowshape::Hegel.rows(file.table("loans"))
+    Hegel.test(output:, seed: 1, derandomize: true) do |tc|
+      row = tc.draw(members)
+      Member.transaction do
+        member = Rowshape.plant(Member, row)
+        row.children.fetch("loans").times do
+          Rowshape.plant(Loan, tc.draw(loans).merge("member_id" => member.id))
+        end
+        assert_operator member.days_borrowed, :>=, 0
+        raise ActiveRecord::Rollback
+      end
+    end
+  end
+
+  def test_planted_members_and_loans_fail_on_the_loan_returned_before_it_was_borrowed
+    now = Rowshape.scan([Member, Loan])
+    Library.legacy!
+    prod = Rowshape.scan([Member, Loan])
+    Member.delete_all
+    Loan.delete_all
+    borrowed_days_property(now, StringIO.new)
+    output = StringIO.new
+    failure = assert_raises(Minitest::Assertion) { borrowed_days_property(prod, output) }
+    assert_equal "Expected -1.000011574074074 to be >= 0.", failure.message
+    assert_includes output.string, %(draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC})
   end
 
   def test_each_result_streams_ids_and_keys_in_id_order

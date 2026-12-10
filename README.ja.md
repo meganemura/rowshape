@@ -145,26 +145,61 @@ NoMethodError: undefined method `upcase' for nil
 その数は、行の分類の中で引きます(`2+` なら 2 から 5)。
 子の数は列ではないので、行には入りません。
 子はテストが作ります。
-たとえば、アプリが `def loan_titles = loans.map(&:title).join(", ")` で会員の貸し出しを並べているとします。
+
+`Rowshape.plant(Model, row)` は、行を与えたとおりにテストのデータベースへ書き込み、読み直したレコードを返します。
+バリデーションもコールバックも `normalizes` も通しません。
+たとえば、アプリが `def days_out = returned_at && (returned_at - borrowed_at) / 86_400` で返却済みの貸し出しの日数を数え、`def days_borrowed = loans.filter_map(&:days_out).sum` で会員ごとの合計を出しているとします。
+次のテストは、各形の会員を、行が示す数の貸し出しと一緒に書き込みます。
 
 ```ruby
-LOANS = Rowshape.load("prod.json").table("loans")
+require "minitest/autorun"
+require "rowshape/hegel"
+require_relative "../config/environment"
 
-def test_every_member_lists_their_loans
-  Hegel.test do |tc|
-    row = tc.draw(Rowshape::Hegel.rows(MEMBERS))
-    Member.transaction do
-      id = Member.insert!(row).first.fetch("id")
-      row.children.fetch("loans").times { Loan.insert!(tc.draw(Rowshape::Hegel.rows(LOANS)).merge("member_id" => id)) }
-      assert Member.find(id).loan_titles
-      raise ActiveRecord::Rollback
+class MemberTest < Minitest::Test
+  PROD = Rowshape.load("prod.json")
+  MEMBERS = Rowshape::Hegel.rows(PROD.table("members"))
+  LOANS = Rowshape::Hegel.rows(PROD.table("loans"))
+
+  def test_no_member_has_borrowed_for_fewer_than_zero_days
+    Hegel.test do |tc|
+      row = tc.draw(MEMBERS)
+      Member.transaction do
+        member = Rowshape.plant(Member, row)
+        row.children.fetch("loans").times do
+          Rowshape.plant(Loan, tc.draw(LOANS).merge("member_id" => member.id))
+        end
+        assert_operator member.days_borrowed, :>=, 0
+        raise ActiveRecord::Rollback
+      end
     end
   end
 end
 ```
 
-`insert!` は、バリデーションもコールバックも通さずに、行をそのまま書き込みます。
+`test.json` の形では、このテストは通ります。
+`prod.json` の形では、借りた日の前日に返却されたと古い版が記録した貸し出しで落ちます。
+
+```
+Falsified after 1 test case (0 discarded):
+
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
+  draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+
+To reproduce this failure, pass the blob below to Hegel.test:
+    reproduce_failure: "AXicdYoxCgAACAK1sbH/PzajqUAPFOEKSlIVxLDnDQ9GaRMEAG0="
+...
+  1) Failure:
+MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:18]:
+Expected -1.000011574074074 to be >= 0.
+```
+
+失敗は貸し出し 1 件まで縮んだので、会員は貸し出しをちょうど 1 件持つ最初の形になります。
+ここでは、古い版が空の名前を許した会員です。
+貸し出しは、まだ落ちる中でいちばん単純な形です。
 ロールバックするので、あるテストケースの行は次のテストケースに残りません。
+ジェネレーターは `Hegel.test` の外で 1 度だけ作ってください。
+`Rowshape::Hegel.rows` は、呼ばれるたびに覆う形を選び直すからです。
 
 hegeltest を使わずに同じ行を得るには `rowshape rows` を使います。
 覆う形ごとに JSON を 1 行ずつ出します。

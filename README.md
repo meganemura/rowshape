@@ -102,25 +102,53 @@ NoMethodError: undefined method `upcase' for nil
 
 `Model.instantiate` builds the record the way a read from the database does, so neither `normalizes` nor a validation changes the row. The generator puts the shapes today's rules accept before the ones they reject, and in each group the shapes more rows have first. A failure shrinks to the simplest shape that still fails, and to the smallest values in it. The rejected shapes take at least half the positions the generator draws a shape from, because the tests cannot make them any other way.
 
-A drawn row is a Hash with one more reader: `row.children` says how many children to make through each association the table counts, such as `{"loans" => 3}`, drawn inside the row's class (`2+` draws 2 to 5). A child count is no column, so the row leaves it out, and the test makes the children. Say the app lists a member's loans with `def loan_titles = loans.map(&:title).join(", ")`:
+A drawn row is a Hash with one more reader: `row.children` says how many children to make through each association the table counts, such as `{"loans" => 3}`, drawn inside the row's class (`2+` draws 2 to 5). A child count is no column, so the row leaves it out, and the test makes the children.
+
+`Rowshape.plant(Model, row)` writes a row into the test database exactly as given, with no validation, no callback, and no `normalizes`, and gives the record read back. Say the app counts the days a returned loan was out with `def days_out = returned_at && (returned_at - borrowed_at) / 86_400`, and a member's total with `def days_borrowed = loans.filter_map(&:days_out).sum`. This test plants a member of each shape with as many loans as the row says:
 
 ```ruby
-LOANS = Rowshape.load("prod.json").table("loans")
+require "minitest/autorun"
+require "rowshape/hegel"
+require_relative "../config/environment"
 
-def test_every_member_lists_their_loans
-  Hegel.test do |tc|
-    row = tc.draw(Rowshape::Hegel.rows(MEMBERS))
-    Member.transaction do
-      id = Member.insert!(row).first.fetch("id")
-      row.children.fetch("loans").times { Loan.insert!(tc.draw(Rowshape::Hegel.rows(LOANS)).merge("member_id" => id)) }
-      assert Member.find(id).loan_titles
-      raise ActiveRecord::Rollback
+class MemberTest < Minitest::Test
+  PROD = Rowshape.load("prod.json")
+  MEMBERS = Rowshape::Hegel.rows(PROD.table("members"))
+  LOANS = Rowshape::Hegel.rows(PROD.table("loans"))
+
+  def test_no_member_has_borrowed_for_fewer_than_zero_days
+    Hegel.test do |tc|
+      row = tc.draw(MEMBERS)
+      Member.transaction do
+        member = Rowshape.plant(Member, row)
+        row.children.fetch("loans").times do
+          Rowshape.plant(Loan, tc.draw(LOANS).merge("member_id" => member.id))
+        end
+        assert_operator member.days_borrowed, :>=, 0
+        raise ActiveRecord::Rollback
+      end
     end
   end
 end
 ```
 
-`insert!` writes the row as it is, with no validation and no callback. The rollback keeps each test case's rows out of the next one.
+With the shapes of `test.json`, the test passes. With the shapes of `prod.json`, it fails on the loan an older version recorded as returned a day before it was borrowed:
+
+```
+Falsified after 1 test case (0 discarded):
+
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
+  draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+
+To reproduce this failure, pass the blob below to Hegel.test:
+    reproduce_failure: "AXicdYoxCgAACAK1sbH/PzajqUAPFOEKSlIVxLDnDQ9GaRMEAG0="
+...
+  1) Failure:
+MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:18]:
+Expected -1.000011574074074 to be >= 0.
+```
+
+The failure shrank to one loan, so the member is the first shape that has exactly one, here the member whose name an older version let be empty. The loan is the simplest shape that still fails. The rollback keeps each test case's rows out of the next one. Build each generator once, outside `Hegel.test`: `Rowshape::Hegel.rows` chooses the cover each time it is called.
 
 The same rows without hegeltest come from `rowshape rows`, one JSON line per covering shape:
 
