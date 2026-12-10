@@ -77,7 +77,7 @@ members rows=39000 rows/s=19085
 loans rows=576000 rows/s=26849
 ```
 
-A scan keeps no place to resume from. If it stops, run it again from the start.
+A scan keeps no place to resume from. If it stops, run it again from the start. That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
 
 ### 2. Scan what the tests make
 

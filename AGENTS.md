@@ -10,7 +10,7 @@ The design record is in `docs/decisions/`. Read it before you change the shape.
 
 ## Layout
 
-- `lib/rowshape.rb` is the entry: `Rowshape.scan(models, rule:, keys:, children:)`, `Rowshape.load(path)`, and `Rowshape.plant(model, row)`. `lib/rowshape/cli.rb` is the `rowshape` command.
+- `lib/rowshape.rb` is the entry: `Rowshape.scan(models, rule:, keys:, children:, progress:)`, `Rowshape.load(path)`, and `Rowshape.plant(model, row)`. `lib/rowshape/cli.rb` is the `rowshape` command.
 - `lib/rowshape/column.rb` holds `Column` and `Table`, the columns as the code declares them.
 - `lib/rowshape/kinds.rb` is the registry of column kinds. Each entry owns `classify` (a stored value to its class) and `build` (a class to a value, through a `_Choices`). `Kinds::Least` makes the smallest value, and `Rowshape::Hegel::Draws` draws one, so both stay inside the class by construction.
 - `lib/rowshape/order.rb` holds the order of two times in a row, the one feature that reads two columns: `Order.features` reads it, and `Order.times` builds a shape's times in ranks, for `Least` and for `Draws` alike. `Table#time_pairs` names the pairs.
@@ -20,6 +20,7 @@ The design record is in `docs/decisions/`. Read it before you change the shape.
 - `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model, reads the rows with writes refused (`each_batch`, which builds a record only when the scan reads the rule), counts a batch's children with one grouped query per association (`counter`), and plants a row (`plant`), the one write of the gem, below the model's attribute types (`docs/decisions/0002-plant-below-the-attribute-types.md`).
 - `lib/rowshape/hegel.rb` is the hegeltest adapter and the one file that requires `hegel`.
 - `skills/rowshape/SKILL.md` is the skill an agent follows in an app: scan, read the gaps, decide each line, plant the row in a failing test. Its output comes from the library app.
+- `bench/` holds two benchmarks the gem does not ship (`bench/README.md`): `bench/scan.rb` times the scan on a library copy the size of a real one and checks its shape files against `bench/shapes.sha256`, and `bench/property.rb` counts the runs of a failing property over the generator.
 - `test/fixtures/library/` is an invented library app (members and loans) with `Library.today!` and `Library.legacy!`, the rows older code left. The README's output comes from it.
 
 ## Visibility

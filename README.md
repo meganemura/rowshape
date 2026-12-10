@@ -206,7 +206,7 @@ For each pair of time columns, in column order, a shape holds a feature `a <=> b
 
 A row of a shape gets all its times at once. The orders put the times in ranks, `same` holding two times on one rank, and each rank is a day and a second after the one before it, from 2000-01-01 00:00:00 UTC. A date column keeps the day and a time-of-day column keeps the time, so either keeps the order once the row is written. A shape whose orders no row can have, such as a cycle of `before`, raises `Rowshape::Unsatisfiable` rather than build a row of another shape. A shape read from real rows never does.
 
-The generator draws other values of the same class: an integer anywhere in its band (an open end stops at the 4-byte range), a string of the band's length and character kinds, a time from 2000 on, and the times of a row a day to a year apart in the order of their ranks. Half of its integer choices take the least one, because an old row's value tends to sit at the edge of its band.
+The generator draws other values of the same class: an integer anywhere in its band (an open end stops at the 4-byte range), a string of the band's length and character kinds, a time from 2000 on, and the times of a row a day to a year apart in the order of their ranks. Half of its integer choices take the least one, because an old row's value tends to sit at the edge of its band. Every row of one shape makes the same draws, whatever values it draws, so a failing property shrinks in hundreds of runs, not thousands ([docs/decisions/0004-a-shape-makes-the-same-draws-for-every-row.md](docs/decisions/0004-a-shape-makes-the-same-draws-for-every-row.md)).
 
 ### How many children a row has
 
@@ -275,7 +275,7 @@ Pairs whose two features the same two sets of rows hold are one line, as in `gap
 
 `results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
-`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--progress` prints a line to stderr at most once a second, `members rows=104000 rows/s=20344`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. A scan keeps no place to resume from: if it stops, run it again.
+`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--progress` prints a line to stderr at most once a second, `members rows=104000 rows/s=20344`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. A scan keeps no place to resume from: if it stops, run it again. On a library copy of 800,000 rows, the scan read 22,788 rows a second with the rule and 65,106 without it, on a shared 4-CPU machine: about 7 minutes for 10 million rows with the rule, half of it the app's own validations, and under 3 minutes without it ([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md)).
 
 ## Ruby
 
