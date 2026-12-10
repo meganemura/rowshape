@@ -4,8 +4,9 @@ module Rowshape
   module Source
     # The one code that touches ActiveRecord. It reads a model's columns and
     # validators into a Table, and its rows in id order, in batches, with
-    # writes refused. It requires nothing: the host app has loaded
-    # ActiveRecord already.
+    # writes refused. Its one write is plant, which a test calls to put a
+    # row of a shape into the test database. It requires nothing: the host
+    # app has loaded ActiveRecord already.
     module ActiveRecord
       TIMES: Array[Symbol]
 
@@ -48,6 +49,36 @@ module Rowshape
       # @rbs &block: (Hash[Symbol, untyped]) -> void
       # @rbs return: void
       def self.each_result: (untyped model, ^(Array[untyped]) -> Array[untyped] function) { (Hash[Symbol, untyped]) -> void } -> void
+
+      # Writes +row+ into +model+'s table as the database will hold it, and
+      # gives the record read back. The INSERT is built below the model's
+      # attribute types, because insert! still runs normalizes (it strips a
+      # padded name) and casts a value that reads as no integer or no time
+      # to NULL; see docs/decisions/0002-plant-below-the-attribute-types.md.
+      # So no validation, callback, normalizes, or enum runs, and what the
+      # database refuses (a NOT NULL, a check, a foreign key) raises the
+      # error ActiveRecord raises for it. It reads the record back without
+      # the default scope, as the scan reads a table.
+      # @rbs model: untyped
+      # @rbs row: Hash[String, untyped]
+      # @rbs return: untyped
+      def self.plant: (untyped model, Hash[String, untyped] row) -> untyped
+
+      # A string is the text the database holds, so it goes in as it is:
+      # padded, unlisted, or text that reads as no number, time, or JSON.
+      # A time, or text that reads as one, as gaps and rows print it, goes
+      # in as ActiveRecord writes the column's type, so a query compares it
+      # with the rows a test made. Any other value of a JSON column is the
+      # document JSON.parse gives, written as JSON text.
+      # @rbs column: untyped
+      # @rbs value: untyped
+      # @rbs return: untyped
+      def self.stored: (untyped column, untyped value) -> untyped
+
+      # A planted row has no place in production. Without Rails there is
+      # no environment to ask, and the caller is a test.
+      # @rbs return: bool
+      def self.production?: () -> bool
 
       # @rbs model: untyped
       # @rbs column: untyped

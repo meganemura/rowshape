@@ -25,6 +25,10 @@ module Rowshape
   # shape read from real rows is never one; a file edited by hand can be.
   class Unsatisfiable < Error; end
 
+  # Rowshape.plant was called where Rails says the environment is
+  # production.
+  class InProduction < Error; end
+
   # Reads each model's rows, inside the app that holds the copy, into a
   # shape file. Each row becomes its shape, and only the count of each
   # shape is kept. keys names the JSON columns, as "table.column", whose
@@ -88,6 +92,16 @@ module Rowshape
   # @rbs path: String
   # @rbs return: ShapeFile
   def self.load(path) = ShapeFile.load(path)
+
+  # Writes +row+, a row of a shape (Census#row, a row line of gaps or rows,
+  # or a draw of Rowshape::Hegel.rows), into +model+'s table exactly as
+  # given, as an older version of the code could have left it, and gives
+  # the record read back. It is the one method of rowshape that writes, and
+  # it refuses to run in production.
+  # @rbs model: untyped
+  # @rbs row: Hash[String, untyped]
+  # @rbs return: untyped
+  def self.plant(model, row) = Source::ActiveRecord.plant(model, row)
 
   # A row as one line of JSON. A time is written in ISO 8601, which a
   # database and Time.iso8601 both read back. JSON cannot hold a string

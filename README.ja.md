@@ -216,8 +216,7 @@ $ rowshape rows prod.json loans
   ただし JSON の文字列と null は、JSON のテキスト(`"\"\""` と `"null"`)のままにします。
   行の中の素の Ruby の文字列は JSON のテキストを表し、`nil` は値が無いことを表すからです。
   `Model.instantiate(row)` はすべての分類を読めます。
-  `Model.insert!(row)` は `null` と `not json` 以外のすべての分類を書けます。
-  この 2 つは、モデルが JSON の文字列として書きます。
+  `Rowshape.plant(Model, row)` はすべての分類を書けます。
 - boolean は ActiveModel と同じように読みます。
   `0`、`"0"`、`"f"`、`"false"`、`"off"` は false です。
 - メソッドやラムダで書いた範囲は、範囲として扱いません。
@@ -383,11 +382,22 @@ members.children(shape)                # {"loans" => "2+"}, the class of each ch
 
 Rowshape::Hegel.rows(members)                                  # rows of the cover; row.children counts the children to make
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape
+
+Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as given, and gives Member.unscoped.find(id)
 ```
 
 スキャンは、`ActiveRecord::Base.while_preventing_writes` の中で、各テーブルを id の順にバッチで読みます。
 本番のプライマリではなく、コピーに対して走らせてください。
 すべての行を読み、`rule` が有効なら、問い合わせを伴うものも含めてすべてのバリデーションを走らせるからです。
+
+`Rowshape.plant` は、rowshape で唯一書き込むメソッドです。
+モデルの属性の型を通さずに Arel で INSERT を組むので、バリデーションもコールバックも `normalizes` も enum も動きません。
+前後に空白のある名前は、空白を残したまま書きます。
+`insert!` では、この空白が削られます。
+データベースが拒むもの(NOT NULL、チェック制約、外部キー)は、ActiveRecord がその拒否に対して上げる例外になります。
+時刻は、`Time` でも、`gaps` や `rows` が出す ISO 8601 のテキストでも、ActiveRecord がその列の型を書くときと同じ形で書きます。
+`Rails.env.production?` が true のところでは、`Rowshape::InProduction` を上げて何も書きません。
+[docs/decisions/0002-plant-below-the-attribute-types.md](docs/decisions/0002-plant-below-the-attribute-types.md) に、`insert!` が古い行をどう書き換えるかを記録しています。
 
 ## 入れ方
 

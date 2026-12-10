@@ -5,8 +5,9 @@ module Rowshape
   module Source
     # The one code that touches ActiveRecord. It reads a model's columns and
     # validators into a Table, and its rows in id order, in batches, with
-    # writes refused. It requires nothing: the host app has loaded
-    # ActiveRecord already.
+    # writes refused. Its one write is plant, which a test calls to put a
+    # row of a shape into the test database. It requires nothing: the host
+    # app has loaded ActiveRecord already.
     module ActiveRecord
       TIMES = %i[datetime date time timestamp timestamptz].freeze #: Array[Symbol]
 
@@ -73,6 +74,62 @@ module Rowshape
             batch.zip(function.call(batch)) { |record, key| block.call({table: model.table_name, id: record.id, key:}) }
           end
         end
+      end
+
+      # Writes +row+ into +model+'s table as the database will hold it, and
+      # gives the record read back. The INSERT is built below the model's
+      # attribute types, because insert! still runs normalizes (it strips a
+      # padded name) and casts a value that reads as no integer or no time
+      # to NULL; see docs/decisions/0002-plant-below-the-attribute-types.md.
+      # So no validation, callback, normalizes, or enum runs, and what the
+      # database refuses (a NOT NULL, a check, a foreign key) raises the
+      # error ActiveRecord raises for it. It reads the record back without
+      # the default scope, as the scan reads a table.
+      # @rbs model: untyped
+      # @rbs row: Hash[String, untyped]
+      # @rbs return: untyped
+      def self.plant(model, row)
+        raise InProduction, "Rowshape.plant writes rows that today's code does not make, and a production database is no place for them" if production?
+
+        table = model.arel_table
+        columns = model.columns_hash
+        fields = row.map do |name, value|
+          column = columns[name.to_s] or raise Error, "#{model.table_name} has no column #{name}"
+          [table[column.name], stored(column, value)] #: [untyped, untyped]
+        end
+        primary_key = model.primary_key
+        id = model.with_connection { _1.insert(::Arel::InsertManager.new(table).insert(fields), "Rowshape.plant", primary_key, row[primary_key]) }
+        model.unscoped.find(id)
+      end
+
+      # A string is the text the database holds, so it goes in as it is:
+      # padded, unlisted, or text that reads as no number, time, or JSON.
+      # A time, or text that reads as one, as gaps and rows print it, goes
+      # in as ActiveRecord writes the column's type, so a query compares it
+      # with the rows a test made. Any other value of a JSON column is the
+      # document JSON.parse gives, written as JSON text.
+      # @rbs column: untyped
+      # @rbs value: untyped
+      # @rbs return: untyped
+      def self.stored(column, value)
+        type = column.type
+        if TIMES.include?(type)
+          time = Kinds::Moment.at(value)
+          return value unless time
+
+          type == :date ? time.to_date : time
+        elsif %i[json jsonb].include?(type) && !value.nil? && !value.is_a?(::String)
+          JSON.generate(value)
+        else
+          value
+        end
+      end
+
+      # A planted row has no place in production. Without Rails there is
+      # no environment to ask, and the caller is a test.
+      # @rbs return: bool
+      def self.production?
+        defined?(::Rails) && ::Rails.respond_to?(:env) ? ::Rails.env.production? : false
       end
 
       # @rbs model: untyped

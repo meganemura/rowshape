@@ -10,14 +10,14 @@ The design record is in `docs/decisions/`. Read it before you change the shape.
 
 ## Layout
 
-- `lib/rowshape.rb` is the entry: `Rowshape.scan(models, rule:, keys:, children:)` and `Rowshape.load(path)`. `lib/rowshape/cli.rb` is the `rowshape` command.
+- `lib/rowshape.rb` is the entry: `Rowshape.scan(models, rule:, keys:, children:)`, `Rowshape.load(path)`, and `Rowshape.plant(model, row)`. `lib/rowshape/cli.rb` is the `rowshape` command.
 - `lib/rowshape/column.rb` holds `Column` and `Table`, the columns as the code declares them.
 - `lib/rowshape/kinds.rb` is the registry of column kinds. Each entry owns `classify` (a stored value to its class) and `build` (a class to a value, through a `_Choices`). `Kinds::Least` makes the smallest value, and `Rowshape::Hegel::Draws` draws one, so both stay inside the class by construction.
 - `lib/rowshape/order.rb` holds the order of two times in a row, the one feature that reads two columns: `Order.features` reads it, and `Order.times` builds a shape's times in ranks, for `Least` and for `Draws` alike. `Table#time_pairs` names the pairs.
 - `lib/rowshape/count.rb` holds how many children a row has through one association, the one feature that reads other rows: `Count.classify` gives `0`, `1`, or `2+`, and `Count.build` makes a number inside the class through a `_Choices`, for `Least` and for `Draws` alike. `Table#children` names the counted associations.
 - `lib/rowshape/shape.rb` holds `Feature` and `Shape`. `census.rb` holds `Census` (counts, cover, absent pairs, rows) and `Gap`. `shape_file.rb` writes and reads the JSON file.
 - `lib/rowshape/features.rb` holds the feature functions: `Columns`, `Children`, and `Rule`. `Children` takes its counting function from the source, so it reads no database itself. A function takes a batch of records and gives the features of each, so one that reads other tables asks once per batch. A further one is one more object with the same `call`.
-- `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model, reads the rows with writes refused, and counts a batch's children with one grouped query per association (`counter`).
+- `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model, reads the rows with writes refused, counts a batch's children with one grouped query per association (`counter`), and plants a row (`plant`), the one write of the gem, below the model's attribute types (`docs/decisions/0002-plant-below-the-attribute-types.md`).
 - `lib/rowshape/hegel.rb` is the hegeltest adapter and the one file that requires `hegel`.
 - `test/fixtures/library/` is an invented library app (members and loans) with `Library.today!` and `Library.legacy!`, the rows older code left. The README's output comes from it.
 
