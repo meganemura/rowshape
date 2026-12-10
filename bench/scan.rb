@@ -2,9 +2,10 @@
 
 # Times `rowshape scan` on a library database the size of a real copy,
 # with the rule on and off and the children on and off, and prints rows per
-# second and peak memory for each. It also checks the work: every run must
-# exit 0, read every row, and write the same shape file, byte for byte, as
-# the scan that bench/shapes.sha256 recorded for the same database.
+# second, peak memory, and the anonymous memory left at exit for each. It
+# also checks the work: every run must exit 0, read every row, and write the
+# same shape file, byte for byte, as the scan that bench/shapes.sha256
+# recorded for the same database.
 #
 #   bundle exec ruby bench/scan.rb [--members N] [--loans N] [--seed N] [--runs N]
 #                                  [--only "rule children"]... [--base REV] [--record]
@@ -74,7 +75,8 @@ def scan(dir, flags, database, out)
   {
     seconds:, ok: status.success?, error: stderr,
     rows: stdout.scan(/rows=(\d+)/).sum { _1.first.to_i },
-    peak_mb: File.exist?(peak) ? File.read(peak).to_i / 1024.0 : nil,
+    peak_mb: File.exist?(peak) ? File.read(peak).split.first.to_i / 1024.0 : nil,
+    anon_mb: File.exist?(peak) ? File.read(peak).split.last.to_i / 1024.0 : nil,
     digest: File.exist?(out) ? Digest::SHA256.file(out).hexdigest : nil
   }
 end
@@ -107,7 +109,7 @@ options[:runs].times do |run|
     sides.each do |side, dir|
       result = scan(dir, COMBOS.fetch(combo), database, File.join(TMP, "#{side}-#{combo.tr(" ", "-")}.json"))
       results[[combo, side]] << result
-      printf("run %d %-20s %-4s %7.1f s %8.0f rows/s peak %6.0f MB%s\n", run + 1, combo, side, result[:seconds], result[:rows] / result[:seconds], result[:peak_mb] || 0, result[:ok] ? "" : " FAILED #{result[:error].lines.first}")
+      printf("run %d %-20s %-4s %7.1f s %8.0f rows/s peak %4.0f MB anon %4.0f MB%s\n", run + 1, combo, side, result[:seconds], result[:rows] / result[:seconds], result[:peak_mb] || 0, result[:anon_mb] || 0, result[:ok] ? "" : " FAILED #{result[:error].lines.first}")
       $stdout.flush
     end
   end
@@ -117,7 +119,7 @@ rows = options[:members] + options[:loans]
 puts
 sides.each_key { |side| printf("boot %-4s median %.2f s, range %.2f to %.2f s\n", side, median(boot[side]), boot[side].min, boot[side].max) }
 puts
-puts "combo                side  rows/s median (range)       s median   peak MB (max)  shape file"
+puts "combo                side  rows/s median (range)       s median   peak MB (max)  anon MB (max)  shape file"
 failures = 0
 combos.each do |combo|
   sides.each_key do |side|
@@ -138,8 +140,8 @@ combos.each do |combo|
       bad += 1 unless base == digests
     end
     failures += bad
-    printf("%-20s %-4s %8.0f (%.0f to %.0f) %9.1f   %6.0f (%.0f)   %s%s\n", combo, side, rows / median(seconds), rows / seconds.max, rows / seconds.min, median(seconds),
-      median(runs.map { _1[:peak_mb] || 0 }), runs.map { _1[:peak_mb] || 0 }.max, file, bad.zero? ? "" : ", #{bad} FAILED")
+    printf("%-20s %-4s %8.0f (%.0f to %.0f) %9.1f   %6.0f (%.0f)   %6.0f (%.0f)   %s%s\n", combo, side, rows / median(seconds), rows / seconds.max, rows / seconds.min, median(seconds),
+      median(runs.map { _1[:peak_mb] || 0 }), runs.map { _1[:peak_mb] || 0 }.max, median(runs.map { _1[:anon_mb] || 0 }), runs.map { _1[:anon_mb] || 0 }.max, file, bad.zero? ? "" : ", #{bad} FAILED")
   end
 end
 

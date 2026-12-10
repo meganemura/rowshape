@@ -3,6 +3,7 @@
 require "active_record"
 require "fileutils"
 require "json"
+require "sqlite3"
 require_relative "../test/fixtures/library/library"
 
 # Writes a library database of many rows, the size of a real copy, for the
