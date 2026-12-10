@@ -313,6 +313,8 @@ gem "rowshape", path: "../rowshape"
 
 It needs Ruby 3.3 or later and has no runtime dependency. The scan uses the app's own ActiveRecord. `require "rowshape/hegel"` needs `hegeltest` in the test bundle.
 
+The scan and `Rowshape.plant` are tested on SQLite, Postgres 16, and MySQL 8.4 with ActiveRecord 8.1, and the same rows give the same shape file on each ([docs/decisions/0005-the-same-shapes-on-every-database.md](docs/decisions/0005-the-same-shapes-on-every-database.md)).
+
 ## The agent skill
 
 [skills/rowshape/SKILL.md](skills/rowshape/SKILL.md) takes a coding agent through the loop in an app: scan the copy and what the tests make, read `gaps`, decide each line, and plant the row in a failing test or report it as a data fix. The gem ships the skill, so after `bundle install`, link the copy of the version the app bundles, in the root of the app:

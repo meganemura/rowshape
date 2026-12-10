@@ -11,6 +11,8 @@
 #
 # CI's Postgres and MySQL jobs run it after the tests, so their logs hold
 # the table for a database a contributor may not have.
+# docs/decisions/0005-the-same-shapes-on-every-database.md holds a run on
+# each database.
 require "active_record"
 require "rowshape"
 require_relative "../test/fixtures/library/library"
