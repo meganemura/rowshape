@@ -170,7 +170,15 @@ module Rowshape
           [table[column.name], stored(column, value)] #: [untyped, untyped]
         end
         primary_key = model.primary_key
-        id = model.with_connection { _1.insert(::Arel::InsertManager.new(table).insert(fields), "Rowshape.plant", primary_key, row[primary_key]) }
+        id = model.with_connection do |connection|
+          planted = connection.insert(::Arel::InsertManager.new(table).insert(fields), "Rowshape.plant", primary_key, row[primary_key])
+          # Postgres takes a new id from a sequence that an id given in the
+          # INSERT does not move, so the next row a test made would take the
+          # planted id and break the key. SQLite and MySQL move past it on
+          # their own. ActiveRecord's fixtures reset the sequence the same way.
+          connection.reset_pk_sequence!(model.table_name) if !row[primary_key].nil? && connection.respond_to?(:reset_pk_sequence!)
+          planted
+        end
         model.unscoped.find(id)
       end
 

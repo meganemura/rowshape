@@ -59,6 +59,18 @@ module Library
   DATABASE = ENV.fetch("ROWSHAPE_DATABASE", "sqlite")
   SETTINGS = DATABASES.fetch(DATABASE) { raise ArgumentError, "ROWSHAPE_DATABASE is #{DATABASE}; it takes #{DATABASES.keys.join(", ")}" }
 
+  # Rows an older version could have left that not every database holds,
+  # each as one column's stored text, with the databases that hold it and
+  # the class a scan reads the column as there. Every other database
+  # refuses the row with its own error. legacy! leaves only rows that
+  # every database holds, so a copy gives the same shape file on each.
+  SOME_DATABASES = {
+    "a word in an integer column" => {model: "Member", column: "fines_cents", value: "x", klass: "not integer", on: %w[sqlite]},
+    "a word in a time column" => {model: "Loan", column: "returned_at", value: "x", klass: "not time", on: %w[sqlite]},
+    "the zero date" => {model: "Loan", column: "returned_at", value: "0000-00-00 00:00:00", klass: "not time", on: %w[sqlite mysql]},
+    "a date with a zero month" => {model: "Loan", column: "returned_at", value: "2026-00-10 00:00:00", klass: "not time", on: %w[sqlite mysql]}
+  }.freeze
+
   # The database a test names by +role+: on SQLite a file in +dir+, or
   # one in memory without a dir; on a server, a database of its own.
   def self.database(role, dir: nil)
