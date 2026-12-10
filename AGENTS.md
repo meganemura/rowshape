@@ -20,7 +20,7 @@ The design record is in `docs/decisions/`. Read it before you change the shape.
 - `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model, reads the rows with writes refused (`each_batch`, which builds a record only when the scan reads the rule), counts a batch's children with one grouped query per association (`counter`), and plants a row (`plant`), the one write of the gem, below the model's attribute types (`docs/decisions/0002-plant-below-the-attribute-types.md`).
 - `lib/rowshape/hegel.rb` is the hegeltest adapter and the one file that requires `hegel`.
 - `skills/rowshape/SKILL.md` is the skill an agent follows in an app: scan, read the gaps, decide each line, plant the row in a failing test. Its output comes from the library app.
-- `bench/` holds two benchmarks the gem does not ship (`bench/README.md`): `bench/scan.rb` times the scan on a library copy the size of a real one and checks its shape files against `bench/shapes.sha256`, and `bench/property.rb` counts the runs of a failing property over the generator.
+- `bench/` holds three instruments the gem does not ship (`bench/README.md`): `bench/scan.rb` times the scan on a library copy the size of a real one and checks its shape files against `bench/shapes.sha256`, `bench/property.rb` counts the runs of a failing property over the generator, and `bench/drivers.rb` prints what the database's driver hands the scan for each type of column.
 - `test/fixtures/library/` is an invented library app (members and loans) with `Library.today!` and `Library.legacy!`, the rows older code left. The README's output comes from it.
 
 ## Visibility

@@ -19,6 +19,9 @@ jobs:
     strategy:
       matrix:
         ruby: [ "3.3", "3.4", "4.0" ]
+    # The SQLite run needs neither database driver.
+    env:
+      BUNDLE_WITHOUT: databases
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,10 +32,75 @@ jobs:
           bundler-cache: true
       - run: bundle exec bin/test
 
+  # The same tests on Postgres and on MySQL, which hold the copies a scan
+  # reads in production. One Ruby each, the newest of the matrix: these
+  # jobs vary the database. Images are pinned to a version tag.
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      ROWSHAPE_DATABASE: postgres
+      ROWSHAPE_DATABASE_URL: postgres://postgres@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - run: bundle exec bin/test
+      # What the driver hands the scan for each type of column, kept in
+      # the log, and printed when a test fails too, which it explains.
+      - run: bundle exec ruby bench/drivers.rb
+        if: ${{ !cancelled() }}
+
+  mysql:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4.11
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+    env:
+      ROWSHAPE_DATABASE: mysql
+      ROWSHAPE_DATABASE_URL: mysql2://root@127.0.0.1:3306
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - run: bundle exec bin/test
+      - run: bundle exec ruby bench/drivers.rb
+        if: ${{ !cancelled() }}
+
   # The generated signatures match the comments in lib/, and lib/ checks
   # against them.
   types:
     runs-on: ubuntu-latest
+    env:
+      BUNDLE_WITHOUT: databases
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,6 +1,6 @@
 # Benchmarks
 
-Two instruments, run from the root of a checkout. Neither ships in the gem, and neither needs a gem the Gemfile does not pin.
+Three instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
 
 ## The scan
 
@@ -26,6 +26,14 @@ bundle exec ruby bench/property.rb
 ```
 
 Runs the README's failing property on the library app's copy, once per seed (1 to 10 by default), each derandomized, and prints how many times hegeltest ran the body, the run that failed first, the seconds until hegeltest reported the failure, and the drawn values of the report. `--property initial` runs the README's first property, which builds its generator inside the body. `--seeds 1..5` and `--base REV` work as above. The number of runs is the same on every machine for a seed; only the seconds vary.
+
+## What each driver hands the scan
+
+```sh
+ROWSHAPE_DATABASE=postgres ROWSHAPE_DATABASE_URL=postgres://postgres@127.0.0.1:5432 bundle exec ruby bench/drivers.rb
+```
+
+Plants rows of every column type through `Rowshape.plant` on the database the tests' switch names (SQLite without one), reads them back through `Source::ActiveRecord.each_batch` as a scan does, and prints a Markdown table: for each row and column, the value the driver handed over and the class the scan reads it as. A row the database refuses prints its error instead. CI's Postgres and MySQL jobs run it after the tests, so their logs hold the table for a database this machine may not have.
 
 ## Where the time goes
 
