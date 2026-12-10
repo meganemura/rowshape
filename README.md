@@ -18,7 +18,7 @@ DATABASE_URL=sqlite3:db/seeded.sqlite3 bundle exec rowshape scan Member Loan --o
 bundle exec rowshape gaps prod.json test.json
 ```
 
-This is a real run on `test/fixtures/library`, an invented library app with members (a name, a plan, fines) and their loans (a title, renewals, lost, borrowed at, returned at). Its `config/environment.rb` reads the database path from `LIBRARY_DATABASE` in place of `DATABASE_URL`. In its production copy, older code left eight of the eleven rows in a shape today's code does not make:
+This is a real run on `test/fixtures/library`, an invented library app with members (a name, a plan, fines, preferences) and their loans (a title, renewals, lost, borrowed at, returned at). Its `config/environment.rb` reads the database path from `LIBRARY_DATABASE` in place of `DATABASE_URL`. In its production copy, older code left nine of the eleven rows in a shape today's code does not make:
 
 ```
 wrote prod.json
@@ -44,15 +44,17 @@ members feature name empty rows=1
 members feature name len 2+ [ascii] pad rows=1
 members feature name len >20 [ascii] rows=1
 members feature plan not listed rows=1
+members feature preferences string rows=1
 members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
 ```
 
 - A `feature` line is certain: production holds a class of a column, or an order of two times, that no row of the tests holds. Here, a loan returned before it was borrowed, and so before the row was created. The `rule` features say what today's validations reject in those rows.
@@ -89,12 +91,12 @@ end
 With the shapes of `test.json`, the test passes. With the shapes of `prod.json`, it fails on the member whose name an older version let be empty:
 
 ```
-Falsified after 8 test cases (0 discarded):
+Falsified after 24 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AAMAAAAACgEAAAACAQABAA=="
+    reproduce_failure: "AXicY2MAAi5GIMHEyACCEA6MAgADJQAt"
 ...
 NoMethodError: undefined method `upcase' for nil
     member_test.rb:6:in `initial'
@@ -128,10 +130,13 @@ The kind of a column comes from its type and its declarations in the model. Each
 | integer | no bounds | `neg`, `0`, `1`, `2+`, `nil`, `not integer` | the value nearest 0 |
 | string | string, text | `empty`, `len 1 [kinds]`, `len 2+ [kinds]`, `len >MAX [kinds]`, each with ` pad` when whitespace pads the value, `nil`, `not utf-8` | the shortest string of the class |
 | listed string | an enum, or an inclusion validator with a list | `=value`, `not listed`, `nil` | the value, or a word not in the list |
-| other | float, decimal, JSON, binary, and the rest | `nil`, `set` | `0` |
+| JSON | json, jsonb | `null`, `bool`, `number`, `string`, `array 0`, `array 1`, `array 2+`, `object 0`, `object 1`, `object 2+`, `nil`, `not json` | `null`, `false`, `0`, `""`, `[]`, `[null]`, `{"a":null}`, and so on, or `x` |
+| other | float, decimal, binary, and the rest | `nil`, `set` | `0` |
 
 - The kinds of character in a string are `space`, `digit`, `ascii`, `ja` (hiragana, katakana, kanji), and `other`, read from the value with its padding stripped. `MAX` is the length validator's `maximum` or `is`.
 - A time is `not time` when the stored value reads as no time, such as a word, an empty string, or MySQL's zero date. SQLite stores any value in a datetime column, and an import can leave one.
+- A JSON class says the type and, for an array or an object, the size band. It holds no key and no value: keys are names in one app and people's data in another, such as a map keyed by email. `null` is JSON null, and `nil` is no value in the column. `not json` is stored text that does not parse.
+- In a row, a JSON value is what `JSON.parse` gives (a Hash, an Array, a number, or a boolean), except a JSON string and JSON null, which stay JSON text (`"\"\""` and `"null"`): a bare Ruby string in a row is JSON text, and `nil` is no value. `Model.instantiate(row)` reads every class. `Model.insert!(row)` writes every class but `null` and `not json`, which the model writes as a JSON string.
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
 - The primary key is left out.
@@ -156,16 +161,17 @@ The generator draws other values of the same class: an integer anywhere in its b
         {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null},
         {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"]},
         {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null},
+        {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null},
         {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null},
         {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null}
       ],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
       ]
     }
   }

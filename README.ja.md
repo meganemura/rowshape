@@ -26,9 +26,9 @@ bundle exec rowshape gaps prod.json test.json
 ```
 
 次の出力は、`test/fixtures/library` で実際に走らせたものです。
-これは架空の図書館アプリで、会員(名前、プラン、延滞料)と貸し出し(書名、延長回数、紛失、貸出日時、返却日時)を持ちます。
+これは架空の図書館アプリで、会員(名前、プラン、延滞料、設定)と貸し出し(書名、延長回数、紛失、貸出日時、返却日時)を持ちます。
 このアプリの `config/environment.rb` は、`DATABASE_URL` の代わりに `LIBRARY_DATABASE` からデータベースのパスを読みます。
-本番のコピーでは、11 行のうち 8 行が、今のコードでは作られない形で古いコードに残されています。
+本番のコピーでは、11 行のうち 9 行が、今のコードでは作られない形で古いコードに残されています。
 
 ```
 wrote prod.json
@@ -54,15 +54,17 @@ members feature name empty rows=1
 members feature name len 2+ [ascii] pad rows=1
 members feature name len >20 [ascii] rows=1
 members feature plan not listed rows=1
+members feature preferences string rows=1
 members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
 ```
 
 - `feature` の行は確かな差です。
@@ -114,12 +116,12 @@ end
 `prod.json` の形では、古い版が空の名前を許した会員で落ちます。
 
 ```
-Falsified after 8 test cases (0 discarded):
+Falsified after 24 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
+  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AAMAAAAACgEAAAACAQABAA=="
+    reproduce_failure: "AXicY2MAAi5GIMHEyACCEA6MAgADJQAt"
 ...
 NoMethodError: undefined method `upcase' for nil
     member_test.rb:6:in `initial'
@@ -161,7 +163,8 @@ $ rowshape rows prod.json loans
 | integer | 範囲なし | `neg`、`0`、`1`、`2+`、`nil`、`not integer` | 0 にいちばん近い値 |
 | string | string、text | `empty`、`len 1 [kinds]`、`len 2+ [kinds]`、`len >MAX [kinds]`(値の前後に空白があれば ` pad` が付く)、`nil`、`not utf-8` | その分類でいちばん短い文字列 |
 | 列挙された string | enum、またはリストを書いた inclusion バリデーション | `=value`、`not listed`、`nil` | その値、またはリストに無い単語 |
-| other | float、decimal、JSON、binary など | `nil`、`set` | `0` |
+| JSON | json、jsonb | `null`、`bool`、`number`、`string`、`array 0`、`array 1`、`array 2+`、`object 0`、`object 1`、`object 2+`、`nil`、`not json` | `null`、`false`、`0`、`""`、`[]`、`[null]`、`{"a":null}` など、または `x` |
+| other | float、decimal、binary など | `nil`、`set` | `0` |
 
 - 文字列の文字の種類は `space`、`digit`、`ascii`、`ja`(ひらがな、カタカナ、漢字)、`other` です。
   前後の空白を除いた値から読みます。
@@ -169,6 +172,17 @@ $ rowshape rows prod.json loans
 - 保存された値が時刻として読めないとき、時刻は `not time` になります。
   単語、空の文字列、MySQL のゼロの日付などです。
   SQLite は datetime の列にどんな値でも保存し、取り込みがそうした値を残すことがあります。
+- JSON の分類は、型と、配列やオブジェクトならその大きさの帯を表します。
+  キーも値も含みません。
+  キーは、あるアプリでは名前でも、別のアプリではメールアドレスをキーにした対応表のように人のデータだからです。
+  `null` は JSON の null で、`nil` は列に値が無いことです。
+  `not json` は、パースできない保存されたテキストです。
+- 行の中の JSON の値は、`JSON.parse` が返すもの(Hash、Array、数、真偽値)です。
+  ただし JSON の文字列と null は、JSON のテキスト(`"\"\""` と `"null"`)のままにします。
+  行の中の素の Ruby の文字列は JSON のテキストを表し、`nil` は値が無いことを表すからです。
+  `Model.instantiate(row)` はすべての分類を読めます。
+  `Model.insert!(row)` は `null` と `not json` 以外のすべての分類を書けます。
+  この 2 つは、モデルが JSON の文字列として書きます。
 - boolean は ActiveModel と同じように読みます。
   `0`、`"0"`、`"f"`、`"false"`、`"off"` は false です。
 - メソッドやラムダで書いた範囲は、範囲として扱いません。
@@ -209,16 +223,17 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
         {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null},
         {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"]},
         {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null},
+        {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null},
         {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null},
         {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null}
       ],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["rule","name:too_long"]]}
       ]
     }
   }

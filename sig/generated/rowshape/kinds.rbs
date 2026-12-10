@@ -220,7 +220,57 @@ module Rowshape
       def self.list: (Column column) -> Array[String]
     end
 
-    # Any other type (a float, a decimal, JSON, binary). rowshape does not
+    # A JSON document by its type and, for an array or an object, a size
+    # band. Never a key or a value: keys are names in one app and people's
+    # data, such as a map keyed by email, in another.
+    #
+    # A driver hands JSON over as the text the database holds, and a row
+    # handed to Model.instantiate can hold what JSON.parse gives, so both
+    # are read. A built value is what JSON.parse gives, which the model
+    # reads and writes alike, except a JSON string and null: they stay
+    # JSON text, because a bare Ruby string reads as text and nil as no
+    # value at all.
+    module Json
+      TYPES: Array[String]
+
+      NOT_JSON: String
+
+      WORDS: Array[String]
+
+      CONTAINER: Regexp
+
+      # A built object's keys, invented: the class holds none.
+      KEYS: Array[String]
+
+      # How far past its least size a drawn container or string can run.
+      SPAN: Integer
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: untyped
+      def self.build: (Column column, String klass, _Choices choose) -> untyped
+
+      # The type of a value as JSON.parse gives it, or nil for a Ruby
+      # object JSON has no type for.
+      # @rbs value: untyped
+      # @rbs return: String?
+      def self.type: (untyped value) -> String?
+
+      # A value of a type as JSON.parse gives it. An array or an object
+      # inside another is empty: its type is all a class says of it.
+      # @rbs type: String
+      # @rbs choose: _Choices
+      # @rbs return: untyped
+      def self.value: (String type, _Choices choose) -> untyped
+    end
+
+    # Any other type (a float, a decimal, binary). rowshape does not
     # know its values, so only whether it is there. Its smallest value is 0,
     # which a test replaces where the type needs another.
     module Opaque

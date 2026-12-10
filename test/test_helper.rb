@@ -24,7 +24,7 @@ end
 module Draw
   extend Hegel::Syntax::Methods
 
-  KINDS = %i[reference time boolean integer string other listed].freeze
+  KINDS = %i[reference time boolean integer string json other listed].freeze
 
   # Characters of every kind the string classes tell apart, and the two
   # Ruby's strip treats unlike the others: a null strips, an ideographic
@@ -59,6 +59,7 @@ module Draw
     in { kind: :string } then string(tc)
     in { kind: :boolean } then tc.draw(sampled_from([true, false, 1, 0, "t", "f", "1", "0"]))
     in { kind: :time } then time(tc)
+    in { kind: :json } then json(tc)
     else tc.draw(one_of(integers, text(max_size: 5)))
     end
   end
@@ -75,6 +76,17 @@ module Draw
     else tc.draw(sampled_from(["x", "", "0000-00-00 00:00:00", "2026-13-40", 7]))
     end
   end
+
+# A JSON document as the text a driver hands over, or as the value
+# JSON.parse gives (a bare string only as text, which is what a Ruby
+# string in a row means), or stored text that is no JSON.
+def self.json(tc)
+  return tc.draw(sampled_from(["x", "", "{", "nul", "\xFF"])) if tc.draw(booleans(p: 0.1))
+
+  scalar = one_of(just(nil), booleans, integers, floats, text(max_size: 3))
+  value = tc.draw(one_of(scalar, arrays(scalar, max_size: 4), hashes(text(max_size: 3), scalar, max_size: 14)))
+  value.is_a?(String) || tc.draw(booleans) ? JSON.generate(value) : value
+end
 
   def self.string(tc)
     return tc.draw(binary(max_size: 4)) if tc.draw(booleans(p: 0.1))

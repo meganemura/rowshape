@@ -72,6 +72,24 @@ class KindsTest < Minitest::Test
     assert_equal "x", Rowshape::Kinds.smallest(opened, "not time")
   end
 
+def test_json_classes_say_the_type_and_a_size_band_never_a_key_or_a_value
+  data = column("preferences", :json)
+  assert_equal(
+    ["null", "bool", "number", "string", "array 0", "array 1", "array 2+", "object 0", "object 1", "object 2+", "object 1", "not json", "not json"],
+    ["null", "true", "1.5", '"ja"', "[]", "[{}]", "[1,2,3]", "{}", '{"email@example.com":1}', '{"a":1,"b":2}', {"a" => [1]}, "ja", ""].map { Rowshape::Kinds.classify(data, _1) }
+  )
+end
+
+# The smallest JSON of each class. A string and null stay JSON text: a
+# bare Ruby string in a row is JSON text, and nil is no value at all.
+def test_smallest_json
+  data = column("preferences", :json)
+  assert_equal(
+    ["null", false, 0, '""', [], [nil], [nil, nil], {}, {"a" => nil}, {"a" => nil, "b" => nil}, "x"],
+    ["null", "bool", "number", "string", "array 0", "array 1", "array 2+", "object 0", "object 1", "object 2+", "not json"].map { Rowshape::Kinds.smallest(data, _1) }
+  )
+end
+
   def test_a_class_the_column_cannot_hold_names_the_column
     error = assert_raises(Rowshape::Error) { Rowshape::Kinds.smallest(column("desks", :integer), "<min") }
     assert_equal "desks has no bound for <min", error.message

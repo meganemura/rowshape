@@ -35,15 +35,17 @@ class LibraryTest < Minitest::Test
       "members feature name len 2+ [ascii] pad rows=1",
       "members feature name len >20 [ascii] rows=1",
       "members feature plan not listed rows=1",
+      "members feature preferences string rows=1",
       "members feature rule fines_cents:less_than_or_equal_to rows=1",
       "members feature rule name:blank rows=1",
       "members feature rule name:too_long rows=1",
       "members feature rule plan:inclusion rows=1",
-      "members row rule=name:blank {\"name\":\"\",\"plan\":\"plus\",\"fines_cents\":1,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=fines_cents:less_than_or_equal_to {\"name\":\"a 0\",\"plan\":\"basic\",\"fines_cents\":5001,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=plan:inclusion {\"name\":\"aa\",\"plan\":\"a\",\"fines_cents\":1,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=name:too_long {\"name\":\"aaaaaaaaaaaaaaaaaaaaa\",\"plan\":\"plus\",\"fines_cents\":1,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=ok {\"name\":\"a \",\"plan\":\"basic\",\"fines_cents\":0,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}"
+      "members row rule=name:blank {\"name\":\"\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null,\"b\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
+      "members row rule=fines_cents:less_than_or_equal_to {\"name\":\"a 0\",\"plan\":\"basic\",\"fines_cents\":5001,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
+      "members row rule=plan:inclusion {\"name\":\"aa\",\"plan\":\"a\",\"fines_cents\":1,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
+      "members row rule=name:too_long {\"name\":\"aaaaaaaaaaaaaaaaaaaaa\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
+      "members row rule=ok {\"name\":\"a \",\"plan\":\"basic\",\"fines_cents\":0,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
+      "members row rule=ok {\"name\":\"ああ\",\"plan\":\"plus\",\"fines_cents\":0,\"preferences\":\"\\\"\\\"\",\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}"
     ], gap_lines(prod, now)
     assert_empty gap_lines(now, now)
   end
@@ -67,6 +69,7 @@ class LibraryTest < Minitest::Test
       column("name", :string, max_length: 20),
       column("plan", :string, listed: %w[basic plus]),
       column("fines_cents", :integer, min: 0, max: 5000),
+      column("preferences", :json),
       column("created_at", :time),
       column("updated_at", :time)
     ], Rowshape::Source::ActiveRecord.table(Member).columns

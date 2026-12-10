@@ -63,6 +63,7 @@ module Rowshape
         return :time if TIMES.include?(type)
         return type if %i[boolean integer].include?(type)
         return :string if %i[string text].include?(type)
+        return :json if %i[json jsonb].include?(type)
 
         :other
       end

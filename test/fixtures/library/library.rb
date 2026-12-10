@@ -41,6 +41,7 @@ module Library
         t.string :name, null: false
         t.string :plan, null: false, default: "basic"
         t.integer :fines_cents, null: false, default: 0
+        t.json :preferences
         t.timestamps
       end
       create_table :loans do |t|
@@ -60,10 +61,10 @@ module Library
   def self.today!
     aki, haru, sora, k = on(0) do
       members = [
-        Member.create!(name: "Aki", plan: "basic"),
-        Member.create!(name: "ハル", plan: "plus", fines_cents: 120),
+        Member.create!(name: "Aki", plan: "basic", preferences: {"newsletter" => true}),
+        Member.create!(name: "ハル", plan: "plus", fines_cents: 120, preferences: {"language" => "ja", "newsletter" => false}),
         Member.create!(name: "Sora 2", plan: "basic", fines_cents: 5000),
-        Member.create!(name: "k", plan: "plus", fines_cents: 1)
+        Member.create!(name: "k", plan: "plus", fines_cents: 1, preferences: {"newsletter" => false})
       ]
       Member.create!(name: "Mei", plan: "basic", fines_cents: 300)
       Member.create!(name: "りん", plan: "plus")
@@ -92,6 +93,8 @@ module Library
     Member.find_by!(name: "Sora 2").update_columns(fines_cents: 9000)
     Member.find_by!(name: "k").update_columns(name: "n" * 25)
     Member.where(name: "Mei").update_all(plan: "gold")
+    # An older version kept only the language, as a bare JSON string.
+    Member.find_by!(name: "りん").update_columns(preferences: "ja")
     Loan.find_by!(title: "砂の女").update_columns(renewals: -1)
     Loan.find_by!(title: "Dune").update_columns(lost: true)
     Loan.find_by!(title: "The Road").then { |road| road.update_columns(returned_at: road.borrowed_at - 3 * 86_400) }

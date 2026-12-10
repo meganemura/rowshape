@@ -342,7 +342,89 @@ module Rowshape
       def self.list(column) = column.listed || []
     end
 
-    # Any other type (a float, a decimal, JSON, binary). rowshape does not
+    # A JSON document by its type and, for an array or an object, a size
+    # band. Never a key or a value: keys are names in one app and people's
+    # data, such as a map keyed by email, in another.
+    #
+    # A driver hands JSON over as the text the database holds, and a row
+    # handed to Model.instantiate can hold what JSON.parse gives, so both
+    # are read. A built value is what JSON.parse gives, which the model
+    # reads and writes alike, except a JSON string and null: they stay
+    # JSON text, because a bare Ruby string reads as text and nil as no
+    # value at all.
+    module Json
+      TYPES = %w[null bool number string array object].freeze #: Array[String]
+      NOT_JSON = "not json" #: String
+      WORDS = ["x", "{"].freeze #: Array[String]
+      CONTAINER = /\A(?<type>array|object) (?<size>0|1|2\+)\z/ #: Regexp
+      # A built object's keys, invented: the class holds none.
+      KEYS = [*"a".."z"].freeze #: Array[String]
+      # How far past its least size a drawn container or string can run.
+      SPAN = 4 #: Integer
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw)
+        value = raw.is_a?(::String) ? JSON.parse(raw) : raw
+        case value
+        when ::Array, ::Hash then "#{type(value)} #{value.size < 2 ? value.size : "2+"}"
+        else type(value) || NOT_JSON
+        end
+      rescue JSON::ParserError
+        NOT_JSON
+      end
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: untyped
+      def self.build(column, klass, choose)
+        case klass
+        when NOT_JSON then choose.pick(WORDS)
+        when "null" then "null"
+        when "string" then JSON.generate(value("string", choose))
+        when "bool", "number" then value(klass, choose)
+        else
+          match = CONTAINER.match(klass) or raise Error, "#{column.name} has no JSON class #{klass}"
+          size = match[:size] == "2+" ? choose.integer(2, 2 + SPAN) : Integer(match[:size])
+          items = Array.new(size) { value(choose.pick(TYPES), choose) }
+          match[:type] == "array" ? items : KEYS.take(size).zip(items).to_h
+        end
+      end
+
+      # The type of a value as JSON.parse gives it, or nil for a Ruby
+      # object JSON has no type for.
+      # @rbs value: untyped
+      # @rbs return: String?
+      def self.type(value)
+        case value
+        when nil then "null"
+        when true, false then "bool"
+        when ::Numeric then "number"
+        when ::String then "string"
+        when ::Array then "array"
+        when ::Hash then "object"
+        end
+      end
+
+      # A value of a type as JSON.parse gives it. An array or an object
+      # inside another is empty: its type is all a class says of it.
+      # @rbs type: String
+      # @rbs choose: _Choices
+      # @rbs return: untyped
+      def self.value(type, choose)
+        case type
+        when "bool" then choose.pick([false, true])
+        when "number" then choose.integer(LOW, HIGH)
+        when "string" then Array.new(choose.integer(0, SPAN)) { choose.pick(KEYS) }.join
+        when "array" then []
+        when "object" then {}
+        end
+      end
+    end
+
+    # Any other type (a float, a decimal, binary). rowshape does not
     # know its values, so only whether it is there. Its smallest value is 0,
     # which a test replaces where the type needs another.
     module Opaque
@@ -364,6 +446,7 @@ module Rowshape
       boolean: Flag,
       integer: Number,
       string: Text,
+      json: Json,
       other: Opaque
     }.freeze #: Hash[Symbol, _Entry]
 

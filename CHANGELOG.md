@@ -13,5 +13,6 @@ First version. rowshape reads a production copy into a file of row shapes that h
 - Each pair of time columns, in column order, adds the feature `a <=> b`: `before`, `same`, `after`, or `n/a` when either time is missing. `created_at` with `updated_at` is the one pair left out. `created_at` and `updated_at` are read as time columns again, paired with the other times.
 - A row built from a shape, the smallest and each drawn one, keeps every order the shape names. A shape no row can have, such as a cycle of `before`, raises `Rowshape::Unsatisfiable`.
 - `absent` does not pair two features that read a common column, such as an order of `returned_at` and `returned_at nil`.
+- A `json` or `jsonb` column is read as JSON: `null`, `bool`, `number`, `string`, `array 0`, `array 1`, `array 2+`, `object 0`, `object 1`, `object 2+`, or `not json` for text that does not parse. A class holds no key and no value. A built value is what `JSON.parse` gives, but a JSON string and null stay JSON text.
 - The shape file is version 2. Its classes mean more than version 1's did, so `Rowshape.load` refuses a version 1 file: scan again.
 - Ruby 3.3 or later.
