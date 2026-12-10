@@ -1,0 +1,61 @@
+# Generated from lib/rowshape/shape.rb with RBS::Inline
+
+module Rowshape
+  # One fact about a row: the class of one column's value, or, under the
+  # column "rule", what today's validations say about the row.
+  class Feature < Data
+    attr_reader column(): String
+
+    attr_reader klass(): String
+
+    def self.new: (String column, String klass) -> instance
+                | (column: String, klass: String) -> instance
+
+    def self.members: () -> [ :column, :klass ]
+
+    def members: () -> [ :column, :klass ]
+  end
+
+  class Feature
+    RULE: String
+
+    # @rbs return: [String, String]
+    def to_a: () -> [ String, String ]
+
+    # @rbs return: String
+    def to_s: () -> String
+  end
+
+  # A row as features, never values. Rows with the same features are one
+  # shape.
+  class Shape < Data
+    attr_reader features(): Array[Feature]
+
+    def self.new: (Array[Feature] features) -> instance
+                | (features: Array[Feature]) -> instance
+
+    def self.members: () -> [ :features ]
+
+    def members: () -> [ :features ]
+  end
+
+  class Shape
+    # Each pair in one order, whatever order the features came in, so two
+    # files can be compared pair by pair.
+    # @rbs return: Array[Array[Feature]]
+    def pairs: () -> Array[Array[Feature]]
+
+    # @rbs return: Hash[String, String]
+    def to_h: () -> Hash[String, String]
+
+    # @rbs return: String?
+    def rule: () -> String?
+
+    # Today's rules let the row in, or the shape carries no rule.
+    # @rbs return: bool
+    def ok?: () -> bool
+
+    # @rbs return: Array[[String, String]]
+    def key: () -> Array[[ String, String ]]
+  end
+end

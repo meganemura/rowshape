@@ -1,0 +1,63 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class CensusTest < Minitest::Test
+  TABLE = Rowshape::Table.new(name: "loans", columns: %w[a b c].map { Rowshape::Column.new(name: _1, kind: :string, min: nil, max: nil, max_length: nil, listed: nil) })
+
+  # Shapes over three columns with few classes each, so pairs repeat
+  # across shapes the way they do in a real table.
+  def draw_census(tc)
+    rows = tc.draw(arrays(tuples(arrays(sampled_from(%w[x y z]), min_size: 3, max_size: 3), sampled_from(%w[ok a:blank]), integers(min_value: 1, max_value: 30)), min_size: 1, max_size: 12))
+    counts = rows.to_h { |klasses, rule, count| [shape(*%w[a b c].zip(klasses), ["rule", rule]), count] }
+    Rowshape::Census.new(table: TABLE, counts:)
+  end
+
+  def holds(shapes, item) = shapes.any? { |shape| (item - shape.features).empty? }
+
+  def test_the_cover_holds_every_feature_and_pair_with_no_more_shapes_than_the_census
+    Hegel.test(test_cases: 300) do |tc|
+      census = draw_census(tc)
+      cover = census.cover
+      assert_operator cover.size, :<=, census.counts.size
+      assert_equal cover.uniq, cover
+      assert_empty cover - census.counts.keys
+      (census.singles.keys.map { [_1] } + census.pairs.keys).each { assert holds(cover, _1), "#{_1.map(&:to_s)} not covered" }
+    end
+  end
+
+  def test_the_cover_does_not_depend_on_the_order_the_shapes_came_in
+    Hegel.test(test_cases: 300) do |tc|
+      census = draw_census(tc)
+      shuffled = census.counts.to_a.shuffle(random: Random.new(tc.draw(integers(min_value: 0, max_value: 2**31)))).to_h
+      assert_equal census.cover, Rowshape::Census.new(table: TABLE, counts: shuffled).cover
+    end
+  end
+
+  def test_a_gap_shows_each_of_its_features_and_pairs_in_its_shapes
+    Hegel.test(test_cases: 300) do |tc|
+      ours, theirs = draw_census(tc), draw_census(tc)
+      gap = ours - theirs
+      assert_empty((ours - ours).lines)
+      assert_empty gap.features.keys & theirs.singles.keys
+      (gap.features.keys.map { [_1] } + gap.pairs.keys).each { assert holds(gap.shapes, _1), "#{_1.map(&:to_s)} not shown" }
+      gap.pairs.each_key { |pair| assert pair.all? { theirs.singles.key?(_1) } }
+    end
+  end
+
+  def test_queries_on_a_small_census
+    census = Rowshape::Census.new(table: TABLE, counts: {
+      shape(%w[a x], %w[b x], %w[c x], %w[rule ok]) => 40,
+      shape(%w[a y], %w[b y], %w[c x], %w[rule ok]) => 30,
+      shape(%w[a y], %w[b y], %w[c y], %w[rule a:blank]) => 2
+    })
+    assert_equal 72, census.rows
+    assert_equal [shape(%w[a y], %w[b y], %w[c y], %w[rule a:blank])], census.rejected
+    assert_equal 3, census.cover.size
+    # 40 rows of a x and 32 of b y in 72 rows: 40 * 32 / 72 = 17.8 together.
+    assert_equal(
+      [["a x", "b y", 17.8], ["a y", "b x", 17.8], ["c x", "rule a:blank", 1.9], ["c y", "rule ok", 1.9]],
+      census.absent_pairs(min_expected: 1.5).map { |a, b, expected| [a.to_s, b.to_s, expected] }
+    )
+  end
+end

@@ -1,0 +1,155 @@
+# rbs_inline: enabled
+# frozen_string_literal: true
+
+module Rowshape
+  # How many rows of one table have each shape, and the questions a test
+  # suite asks of it. Every query is pure and reads only the counts, so a
+  # census read back from a shape file answers the same as the scan did.
+  Census = Data.define(
+    :table, #: Table
+    :counts #: Hash[Shape, Integer]
+  )
+
+  class Census
+    # @rbs table: Table
+    # @rbs shapes: Enumerable[Shape]
+    # @rbs return: Census
+    def self.count(table, shapes)
+      counts = Hash.new(0) #: Hash[Shape, Integer]
+      shapes.each { counts[_1] += 1 }
+      new(table:, counts: counts.to_h)
+    end
+
+    # @rbs table: Table
+    # @rbs return: Census
+    def self.empty(table) = new(table:, counts: {})
+
+    # @rbs return: Integer
+    def rows = counts.values.sum
+
+    # @rbs return: Hash[Feature, Integer]
+    def singles = tally(&:features)
+
+    # @rbs return: Hash[Array[Feature], Integer]
+    def pairs = tally(&:pairs)
+
+    # Shapes that today's validations refuse.
+    # @rbs return: Array[Shape]
+    def rejected = counts.keys.reject(&:ok?).sort_by(&:key)
+
+    # The fewest shapes, found greedily, that hold every observed feature
+    # and every observed pair of features. Pairs, not whole rows: the number
+    # of shapes grows with every column, and pairs keep the rows few.
+    # @rbs return: Array[Shape]
+    def cover = choose(counts.keys.flat_map { items(_1) }.uniq)
+
+    # Pairs of features from two columns that no row holds, although each
+    # is common enough that min_expected rows would hold both if the two
+    # columns were independent. Each is a candidate invariant.
+    # @rbs min_expected: Numeric
+    # @rbs return: Array[[Feature, Feature, Float]]
+    def absent_pairs(min_expected: 5)
+      seen = pairs
+      single = singles
+      total = rows.to_f
+      absent = [] #: Array[[Feature, Feature, Float]]
+      single.keys.combination(2).each do |pair|
+        ordered = pair.sort_by(&:to_a)
+        first, second = ordered.fetch(0), ordered.fetch(1)
+        next if first.column == second.column || seen.key?(ordered)
+
+        expected = single.fetch(first) * single.fetch(second) / total
+        absent << [first, second, expected.round(1).to_f] if expected >= min_expected
+      end
+      absent.sort_by { |entry| [-entry[2], entry[0].to_a, entry[1].to_a] }
+    end
+
+    # The row of a shape, built from the shape alone, with every value the
+    # least of its class. No value of a real row goes in.
+    # @rbs shape: Shape
+    # @rbs choose: Kinds::_Choices
+    # @rbs return: Hash[String, untyped]
+    def row(shape, choose = Kinds::Least)
+      shape.features.each_with_object({}) do |feature, row| #$ Hash[String, untyped]
+        column = table.column(feature.column)
+        row[feature.column] = Kinds.build(column, feature.klass, choose) if column
+      end
+    end
+
+    # @rbs shapes: Array[Shape]
+    # @rbs return: Hash[Shape, Hash[String, untyped]]
+    def smallest_rows(shapes = cover) = shapes.to_h { [_1, row(_1)] }
+
+    # What this census has and +other+ does not.
+    # @rbs other: Census
+    # @rbs return: Gap
+    def -(other)
+      known = other.singles
+      theirs = other.pairs
+      features = singles.reject { |feature, _| known.key?(feature) }
+      pairs = self.pairs.reject { |pair, _| theirs.key?(pair) || pair.any? { !known.key?(_1) } }
+      shapes = choose(features.keys.map { [_1] } + pairs.keys)
+      Gap.new(census: self, features: features.sort_by { _1.first.to_a }.to_h, pairs: pairs.sort_by { |pair, _| pair.map(&:to_a) }.to_h, shapes:)
+    end
+
+    private
+
+    # @rbs &block: (Shape) -> Array[untyped]
+    # @rbs return: Hash[untyped, Integer]
+    def tally(&block)
+      counts.each_with_object(Hash.new(0)) do |(shape, count), sums| #$ Hash[untyped, Integer]
+        block.call(shape).each { sums[_1] += count }
+      end.to_h
+    end
+
+    # A feature on its own and each pair, as the items a shape holds.
+    # @rbs shape: Shape
+    # @rbs return: Array[Array[Feature]]
+    def items(shape) = shape.features.map { [_1] } + shape.pairs
+
+    # Greedy set cover of +targets+ by this census's shapes. A tie goes to
+    # the shape with more rows, then to the first by its features, so one
+    # census always gives the same shapes in the same order.
+    # @rbs targets: Array[Array[Feature]]
+    # @rbs return: Array[Shape]
+    def choose(targets)
+      left = targets.to_set
+      held = counts.keys.to_h { [_1, items(_1).to_set] }
+      chosen = [] #: Array[Shape]
+      until left.empty?
+        best = held.keys.min_by { |shape| [-(held.fetch(shape) & left).size, -counts.fetch(shape), shape.key] } or break
+        break if (held.fetch(best) & left).empty?
+
+        chosen << best
+        left -= held.fetch(best)
+      end
+      chosen
+    end
+  end
+
+  # What one census has and another does not. A feature only here is
+  # certain. A pair only here, of two features the other census has, is a
+  # candidate: a column that differs on every run (a join code, a token)
+  # makes pairs the other census lacks by chance. The shapes are the fewest
+  # of this census that show all of them.
+  Gap = Data.define(
+    :census, #: Census
+    :features, #: Hash[Feature, Integer]
+    :pairs, #: Hash[Array[Feature], Integer]
+    :shapes #: Array[Shape]
+  )
+
+  class Gap
+    # @rbs return: bool
+    def empty? = features.empty? && pairs.empty?
+
+    # One fact per line, in a stable order, for an agent to read.
+    # @rbs return: Array[String]
+    def lines
+      name = census.table.name
+      features.map { |feature, count| "#{name} feature #{feature} rows=#{count}" } +
+        pairs.map { |pair, count| "#{name} candidate pair #{pair.join(" + ")} rows=#{count}" } +
+        shapes.map { |shape| "#{name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}" }
+    end
+  end
+end
