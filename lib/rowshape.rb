@@ -26,18 +26,34 @@ module Rowshape
 
   # Reads each model's rows, inside the app that holds the copy, into a
   # shape file. Each row becomes its shape, and only the count of each
-  # shape is kept.
+  # shape is kept. keys names the JSON columns, as "table.column", whose
+  # object keys the shapes keep.
   # @rbs models: Array[untyped]
   # @rbs rule: bool
+  # @rbs keys: Array[String]
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true)
-    tables = models.to_h do |model|
-      table = Source::ActiveRecord.table(model)
+  def self.scan(models, rule: true, keys: [])
+    tables = tables(models, keys:).to_h do |model, table|
       counts = Hash.new(0) #: Hash[Shape, Integer]
       Source::ActiveRecord.each_result(model, features(table, rule:)) { counts[Shape.new(features: _1[:key])] += 1 }
       [table.name, Census.new(table:, counts: counts.to_h)]
     end
     ShapeFile.new(tables:)
+  end
+
+  # The table of each model. A name in keys that is no JSON column of
+  # these tables is refused before any row is read: a misspelt name would
+  # otherwise scan for hours and keep no key.
+  # @rbs models: Array[untyped]
+  # @rbs keys: Array[String]
+  # @rbs return: Hash[untyped, Table]
+  def self.tables(models, keys: [])
+    tables = models.to_h { [_1, Source::ActiveRecord.table(_1, keys:)] }
+    kept = tables.values.flat_map { |table| table.columns.select(&:keys).map { "#{table.name}.#{_1.name}" } }
+    unknown = keys - kept
+    raise Error, "no JSON column #{unknown.join(", ")} in #{tables.values.map(&:name).join(", ")}" unless unknown.empty?
+
+    tables
   end
 
   # The feature functions of a table as one function of a record.

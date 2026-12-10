@@ -343,8 +343,11 @@ module Rowshape
     end
 
     # A JSON document by its type and, for an array or an object, a size
-    # band. Never a key or a value: keys are names in one app and people's
-    # data, such as a map keyed by email, in another.
+    # band. Never a value, and a key only where the scan was told to keep
+    # them for that column: keys are names in one app and people's data,
+    # such as a map keyed by email, in another, and only the app's people
+    # can tell which. With keys kept, an object's class is its top-level
+    # keys, sorted, each with its value's type, up to MANY keys.
     #
     # A driver hands JSON over as the text the database holds, and a row
     # handed to Model.instantiate can hold what JSON.parse gives, so both
@@ -357,7 +360,16 @@ module Rowshape
       NOT_JSON = "not json" #: String
       WORDS = ["x", "{"].freeze #: Array[String]
       CONTAINER = /\A(?<type>array|object) (?<size>0|1|2\+)\z/ #: Regexp
-      # A built object's keys, invented: the class holds none.
+      # More keys than this make an object a map more often than a record,
+      # and a map's keys are its data.
+      MANY = 12 #: Integer
+      CAPPED = "object #{MANY + 1}+ keys" #: String
+      # A key that reads as a name is written bare, any other as a JSON
+      # string, so a key holding ", " or ":" cannot split the class.
+      NAME = /\A[A-Za-z_][A-Za-z0-9_]*\z/ #: Regexp
+      ENTRY = /(?:"(?:[^"\\]|\\.)*"|[A-Za-z_][A-Za-z0-9_]*):(?:null|bool|number|string|array|object)/ #: Regexp
+      KEYED = /\Aobject \{(?<entries>(?:#{ENTRY}(?:, #{ENTRY})*)?)\}\z/ #: Regexp
+      # A built object's keys where the class names none.
       KEYS = [*"a".."z"].freeze #: Array[String]
       # How far past its least size a drawn container or string can run.
       SPAN = 4 #: Integer
@@ -368,11 +380,30 @@ module Rowshape
       def self.classify(column, raw)
         value = raw.is_a?(::String) ? JSON.parse(raw) : raw
         case value
-        when ::Array, ::Hash then "#{type(value)} #{value.size < 2 ? value.size : "2+"}"
+        when ::Hash
+          return keyed(value) if column.keys
+
+          "object #{band(value.size)}"
+        when ::Array then "array #{band(value.size)}"
         else type(value) || NOT_JSON
         end
       rescue JSON::ParserError
         NOT_JSON
+      end
+
+      # @rbs size: Integer
+      # @rbs return: String
+      def self.band(size) = size < 2 ? size.to_s : "2+"
+
+      # @rbs object: Hash[untyped, untyped]
+      # @rbs return: String
+      def self.keyed(object)
+        return CAPPED if object.size > MANY
+
+        entries = object.map { |key, value| [key.to_s, type(value)] }.sort_by(&:first)
+        return NOT_JSON unless entries.all?(&:last)
+
+        "object {#{entries.map { |key, type| "#{key.match?(NAME) ? key : JSON.generate(key)}:#{type}" }.join(", ")}}"
       end
 
       # @rbs column: Column
@@ -385,6 +416,13 @@ module Rowshape
         when "null" then "null"
         when "string" then JSON.generate(value("string", choose))
         when "bool", "number" then value(klass, choose)
+        when CAPPED then KEYS.take(choose.integer(MANY + 1, MANY + 1 + SPAN)).to_h { [_1, value(choose.pick(TYPES), choose)] }
+        when KEYED
+          entries = ::Regexp.last_match(:entries).to_s.scan(ENTRY).map(&:to_s)
+          entries.to_h do |entry|
+            key, _, type = entry.rpartition(":")
+            [key.start_with?('"') ? JSON.parse(key).to_s : key, value(type, choose)]
+          end
         else
           match = CONTAINER.match(klass) or raise Error, "#{column.name} has no JSON class #{klass}"
           size = match[:size] == "2+" ? choose.integer(2, 2 + SPAN) : Integer(match[:size])

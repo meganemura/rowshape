@@ -86,7 +86,7 @@ members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences"
 ## テストで形を使う
 
 シェイプファイルには、データベースの値を入れません。
-例外は、取りうる値をコードが列挙している列(enum や inclusion バリデーション)の値だけです。
+例外は、取りうる値をコードが列挙している列(enum や inclusion バリデーション)の値と、`--keys` で名前を挙げた JSON の列のキーだけです。
 コミットする前にファイルを読んで確かめ、それからテストで読み込んでください。
 
 `Rowshape::Hegel.rows` は、行を引く hegeltest のジェネレーターです。
@@ -173,7 +173,7 @@ $ rowshape rows prod.json loans
   単語、空の文字列、MySQL のゼロの日付などです。
   SQLite は datetime の列にどんな値でも保存し、取り込みがそうした値を残すことがあります。
 - JSON の分類は、型と、配列やオブジェクトならその大きさの帯を表します。
-  キーも値も含みません。
+  値は含まず、キーも、下で述べるように名前を挙げた列でなければ含みません。
   キーは、あるアプリでは名前でも、別のアプリではメールアドレスをキーにした対応表のように人のデータだからです。
   `null` は JSON の null で、`nil` は列に値が無いことです。
   `not json` は、パースできない保存されたテキストです。
@@ -191,6 +191,27 @@ $ rowshape rows prod.json loans
 - `rule` の特徴は、`ok` か、今のバリデーションがその行の列について報告する `attribute:error` を並べたものです。
   `taken` と関連のエラーは、ほかの行によるので除きます。
   バリデーションが例外を出したときは `raised ErrorClass` になります。
+
+### JSON の列のキー
+
+JSON の分類は、ふつうキーを含みません。
+ある列のキーがコードの書く名前だとスキャンに伝えたときだけ、キーを含めます。
+伝え方は `--keys members.preferences`、または `Rowshape.scan(models, keys: ["members.preferences"])` です。
+そのときオブジェクトの分類は、最上位のキーを並べ替えたもので、キーごとに値の型が付きます。
+12 個より多いキーを持つオブジェクトは `object 13+ keys` になります。
+それほど多いキーを持つものは、レコードよりも対応表であることが多いからです。
+名前として読めないキーは、JSON の文字列として書きます。
+その分類のいちばん小さいオブジェクトでは、各キーにその型のいちばん小さい値を入れます。
+ファイルの中でその列には `"keys":true` が付くので、読む人はなぜキーがあるのかがわかります。
+モデルの JSON の列ではない名前は、行を 1 つも読む前に拒みます。
+
+名前を挙げるのは、コードがキーを書く列だけにしてください。
+メールアドレスをキーにした対応表のように、人のデータをキーにした列では、キーそのものがデータです。
+
+```
+$ rowshape rows test.json members   # scanned with --keys members.preferences
+{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+```
 
 ### 2 つの時刻の前後
 
@@ -220,12 +241,12 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
   "tables": {
     "members": {
       "columns": [
-        {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null},
-        {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"]},
-        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null},
-        {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null},
-        {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null},
-        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null}
+        {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null,"keys":false},
+        {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},
+        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null,"keys":false},
+        {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
+        {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
+        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
       ],
       "shapes": [
         {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
@@ -244,7 +265,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
   まれな形は特定の 1 人を指すことがあり、1 から 4 という件数は「まれ」以上のことを何も伝えません。
   ファイルから件数を足した値は、下限です。
 - 列はコードの宣言で、データではありません。
-  データベースから来る値は、`listed` の値と `=value` の分類だけで、どちらもコードがすでに持っています。
+  データベースから来る値は、`listed` の値と `=value` の分類(どちらもコードがすでに持っています)と、`keys` が true の JSON の列のキー(名前を挙げたのはあなたです)だけです。
 - テーブルと形は並べ替えてあり、1 行に 1 つの列か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
 
@@ -253,11 +274,11 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ## ほかのコマンド
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule]
+usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE
        rowshape absent FILE TABLE [--min-expected N]
-       rowshape results MODEL... [--no-rule]
+       rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
 ```
 
 `absent` は、1 つのファイルの中で一度も同じ行にそろわない特徴のペアを並べます。

@@ -90,6 +90,21 @@ def test_smallest_json
   )
 end
 
+  # Keys only where the scan was told to keep them: sorted, each with its
+  # value's type, quoted when it does not read as a name, and no more than
+  # twelve.
+  def test_an_object_of_a_column_whose_keys_are_kept_is_its_keys
+    data = column("preferences", :json, keys: true)
+    many = JSON.generate((1..13).to_h { ["k#{_1}", _1] })
+    assert_equal(
+      ["object {language:string, newsletter:bool}", "object {}", 'object {"a b":array, "x:y":null}', "object 13+ keys", "array 1"],
+      ['{"newsletter":true,"language":"ja"}', "{}", '{"x:y":null,"a b":[]}', many, "[{}]"].map { Rowshape::Kinds.classify(data, _1) }
+    )
+    assert_equal({"language" => "", "newsletter" => false}, Rowshape::Kinds.smallest(data, "object {language:string, newsletter:bool}"))
+    assert_equal({"a b" => [], "x:y" => nil}, Rowshape::Kinds.smallest(data, 'object {"a b":array, "x:y":null}'))
+    assert_equal [*"a".."m"], Rowshape::Kinds.smallest(data, "object 13+ keys").keys
+  end
+
   def test_a_class_the_column_cannot_hold_names_the_column
     error = assert_raises(Rowshape::Error) { Rowshape::Kinds.smallest(column("desks", :integer), "<min") }
     assert_equal "desks has no bound for <min", error.message

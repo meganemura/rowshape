@@ -3,7 +3,9 @@
 module Rowshape
   # One column of a table as the code declares it. The bounds, the length
   # limit, and the list of values come from the model's validators, so they
-  # are facts of the code, never of the data.
+  # are facts of the code, never of the data. keys is true for a JSON
+  # column whose object keys the scan was told to keep, so a reader of the
+  # file knows why keys are there.
   class Column < Data
     attr_reader name(): String
 
@@ -17,12 +19,14 @@ module Rowshape
 
     attr_reader listed(): Array[String]?
 
-    def self.new: (String name, Symbol kind, Integer? min, Integer? max, Integer? max_length, Array[String]? listed) -> instance
-                | (name: String, kind: Symbol, min: Integer?, max: Integer?, max_length: Integer?, listed: Array[String]?) -> instance
+    attr_reader keys(): bool
 
-    def self.members: () -> [ :name, :kind, :min, :max, :max_length, :listed ]
+    def self.new: (String name, Symbol kind, Integer? min, Integer? max, Integer? max_length, Array[String]? listed, bool keys) -> instance
+                | (name: String, kind: Symbol, min: Integer?, max: Integer?, max_length: Integer?, listed: Array[String]?, keys: bool) -> instance
 
-    def members: () -> [ :name, :kind, :min, :max, :max_length, :listed ]
+    def self.members: () -> [ :name, :kind, :min, :max, :max_length, :listed, :keys ]
+
+    def members: () -> [ :name, :kind, :min, :max, :max_length, :listed, :keys ]
   end
 
   # A table and the columns its shapes describe.

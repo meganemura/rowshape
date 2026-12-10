@@ -3,7 +3,7 @@
 require "test_helper"
 
 class CensusTest < Minitest::Test
-  TABLE = Rowshape::Table.new(name: "loans", columns: %w[a b c].map { Rowshape::Column.new(name: _1, kind: :string, min: nil, max: nil, max_length: nil, listed: nil) })
+  TABLE = Rowshape::Table.new(name: "loans", columns: %w[a b c].map { Rowshape::Column.new(name: _1, kind: :string, min: nil, max: nil, max_length: nil, listed: nil, keys: false) })
 
   # Shapes over three columns with few classes each, so pairs repeat
   # across shapes the way they do in a real table.

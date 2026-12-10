@@ -65,7 +65,7 @@ members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences"
 
 ## Use the shapes in a test
 
-The shape file holds no value from the database, except the values of a column whose values the code lists (an enum or an inclusion validator). Read the file before you commit it, then load it in the tests.
+The shape file holds no value from the database, except the values of a column whose values the code lists (an enum or an inclusion validator), and the keys of a JSON column you name with `--keys`. Read the file before you commit it, then load it in the tests.
 
 `Rowshape::Hegel.rows` is a hegeltest generator of rows, each inside one of the covering shapes. Say the app shows each member's initial with `def initial = name[0].upcase`:
 
@@ -135,12 +135,23 @@ The kind of a column comes from its type and its declarations in the model. Each
 
 - The kinds of character in a string are `space`, `digit`, `ascii`, `ja` (hiragana, katakana, kanji), and `other`, read from the value with its padding stripped. `MAX` is the length validator's `maximum` or `is`.
 - A time is `not time` when the stored value reads as no time, such as a word, an empty string, or MySQL's zero date. SQLite stores any value in a datetime column, and an import can leave one.
-- A JSON class says the type and, for an array or an object, the size band. It holds no key and no value: keys are names in one app and people's data in another, such as a map keyed by email. `null` is JSON null, and `nil` is no value in the column. `not json` is stored text that does not parse.
+- A JSON class says the type and, for an array or an object, the size band. It holds no value, and no key unless you name the column, as below: keys are names in one app and people's data in another, such as a map keyed by email. `null` is JSON null, and `nil` is no value in the column. `not json` is stored text that does not parse.
 - In a row, a JSON value is what `JSON.parse` gives (a Hash, an Array, a number, or a boolean), except a JSON string and JSON null, which stay JSON text (`"\"\""` and `"null"`): a bare Ruby string in a row is JSON text, and `nil` is no value. `Model.instantiate(row)` reads every class. `Model.insert!(row)` writes every class but `null` and `not json`, which the model writes as a JSON string.
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
 - The primary key is left out.
 - The `rule` feature is `ok`, or the sorted `attribute:error` that today's validations report on the row's own columns. `taken` and errors on associations are left out, because they depend on other rows. A validation that raises gives `raised ErrorClass`.
+
+### The keys of a JSON column
+
+A JSON class holds no key unless you tell the scan that a column's keys are names the code writes: `--keys members.preferences`, or `Rowshape.scan(models, keys: ["members.preferences"])`. An object's class is then its top-level keys, sorted, each with its value's type, and an object of more than 12 keys is `object 13+ keys`, because that many keys make a map more often than a record. A key that does not read as a name is written as a JSON string. The smallest object of the class gives each key the smallest value of its type. The column says `"keys":true` in the file, so a reader knows why keys are there. A name that is no JSON column of the models is refused before any row is read.
+
+Name only a column whose keys the code writes. In a column keyed by people's data, such as a map keyed by email, the keys are the data.
+
+```
+$ rowshape rows test.json members   # scanned with --keys members.preferences
+{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+```
 
 ### The order of two times
 
@@ -158,12 +169,12 @@ The generator draws other values of the same class: an integer anywhere in its b
   "tables": {
     "members": {
       "columns": [
-        {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null},
-        {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"]},
-        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null},
-        {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null},
-        {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null},
-        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null}
+        {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null,"keys":false},
+        {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},
+        {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null,"keys":false},
+        {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
+        {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
+        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
       ],
       "shapes": [
         {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["rule","name:blank"]]},
@@ -179,7 +190,7 @@ The generator draws other values of the same class: an integer anywhere in its b
 ```
 
 - **A count under 5 is written as 1.** A rare shape can point at one person, and a count from 1 to 4 adds nothing to "rare". A sum of counts from the file is a lower bound.
-- The columns are the code's declarations, not the data. The only values from the database are the `listed` values and the `=value` classes, and the code already holds those.
+- The columns are the code's declarations, not the data. The only values from the database are the `listed` values and the `=value` classes, which the code already holds, and the keys of a JSON column whose `keys` is true, which you named.
 - Tables and shapes are sorted, one column or shape per line, so the diff of two scans reads line by line.
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
@@ -187,11 +198,11 @@ The generator draws other values of the same class: an integer anywhere in its b
 ## Other commands
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule]
+usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE
        rowshape absent FILE TABLE [--min-expected N]
-       rowshape results MODEL... [--no-rule]
+       rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
 ```
 
 `absent` lists pairs of features that never occur together in one file, although both are common enough that they would if they were independent. Such a pair is often a rule the code keeps without saying so, and a test can ask whether the code depends on it. Two features that read a common column are never paired, so an order of `returned_at` and `returned_at nil`, impossible by construction, is not listed. `--min-expected` is the least count the pair would have if the two features were independent (default 5). From the library's `test.json`:

@@ -10,11 +10,11 @@ module Rowshape
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
-      usage: rowshape scan MODEL... --out FILE [--no-rule]
+      usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE
              rowshape absent FILE TABLE [--min-expected N]
-             rowshape results MODEL... [--no-rule]
+             rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
     TEXT
 
     # @rbs argv: Array[String]
@@ -45,10 +45,11 @@ module Rowshape
     # @rbs return: Integer
     def self.scan(args, out)
       rule = !args.delete("--no-rule")
+      keys = keys(args)
       at = args.index("--out") or raise Usage
       path = args.delete_at(at + 1) or raise Usage
       args.delete_at(at)
-      file = Rowshape.scan(models(args), rule:)
+      file = Rowshape.scan(models(args), rule:, keys:)
       file.write(path)
       out.puts "wrote #{path}"
       file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
@@ -103,13 +104,29 @@ module Rowshape
     # @rbs return: Integer
     def self.results(args, out)
       rule = !args.delete("--no-rule")
-      models(args).each do |model|
-        function = Rowshape.features(Source::ActiveRecord.table(model), rule:)
+      keys = keys(args)
+      Rowshape.tables(models(args), keys:).each do |model, table|
+        function = Rowshape.features(table, rule:)
         Source::ActiveRecord.each_result(model, function) do |result|
           out.puts JSON.generate(result.merge(key: result.fetch(:key).map(&:to_a)))
         end
       end
       0
+    end
+
+    # Takes each --keys TABLE.COLUMN out of args.
+    # @rbs args: Array[String]
+    # @rbs return: Array[String]
+    def self.keys(args)
+      keys = [] #: Array[String]
+      while (at = args.index("--keys"))
+        args.delete_at(at)
+        name = args.delete_at(at)
+        raise Usage if name.nil? || name.start_with?("-")
+
+        keys << name
+      end
+      keys
     end
 
     # Loads the app in the current directory and finds each model by name.

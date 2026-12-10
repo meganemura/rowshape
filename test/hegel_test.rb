@@ -5,9 +5,9 @@ require "rowshape/hegel"
 
 class HegelTest < Minitest::Test
   TABLE = Rowshape::Table.new(name: "branches", columns: [
-    Rowshape::Column.new(name: "name", kind: :string, min: nil, max: nil, max_length: 60, listed: nil),
-    Rowshape::Column.new(name: "status", kind: :string, min: nil, max: nil, max_length: nil, listed: %w[open closed]),
-    Rowshape::Column.new(name: "desks", kind: :integer, min: 1, max: 20, max_length: nil, listed: nil)
+    Rowshape::Column.new(name: "name", kind: :string, min: nil, max: nil, max_length: 60, listed: nil, keys: false),
+    Rowshape::Column.new(name: "status", kind: :string, min: nil, max: nil, max_length: nil, listed: %w[open closed], keys: false),
+    Rowshape::Column.new(name: "desks", kind: :integer, min: 1, max: 20, max_length: nil, listed: nil, keys: false)
   ])
 
   CENSUS = Rowshape::Census.new(table: TABLE, counts: {

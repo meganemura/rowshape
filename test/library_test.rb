@@ -76,6 +76,19 @@ class LibraryTest < Minitest::Test
     assert_equal %i[reference string integer boolean time time time time], Rowshape::Source::ActiveRecord.table(Loan).columns.map(&:kind)
   end
 
+  def test_a_json_column_keeps_its_keys_only_where_the_scan_is_told_to
+    preferences = ->(file) { file.table("members").counts.keys.map { _1.to_h["preferences"] }.sort }
+    assert_equal ["nil", "nil", "nil", "object 1", "object 1", "object 2+"], preferences.(Rowshape.scan([Member]))
+    kept = Rowshape.scan([Member], keys: ["members.preferences"])
+    assert_equal ["nil", "nil", "nil", "object {language:string, newsletter:bool}", "object {newsletter:bool}", "object {newsletter:bool}"], preferences.(kept)
+    assert kept.table("members").table.column("preferences").keys
+  end
+
+  def test_keys_that_name_no_json_column_are_refused_before_any_row_is_read
+    error = assert_raises(Rowshape::Error) { Rowshape.scan([Member, Loan], keys: ["members.name", "loans.notes"]) }
+    assert_equal "no JSON column members.name, loans.notes in members, loans", error.message
+  end
+
   def test_the_scan_writes_nothing
     Member.after_find { update_columns(fines_cents: 1) }
     assert_raises(ActiveRecord::ReadOnlyError) { Rowshape.scan([Member]) }

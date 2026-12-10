@@ -13,8 +13,9 @@ module Rowshape
       # shape (returned before created), and a row built without them
       # would take the clock's time when a test writes it.
       # @rbs model: untyped
+      # @rbs keys: Array[String]
       # @rbs return: Table
-      def self.table: (untyped model) -> Table
+      def self.table: (untyped model, ?keys: Array[String]) -> Table
 
       # Each row of +model+ in id order, as {table:, id:, key:} with key the
       # result of +function+ on the record. A tool that compares the copy
@@ -29,8 +30,9 @@ module Rowshape
       # @rbs model: untyped
       # @rbs column: untyped
       # @rbs references: Array[String]
+      # @rbs keys: Array[String]
       # @rbs return: Column
-      def self.column: (untyped model, untyped column, Array[String] references) -> Column
+      def self.column: (untyped model, untyped column, Array[String] references, Array[String] keys) -> Column
 
       # @rbs column: untyped
       # @rbs name: String

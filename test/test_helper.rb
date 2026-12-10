@@ -9,8 +9,8 @@ module Minitest
     include Hegel::Syntax::Methods
 
     # Every column attribute named, so a test spells only what it means.
-    def column(name, kind, min: nil, max: nil, max_length: nil, listed: nil)
-      Rowshape::Column.new(name:, kind:, min:, max:, max_length:, listed:)
+    def column(name, kind, min: nil, max: nil, max_length: nil, listed: nil, keys: false)
+      Rowshape::Column.new(name:, kind:, min:, max:, max_length:, listed:, keys:)
     end
 
     def feature(column, klass) = Rowshape::Feature.new(column:, klass:)
@@ -37,15 +37,17 @@ module Draw
     when :integer
       min = tc.draw(optional(integers(min_value: -2**40, max_value: 2**40)))
       max = tc.draw(optional(integers(min_value: min || -2**40, max_value: 2**40)))
-      Rowshape::Column.new(name:, kind: :integer, min:, max:, max_length: nil, listed: nil)
+      Rowshape::Column.new(name:, kind: :integer, min:, max:, max_length: nil, listed: nil, keys: false)
     when :string
       max_length = tc.draw(optional(integers(min_value: 0, max_value: 50)))
-      Rowshape::Column.new(name:, kind: :string, min: nil, max: nil, max_length:, listed: nil)
+      Rowshape::Column.new(name:, kind: :string, min: nil, max: nil, max_length:, listed: nil, keys: false)
     when :listed
       listed = tc.draw(arrays(text(max_size: 4), min_size: 1, max_size: 5))
-      Rowshape::Column.new(name:, kind: :string, min: nil, max: nil, max_length: nil, listed:)
+      Rowshape::Column.new(name:, kind: :string, min: nil, max: nil, max_length: nil, listed:, keys: false)
+    when :json
+      Rowshape::Column.new(name:, kind: :json, min: nil, max: nil, max_length: nil, listed: nil, keys: tc.draw(booleans))
     else
-      Rowshape::Column.new(name:, kind:, min: nil, max: nil, max_length: nil, listed: nil)
+      Rowshape::Column.new(name:, kind:, min: nil, max: nil, max_length: nil, listed: nil, keys: false)
     end
   end
 

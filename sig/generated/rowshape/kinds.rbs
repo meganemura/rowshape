@@ -221,8 +221,11 @@ module Rowshape
     end
 
     # A JSON document by its type and, for an array or an object, a size
-    # band. Never a key or a value: keys are names in one app and people's
-    # data, such as a map keyed by email, in another.
+    # band. Never a value, and a key only where the scan was told to keep
+    # them for that column: keys are names in one app and people's data,
+    # such as a map keyed by email, in another, and only the app's people
+    # can tell which. With keys kept, an object's class is its top-level
+    # keys, sorted, each with its value's type, up to MANY keys.
     #
     # A driver hands JSON over as the text the database holds, and a row
     # handed to Model.instantiate can hold what JSON.parse gives, so both
@@ -239,7 +242,21 @@ module Rowshape
 
       CONTAINER: Regexp
 
-      # A built object's keys, invented: the class holds none.
+      # More keys than this make an object a map more often than a record,
+      # and a map's keys are its data.
+      MANY: Integer
+
+      CAPPED: String
+
+      # A key that reads as a name is written bare, any other as a JSON
+      # string, so a key holding ", " or ":" cannot split the class.
+      NAME: Regexp
+
+      ENTRY: Regexp
+
+      KEYED: Regexp
+
+      # A built object's keys where the class names none.
       KEYS: Array[String]
 
       # How far past its least size a drawn container or string can run.
@@ -249,6 +266,14 @@ module Rowshape
       # @rbs raw: untyped
       # @rbs return: String
       def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs size: Integer
+      # @rbs return: String
+      def self.band: (Integer size) -> String
+
+      # @rbs object: Hash[untyped, untyped]
+      # @rbs return: String
+      def self.keyed: (Hash[untyped, untyped] object) -> String
 
       # @rbs column: Column
       # @rbs klass: String

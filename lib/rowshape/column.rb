@@ -4,14 +4,17 @@
 module Rowshape
   # One column of a table as the code declares it. The bounds, the length
   # limit, and the list of values come from the model's validators, so they
-  # are facts of the code, never of the data.
+  # are facts of the code, never of the data. keys is true for a JSON
+  # column whose object keys the scan was told to keep, so a reader of the
+  # file knows why keys are there.
   Column = Data.define(
     :name, #: String
     :kind, #: Symbol
     :min, #: Integer?
     :max, #: Integer?
     :max_length, #: Integer?
-    :listed #: Array[String]?
+    :listed, #: Array[String]?
+    :keys #: bool
   )
 
   # A table and the columns its shapes describe.

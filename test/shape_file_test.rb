@@ -30,8 +30,8 @@ class ShapeFileTest < Minitest::Test
         "tables": {
           "loans": {
             "columns": [
-              {"name":"renewals","kind":"integer","min":0,"max":3,"max_length":null,"listed":null},
-              {"name":"title","kind":"string","min":null,"max":null,"max_length":40,"listed":null}
+              {"name":"renewals","kind":"integer","min":0,"max":3,"max_length":null,"listed":null,"keys":false},
+              {"name":"title","kind":"string","min":null,"max":null,"max_length":40,"listed":null,"keys":false}
             ],
             "shapes": [
               {"count":1,"features":[["renewals","<min"],["title","len 1 [ja]"]]},

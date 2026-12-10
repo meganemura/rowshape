@@ -47,7 +47,7 @@ module Rowshape
 
       Column.new(
         name: String(data.fetch("name")), kind:, min: data.fetch("min"), max: data.fetch("max"),
-        max_length: data.fetch("max_length"), listed: data.fetch("listed")
+        max_length: data.fetch("max_length"), listed: data.fetch("listed"), keys: data.fetch("keys") == true
       )
     end
 

@@ -119,8 +119,18 @@ class CLITest < Minitest::Test
     assert_equal %({"table":"loans","id":1,"key":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","false"],["borrowed_at","set"],["returned_at","set"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","before"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","after"],["returned_at <=> updated_at","same"],["rule","ok"]]}\n), out.lines.first
   end
 
+  def test_scan_keeps_the_keys_of_each_column_keys_names
+    path = File.join(@dir, "keys.json")
+    out, err, status = rowshape("scan", "Member", "--keys", "members.preferences", "--out", path)
+    assert_equal [0, ""], [status, err]
+    assert_equal "wrote #{path}\nmembers rows=6 shapes=6\n", out
+    assert_includes File.read(path), %({"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":true})
+    assert_includes File.read(path), %(["preferences","object {language:string, newsletter:bool}"])
+  end
+
   def test_mistakes_are_named
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("gaps", "only-one.json")
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Member", "--out", "x.json", "--keys")
     assert_equal ["", "no model Patron\n", 1], rowshape("scan", "Patron", "--out", File.join(@dir, "x.json"))
     assert_equal ["", "no config/environment.rb in #{File.realpath(@dir)}; run rowshape in the root of the app\n", 1], rowshape("scan", "Member", "--out", "x.json", chdir: @dir)
     now, = scan("now.json", @now)

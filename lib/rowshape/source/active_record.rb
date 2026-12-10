@@ -14,11 +14,12 @@ module Rowshape
       # shape (returned before created), and a row built without them
       # would take the clock's time when a test writes it.
       # @rbs model: untyped
+      # @rbs keys: Array[String]
       # @rbs return: Table
-      def self.table(model)
+      def self.table(model, keys: [])
         references = model.reflect_on_all_associations(:belongs_to).map { _1.foreign_key.to_s }
         columns = model.columns.reject { _1.name == model.primary_key }
-        Table.new(name: model.table_name, columns: columns.map { column(model, _1, references) })
+        Table.new(name: model.table_name, columns: columns.map { column(model, _1, references, keys) })
       end
 
       # Each row of +model+ in id order, as {table:, id:, key:} with key the
@@ -40,8 +41,9 @@ module Rowshape
       # @rbs model: untyped
       # @rbs column: untyped
       # @rbs references: Array[String]
+      # @rbs keys: Array[String]
       # @rbs return: Column
-      def self.column(model, column, references)
+      def self.column(model, column, references, keys)
         name = column.name.to_s
         validators = model.validators_on(name)
         kind = kind(column, name, references)
@@ -49,7 +51,8 @@ module Rowshape
         Column.new(
           name:, kind:, min:, max:,
           max_length: kind == :string ? max_length(validators) : nil,
-          listed: kind == :string ? listed(model, name, validators) : nil
+          listed: kind == :string ? listed(model, name, validators) : nil,
+          keys: kind == :json && keys.include?("#{model.table_name}.#{name}")
         )
       end
 
