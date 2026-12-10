@@ -40,7 +40,7 @@ Do not reference private tools, private repositories, or internal working docume
 - Write property tests with hegeltest wherever a property exists. Example tests assert the exact gap lines, rows, and command output. A seeded hegeltest test pins a measured count; rerun the measurement before you change its bound.
 - A change to the CLI, the API, or an output line changes `skills/rowshape/SKILL.md` in the same commit. Run every command and code block in it on the library app, and paste the output a real run printed.
 - Comments say why: the constraint, or the alternative that was refused. Each file starts with its responsibility.
-- A release, a license choice, or a change of the repository's visibility is the owner's to run. Every change that a gem user can notice adds a line under `## [Unreleased]` in `CHANGELOG.md`.
+- A release, a license choice, or a change of the repository's visibility is the owner's to run. A commit that changes `lib/rowshape/version.rb` and lands on `main` starts `.github/workflows/release.yml`; `docs/releasing.md` has the steps. Every change that a gem user can notice adds a line under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Commands
 
