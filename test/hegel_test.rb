@@ -37,6 +37,21 @@ class HegelTest < Minitest::Test
     assert_includes output.string, "row = #{{"name" => "あ ", "phase" => "scoring", "judges_count" => 20}.inspect}"
   end
 
+  # Ten shapes today's rules let in and one they refuse, as in a table whose
+  # old rows are few. Seeded, so the counts are the same on every run: the
+  # old draw, one position per shape and every band value alike, gave 28
+  # refused rows and 4 at the edge of the band in 200.
+  def test_a_refused_shape_and_the_edge_of_its_band_are_drawn_often
+    names = %w[ascii digit ja other].flat_map { |a| %w[ascii digit ja other].map { |b| "len 2+ [#{[a, b].uniq.sort.join(" ")}]" } }.uniq
+    counts = names.to_h { |name| [Rowshape::Shape.new(features: [["name", name], %w[phase =lobby], %w[judges_count in], %w[rule ok]].map { Rowshape::Feature.new(column: _1, klass: _2) }), 50] }
+    refused = Rowshape::Shape.new(features: [["name", "len 1 [ascii]"], %w[phase =lobby], ["judges_count", "<min"], ["rule", "judges_count:greater_than_or_equal_to"]].map { Rowshape::Feature.new(column: _1, klass: _2) })
+    census = Rowshape::Census.new(table: TABLE, counts: counts.merge(refused => 1))
+    drawn = []
+    Hegel.test(test_cases: 200, seed: 7, derandomize: true) { |tc| drawn << tc.draw(Rowshape::Hegel.rows(census, shapes: census.counts.keys))["judges_count"] }
+    assert_operator drawn.count { _1 < 1 }, :>=, 40
+    assert_operator drawn.count(0), :>=, 8
+  end
+
   def test_a_census_with_no_shapes_has_nothing_to_draw
     error = assert_raises(Rowshape::Error) { Rowshape::Hegel.rows(Rowshape::Census.empty(TABLE)) }
     assert_equal "rooms has no shapes to draw from", error.message

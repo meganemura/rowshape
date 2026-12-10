@@ -24,10 +24,21 @@ module Rowshape
         @source = source
       end
 
+      # Half the draws take the least choice. An old row's value tends to
+      # sit at the edge of its band (0 under a minimum of 1), and the engine
+      # rarely draws the edge of a wide band: in 200 test cases of rooms
+      # whose judge count was below 1, none drew 0. The boolean shrinks
+      # toward false, which is the least choice, so a failure still shrinks
+      # to the smallest row.
       # @rbs low: Integer
       # @rbs high: Integer
       # @rbs return: Integer
-      def integer(low, high) = @source.draw_integer(low, high)
+      def integer(low, high)
+        return low if low == high
+        return Kinds::Least.integer(low, high) unless @source.draw_boolean(0.5)
+
+        @source.draw_integer(low, high)
+      end
 
       #: [T] (Array[T] list) -> T
       def pick(list) = list.fetch(@source.draw_integer(0, list.size - 1))
@@ -38,15 +49,25 @@ module Rowshape
     # ones more rows have. Hegel shrinks the choice of shape toward the
     # front, so a failure is reported on the simplest shape that still
     # fails.
+    #
+    # The shapes today's rules refuse take half the positions, however few
+    # they are, because a suite's own data cannot make them: each is listed
+    # again after the others. With one position each, 4 refused room shapes
+    # of 20 left 2 runs in 116 of a 200-case property without the row that
+    # fails it; with half the positions, and the edge of each band drawn
+    # half the time, 100 runs in 100 found it. They stay one list, so a
+    # lower position is always a simpler shape and the shrink needs to
+    # lower only the position.
     # @rbs census: Census
     # @rbs shapes: Array[Shape]
     # @rbs return: ::Hegel::Generator
     def self.rows(census, shapes: census.cover)
       raise Error, "#{census.table.name} has no shapes to draw from" if shapes.empty?
 
-      ordered = shapes.sort_by { |shape| [shape.ok? ? 0 : 1, -census.counts.fetch(shape, 0), shape.key] }
+      ok, refused = shapes.sort_by { |shape| [-census.counts.fetch(shape, 0), shape.key] }.partition(&:ok?)
+      positions = ok + refused * (refused.empty? ? 0 : [1, ok.size.fdiv(refused.size).ceil].max)
       ::Hegel::Generators.composite do |source|
-        census.row(ordered.fetch(source.draw_integer(0, ordered.size - 1)), Draws.new(source))
+        census.row(positions.fetch(source.draw_integer(0, positions.size - 1)), Draws.new(source))
       end
     end
 
