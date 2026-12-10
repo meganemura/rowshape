@@ -12,6 +12,15 @@ class KindsTest < Minitest::Test
     end
   end
 
+  def test_every_value_hegel_draws_for_a_class_falls_back_into_it
+    Hegel.test(test_cases: 500) do |tc|
+      column = Draw.column(tc)
+      klass = Rowshape::Kinds.classify(column, Draw.raw(tc, column))
+      value = tc.draw(Rowshape::Hegel.value(column, klass))
+      assert_equal klass, Rowshape::Kinds.classify(column, value), "#{column.inspect} drew #{value.inspect}"
+    end
+  end
+
   def test_string_classes
     name = column("name", :string, max_length: 40)
     assert_equal(

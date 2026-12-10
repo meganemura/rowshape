@@ -1,0 +1,44 @@
+# Generated from lib/rowshape/hegel.rb with RBS::Inline
+
+module Rowshape
+  # Rows of a census's shapes as hegeltest generators. A row is drawn
+  # inside its shape: every value is drawn within its class, so the test
+  # sees more than the smallest row, and Hegel shrinks each value back
+  # toward it.
+  module Hegel
+    # The choices of Kinds.build, drawn from a test case. Each draw shrinks
+    # toward the choice Kinds::Least makes: an integer toward zero, a pick
+    # toward the first of its list.
+    class Draws
+      @source: ::Hegel::Generators::CompositeGenerator::BlockTestCase
+
+      # @rbs source: ::Hegel::Generators::CompositeGenerator::BlockTestCase
+      # @rbs return: void
+      def initialize: (::Hegel::Generators::CompositeGenerator::BlockTestCase source) -> void
+
+      # @rbs low: Integer
+      # @rbs high: Integer
+      # @rbs return: Integer
+      def integer: (Integer low, Integer high) -> Integer
+
+      # : [T] (Array[T] list) -> T
+      def pick: [T] (Array[T] list) -> T
+    end
+
+    # A generator of rows of +census+'s table, each of one of +shapes+. The
+    # shapes go simplest first: the ones today's rules let in, then the
+    # ones more rows have. Hegel shrinks the choice of shape toward the
+    # front, so a failure is reported on the simplest shape that still
+    # fails.
+    # @rbs census: Census
+    # @rbs shapes: Array[Shape]
+    # @rbs return: ::Hegel::Generator
+    def self.rows: (Census census, ?shapes: Array[Shape]) -> ::Hegel::Generator
+
+    # A generator of values of +column+ in class +klass+.
+    # @rbs column: Column
+    # @rbs klass: String
+    # @rbs return: ::Hegel::Generator
+    def self.value: (Column column, String klass) -> ::Hegel::Generator
+  end
+end

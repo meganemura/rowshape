@@ -6,7 +6,7 @@
 target :lib do
   signature "sig", "sig-deps"
   check "lib"
-  library "json", "time"
+  library "json", "time", "hegeltest"
 
   # Steep reports a node it cannot type as UnexpectedError and skips the
   # rest of that node. The default level is hint, so the check would pass.
