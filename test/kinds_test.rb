@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require "rowshape/hegel"
 
 class KindsTest < Minitest::Test
   def test_the_smallest_value_of_a_class_falls_back_into_it
