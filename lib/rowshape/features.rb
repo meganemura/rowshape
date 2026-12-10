@@ -124,7 +124,15 @@ module Rowshape
     # attribute:error on the row's own columns. An error that depends on
     # other rows (taken, a missing parent) is left out, because a shape is
     # about one row.
+    #
+    # An error's type is a Symbol the code names, or the message a
+    # validator gave in its place: errors.add(:name, "#{name} is reserved")
+    # makes the type that String, and the row's name would enter the file.
+    # So a type that is no Symbol is invalid, as ActiveModel calls an error
+    # added with no type.
     class Rule
+      INVALID = "invalid" #: String
+
       NAMES = [Feature::RULE].freeze #: Array[String]
 
       # @rbs @columns: Array[String]
@@ -156,7 +164,8 @@ module Rowshape
         return "ok" if record.valid?
 
         own = record.errors.filter_map do |error|
-          "#{error.attribute}:#{error.type}" if error.type != :taken && @columns.include?(error.attribute.to_s)
+          type = error.type
+          "#{error.attribute}:#{type.is_a?(Symbol) ? type : INVALID}" if type != :taken && @columns.include?(error.attribute.to_s)
         end
         own.empty? ? "ok" : own.uniq.sort.join(",")
       rescue StandardError => e

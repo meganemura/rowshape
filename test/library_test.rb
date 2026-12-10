@@ -130,6 +130,15 @@ class LibraryTest < Minitest::Test
     assert kept.table("members").table.column("preferences").keys
   end
 
+  # A validator that adds its message as the error's type would put the
+  # name in the rule's class.
+  def test_an_error_whose_type_is_its_message_is_invalid
+    Member.find_by!(name: "Mei").update_columns(name: "admin")
+    file = Rowshape.scan([Member])
+    assert_equal ["name:invalid", "ok", "ok", "ok", "ok", "ok"], file.table("members").counts.keys.map(&:rule).sort
+    refute_match(/admin|reserved/, file.to_json)
+  end
+
   def test_keys_that_name_no_json_column_are_refused_before_any_row_is_read
     error = assert_raises(Rowshape::Error) { Rowshape.scan([Member, Loan], keys: ["members.name", "loans.notes"]) }
     assert_equal "no JSON column members.name, loans.notes in members, loans", error.message

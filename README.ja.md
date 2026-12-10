@@ -267,6 +267,8 @@ $ rowshape rows prod.json loans
 - `rule` の特徴は、`ok` か、今のバリデーションがその行の列について報告する `attribute:error` を並べたものです。
   `taken` と関連のエラーは、ほかの行によるので除きます。
   バリデーションが例外を出したときは `raised ErrorClass` になります。
+  エラーの種類がシンボルでないときは `attribute:invalid` になります。
+  たとえば `errors.add(:name, "#{name} is reserved")` の種類はメッセージで、値を含むことがあるからです。
 
 ### JSON の列のキー
 

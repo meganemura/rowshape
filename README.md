@@ -187,7 +187,7 @@ The kind of a column comes from its type and its declarations in the model. Each
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
 - The primary key is left out.
-- The `rule` feature is `ok`, or the sorted `attribute:error` that today's validations report on the row's own columns. `taken` and errors on associations are left out, because they depend on other rows. A validation that raises gives `raised ErrorClass`.
+- The `rule` feature is `ok`, or the sorted `attribute:error` that today's validations report on the row's own columns. `taken` and errors on associations are left out, because they depend on other rows. A validation that raises gives `raised ErrorClass`. An error whose type is no symbol, such as one a validator adds as `errors.add(:name, "#{name} is reserved")`, gives `attribute:invalid`, because that type is a message that can hold the value.
 
 ### The keys of a JSON column
 

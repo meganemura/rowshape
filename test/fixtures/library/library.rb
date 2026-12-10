@@ -12,7 +12,11 @@ class Member < ActiveRecord::Base
   enum :plan, {basic: "basic", plus: "plus"}, validate: true
   validates :name, presence: true, length: {maximum: 20}
   validates :fines_cents, numericality: {only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 5000}
+  # The error's type is its message, which holds the name.
+  validate { errors.add(:name, "#{name} is reserved") if RESERVED.include?(name) }
   normalizes :name, with: ->(name) { name.strip }
+
+  RESERVED = %w[admin].freeze
 
   def days_borrowed = loans.filter_map(&:days_out).sum
 end
