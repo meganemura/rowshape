@@ -259,6 +259,9 @@ module Rowshape
       # @rbs return: Symbol
       def self.kind(column, name, references)
         type = column.type
+        # A Postgres array names the type of its items, and its value is
+        # the text {1,2}, which read as one integer is never one.
+        return :other if column.respond_to?(:array?) && column.array?
         return :reference if references.include?(name) || name.end_with?("_id")
         return :time if TIMES.include?(type)
         return type if %i[boolean integer].include?(type)

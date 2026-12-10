@@ -109,6 +109,23 @@ class PlantTest < Minitest::Test
     assert_equal 0, Notice.count
   end
 
+  class Extra < ActiveRecord::Base
+  end
+
+  # A column of a type only this database has gets its kind, and a value
+  # planted in it reads back as its class.
+  def test_a_column_type_only_some_databases_have_is_read_as_its_kind
+    Library::SOME_TYPES.each do |name, entry|
+      next unless entry.fetch(:on).include?(Library::DATABASE)
+
+      ActiveRecord::Schema.define { create_table(:extras, force: true) { _1.column :value, entry.fetch(:type), **entry.fetch(:options, {}) } }
+      Extra.reset_column_information
+      Rowshape.plant(Extra, {"value" => entry.fetch(:value)})
+      census = Rowshape.scan([Extra], rule: false).table("extras")
+      assert_equal [entry.fetch(:kind), [entry.fetch(:klass)]], [census.table.column("value").kind, census.counts.keys.map { _1.to_h.fetch("value") }], name
+    end
+  end
+
   def test_a_row_names_its_own_id_or_takes_the_next
     assert_equal [40, 41], [Rowshape.plant(Notice, {"id" => 40, "copies" => 1}).id, Rowshape.plant(Notice, {"copies" => 1}).id]
   end

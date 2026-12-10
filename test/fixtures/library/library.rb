@@ -71,6 +71,15 @@ module Library
     "a date with a zero month" => {model: "Loan", column: "returned_at", value: "2026-00-10 00:00:00", klass: "not time", on: %w[sqlite mysql]}
   }.freeze
 
+  # Column types that only some databases have, each with the kind the
+  # scan gives the column, a stored value, and the class the scan reads
+  # it as, on the databases that have the type.
+  SOME_TYPES = {
+    "jsonb, whose keys Postgres reorders" => {type: :jsonb, kind: :json, value: %({"b": 1, "a": 2}), klass: "object 2+", on: %w[postgres]},
+    "a time with its zone" => {type: :timestamptz, kind: :time, value: "2026-11-02T19:00:00+09:00", klass: "set", on: %w[postgres]},
+    "an array of integers" => {type: :integer, options: {array: true}, kind: :other, value: "{1,2}", klass: "set", on: %w[postgres]}
+  }.freeze
+
   # The database a test names by +role+: on SQLite a file in +dir+, or
   # one in memory without a dir; on a server, a database of its own.
   def self.database(role, dir: nil)
