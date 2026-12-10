@@ -1,0 +1,115 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "active_record"
+require "open3"
+require "tmpdir"
+require "rowshape/cli"
+require_relative "fixtures/library/library"
+
+# Runs the real executable on real files: the library app's databases, and
+# the shape files the command writes from them.
+class CLITest < Minitest::Test
+  EXE = File.expand_path("../exe/rowshape", __dir__)
+  APP = File.expand_path("fixtures/library", __dir__)
+
+  def setup
+    @dir = Dir.mktmpdir("rowshape")
+    @now = seed("now.sqlite3") { Library.today! }
+    @prod = seed("prod.sqlite3") do
+      Library.today!
+      Library.legacy!
+    end
+  end
+
+  def teardown
+    FileUtils.remove_entry(@dir)
+  end
+
+  def seed(name)
+    path = File.join(@dir, name)
+    ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: path)
+    Library.create_schema
+    yield
+    ActiveRecord::Base.remove_connection
+    path
+  end
+
+  def rowshape(*args, database: @now, chdir: APP)
+    out, err, status = Open3.capture3({"LIBRARY_DATABASE" => database}, RbConfig.ruby, EXE, *args, chdir:)
+    [out.force_encoding(Encoding::UTF_8), err.force_encoding(Encoding::UTF_8), status.exitstatus]
+  end
+
+  def scan(name, database)
+    path = File.join(@dir, name)
+    out, err, status = rowshape("scan", "Member", "Loan", "--out", path, database:)
+    assert_equal [0, ""], [status, err]
+    [path, out]
+  end
+
+  def test_scan_writes_a_file_and_gaps_lists_what_only_production_has
+    now, out = scan("now.json", @now)
+    assert_equal "wrote #{now}\nloans rows=5 shapes=5\nmembers rows=6 shapes=6\n", out
+    prod, = scan("prod.json", @prod)
+    assert_equal ["", "", 0], rowshape("gaps", now, now)
+
+    out, err, status = rowshape("gaps", prod, now)
+    assert_equal [1, ""], [status, err]
+    assert_equal <<~TEXT, out
+      loans feature renewals <min rows=1
+      loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans candidate pair lost true + returned_at set rows=1
+      loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"returned_at":null}
+      loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"returned_at":"2000-01-01T00:00:00Z"}
+      members feature fines_cents >max rows=1
+      members feature name empty rows=1
+      members feature name len 2+ [ascii] pad rows=1
+      members feature name len >20 [ascii] rows=1
+      members feature plan not listed rows=1
+      members feature rule fines_cents:less_than_or_equal_to rows=1
+      members feature rule name:blank rows=1
+      members feature rule name:too_long rows=1
+      members feature rule plan:inclusion rows=1
+      members row rule=name:blank {"name":"","plan":"plus","fines_cents":1}
+      members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001}
+      members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1}
+      members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1}
+      members row rule=ok {"name":"a ","plan":"basic","fines_cents":0}
+    TEXT
+  end
+
+  def test_rows_prints_the_smallest_row_of_each_shape_of_the_cover
+    now, = scan("now.json", @now)
+    assert_equal [<<~JSONL, "", 0], rowshape("rows", now, "members")
+      {"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1}}
+      {"count":1,"shape":{"name":"len 2+ [ascii digit space]","plan":"=basic","fines_cents":"max","rule":"ok"},"row":{"name":"a 0","plan":"basic","fines_cents":5000}}
+      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"min","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":0}}
+      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"min","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":0}}
+      {"count":1,"shape":{"name":"len 2+ [ascii]","plan":"=basic","fines_cents":"in","rule":"ok"},"row":{"name":"aa","plan":"basic","fines_cents":1}}
+      {"count":1,"shape":{"name":"len 2+ [ja]","plan":"=plus","fines_cents":"in","rule":"ok"},"row":{"name":"ああ","plan":"plus","fines_cents":1}}
+    JSONL
+  end
+
+  def test_absent_prints_pairs_no_row_holds
+    now, = scan("now.json", @now)
+    assert_equal [<<~TEXT, "", 0], rowshape("absent", now, "loans", "--min-expected", "0.7")
+      loans never lost true + returned_at set expected=0.8
+      loans never renewals in + title len 2+ [ascii] expected=0.8
+    TEXT
+  end
+
+  def test_results_prints_each_row_with_its_id
+    out, err, status = rowshape("results", "Loan")
+    assert_equal [0, ""], [status, err]
+    assert_equal 5, out.lines.size
+    assert_equal %({"table":"loans","id":1,"key":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","false"],["returned_at","set"],["rule","ok"]]}\n), out.lines.first
+  end
+
+  def test_mistakes_are_named
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("gaps", "only-one.json")
+    assert_equal ["", "no model Patron\n", 1], rowshape("scan", "Patron", "--out", File.join(@dir, "x.json"))
+    assert_equal ["", "no config/environment.rb in #{File.realpath(@dir)}; run rowshape in the root of the app\n", 1], rowshape("scan", "Member", "--out", "x.json", chdir: @dir)
+    now, = scan("now.json", @now)
+    assert_equal ["", "no table patrons; the file has loans, members\n", 1], rowshape("rows", now, "patrons")
+  end
+end

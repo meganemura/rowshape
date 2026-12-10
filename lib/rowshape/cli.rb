@@ -1,0 +1,145 @@
+# rbs_inline: enabled
+# frozen_string_literal: true
+
+require "json"
+require_relative "../rowshape"
+
+module Rowshape
+  # The rowshape command. scan and results run in the root of the app that
+  # holds the copy; rows, gaps, and absent read shape files anywhere. The
+  # output is for an agent: one fact per line, in a stable order.
+  module CLI
+    USAGE = <<~TEXT #: String
+      usage: rowshape scan MODEL... --out FILE [--no-rule]
+             rowshape rows FILE TABLE
+             rowshape gaps PROD_FILE TEST_FILE
+             rowshape absent FILE TABLE [--min-expected N]
+             rowshape results MODEL... [--no-rule]
+    TEXT
+
+    # @rbs argv: Array[String]
+    # @rbs out: IO
+    # @rbs err: IO
+    # @rbs return: Integer
+    def self.run(argv, out: $stdout, err: $stderr)
+      command, *args = argv
+      case command
+      when "scan" then scan(args, out)
+      when "rows" then rows(args, out)
+      when "gaps" then gaps(args, out)
+      when "absent" then absent(args, out)
+      when "results" then results(args, out)
+      else usage(err)
+      end
+    rescue Usage
+      usage(err)
+    rescue Error => e
+      err.puts e.message
+      1
+    end
+
+    class Usage < StandardError; end
+
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.scan(args, out)
+      rule = !args.delete("--no-rule")
+      at = args.index("--out") or raise Usage
+      path = args.delete_at(at + 1) or raise Usage
+      args.delete_at(at)
+      file = Rowshape.scan(models(args), rule:)
+      file.write(path)
+      out.puts "wrote #{path}"
+      file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
+      0
+    end
+
+    # The smallest row of each shape of the cover, with the shape it keeps.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.rows(args, out)
+      path, name = two(args)
+      census = Rowshape.load(path).table(name)
+      census.smallest_rows.each do |shape, row|
+        out.puts %({"count":#{census.counts.fetch(shape)},"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}})
+      end
+      0
+    end
+
+    # What production has that the tests do not make. Exits 1 when there
+    # is anything, so a check can stop on it.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.gaps(args, out)
+      prod_path, test_path = two(args)
+      prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
+      gaps = prod.tables.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
+      gaps.each { |gap| gap.lines.each { out.puts _1 } }
+      gaps.all?(&:empty?) ? 0 : 1
+    end
+
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.absent(args, out)
+      at = args.index("--min-expected")
+      min_expected = at ? Float(args.delete_at(at + 1).to_s, exception: false) || raise(Usage) : 5
+      args.delete_at(at) if at
+      path, name = two(args)
+      Rowshape.load(path).table(name).absent_pairs(min_expected:).each do |first, second, expected|
+        out.puts "#{name} never #{first} + #{second} expected=#{expected}"
+      end
+      0
+    end
+
+    # Each row's shape with its table and id, as JSON Lines. The ids stay
+    # with the copy: this is for comparing two states of one copy, not for
+    # leaving it.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.results(args, out)
+      rule = !args.delete("--no-rule")
+      models(args).each do |model|
+        function = Rowshape.features(Source::ActiveRecord.table(model), rule:)
+        Source::ActiveRecord.each_result(model, function) do |result|
+          out.puts JSON.generate(result.merge(key: result.fetch(:key).map(&:to_a)))
+        end
+      end
+      0
+    end
+
+    # Loads the app in the current directory and finds each model by name.
+    # @rbs names: Array[String]
+    # @rbs return: Array[untyped]
+    def self.models(names)
+      raise Usage if names.empty? || names.any? { _1.start_with?("-") }
+
+      environment = ::File.expand_path("config/environment.rb")
+      raise Error, "no config/environment.rb in #{Dir.pwd}; run rowshape in the root of the app" unless ::File.exist?(environment)
+
+      require environment
+      names.map { |name| Object.const_get(name) }
+    rescue NameError => e
+      raise Error, "no model #{e.name}"
+    end
+
+    # @rbs args: Array[String]
+    # @rbs return: [String, String]
+    def self.two(args)
+      raise Usage unless args.size == 2 && args.none? { _1.start_with?("-") }
+
+      [args.fetch(0), args.fetch(1)]
+    end
+
+    # @rbs err: IO
+    # @rbs return: Integer
+    def self.usage(err)
+      err.puts USAGE
+      2
+    end
+  end
+end

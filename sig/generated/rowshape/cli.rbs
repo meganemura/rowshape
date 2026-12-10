@@ -1,0 +1,63 @@
+# Generated from lib/rowshape/cli.rb with RBS::Inline
+
+module Rowshape
+  # The rowshape command. scan and results run in the root of the app that
+  # holds the copy; rows, gaps, and absent read shape files anywhere. The
+  # output is for an agent: one fact per line, in a stable order.
+  module CLI
+    USAGE: String
+
+    # @rbs argv: Array[String]
+    # @rbs out: IO
+    # @rbs err: IO
+    # @rbs return: Integer
+    def self.run: (Array[String] argv, ?out: untyped, ?err: IO) -> Integer
+
+    class Usage < StandardError
+    end
+
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.scan: (Array[String] args, untyped out) -> Integer
+
+    # The smallest row of each shape of the cover, with the shape it keeps.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.rows: (Array[String] args, untyped out) -> Integer
+
+    # What production has that the tests do not make. Exits 1 when there
+    # is anything, so a check can stop on it.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.gaps: (Array[String] args, untyped out) -> Integer
+
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.absent: (Array[String] args, untyped out) -> Integer
+
+    # Each row's shape with its table and id, as JSON Lines. The ids stay
+    # with the copy: this is for comparing two states of one copy, not for
+    # leaving it.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.results: (Array[String] args, untyped out) -> Integer
+
+    # Loads the app in the current directory and finds each model by name.
+    # @rbs names: Array[String]
+    # @rbs return: Array[untyped]
+    def self.models: (Array[String] names) -> Array[untyped]
+
+    # @rbs args: Array[String]
+    # @rbs return: [String, String]
+    def self.two: (Array[String] args) -> [ String, String ]
+
+    # @rbs err: IO
+    # @rbs return: Integer
+    def self.usage: (IO err) -> Integer
+  end
+end
