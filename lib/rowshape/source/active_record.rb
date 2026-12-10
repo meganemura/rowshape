@@ -248,7 +248,7 @@ module Rowshape
         Column.new(
           name:, kind:, min:, max:,
           max_length: kind == :string ? max_length(validators) : nil,
-          listed: kind == :string ? listed(model, name, validators) : nil,
+          listed: %i[string integer].include?(kind) ? listed(model, name, validators) : nil,
           keys: kind == :json && keys.include?("#{model.table_name}.#{name}")
         )
       end
@@ -300,8 +300,10 @@ module Rowshape
           .filter_map { |validator| validator.options.values_at(:maximum, :is).find { _1.is_a?(Integer) } }.min
       end
 
-      # The values the code lists for a string column: an enum's stored
-      # values, or an inclusion validator's array.
+      # The values the code lists for a string or an integer column: an
+      # enum's stored values, or an inclusion validator's array. A boolean
+      # column is left out: inclusion in [true, false] is how a model
+      # requires one, and its two values are its kind already.
       # @rbs model: untyped
       # @rbs name: String
       # @rbs validators: Array[untyped]

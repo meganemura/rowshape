@@ -126,6 +126,30 @@ class PlantTest < Minitest::Test
     end
   end
 
+  # An integer column whose values the code lists: an integer enum, and an
+  # inclusion validator with a list.
+  class Shelf < ActiveRecord::Base
+    enum :state, {open: 0, closed: 1}
+    validates :floor, inclusion: {in: [1, 2]}
+  end
+
+  def test_an_integer_column_the_code_lists_is_read_as_listed_and_planted_as_an_integer
+    ActiveRecord::Schema.define do
+      create_table :shelves, force: true do |t|
+        t.integer :state
+        t.integer :floor
+      end
+    end
+    Shelf.reset_column_information
+    assert_equal [column("state", :integer, listed: %w[0 1]), column("floor", :integer, listed: %w[1 2])], Rowshape::Source::ActiveRecord.table(Shelf).columns
+    [{"state" => 1, "floor" => 2}, {"state" => 5, "floor" => 3}].each { Rowshape.plant(Shelf, _1) }
+    census = Rowshape.scan([Shelf]).table("shelves")
+    assert_equal [[%w[state =1], %w[floor =2], %w[rule ok]], [["state", "not listed"], ["floor", "not listed"], %w[rule floor:inclusion]]], census.counts.keys.map(&:key)
+    Shelf.delete_all
+    census.smallest_rows.each_value { Rowshape.plant(Shelf, _1) }
+    assert_equal census.counts.keys, Rowshape.scan([Shelf]).table("shelves").counts.keys
+  end
+
   def test_a_row_names_its_own_id_or_takes_the_next
     assert_equal [40, 41], [Rowshape.plant(Notice, {"id" => 40, "copies" => 1}).id, Rowshape.plant(Notice, {"copies" => 1}).id]
   end

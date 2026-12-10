@@ -24,7 +24,7 @@ end
 module Draw
   extend Hegel::Syntax::Methods
 
-  KINDS = %i[reference time boolean integer string json other listed].freeze
+  KINDS = %i[reference time boolean integer string json other listed listed_integer].freeze
 
   # Characters of every kind the string classes tell apart, and the two
   # Ruby's strip treats unlike the others: a null strips, an ideographic
@@ -44,6 +44,10 @@ module Draw
     when :listed
       listed = tc.draw(arrays(text(max_size: 4), min_size: 1, max_size: 5))
       Rowshape::Column.new(name:, kind: :string, min: nil, max: nil, max_length: nil, listed:, keys: false)
+    when :listed_integer
+      # An integer enum's values, which start at 0 most often.
+      listed = tc.draw(arrays(integers(min_value: -2, max_value: 4), min_size: 1, max_size: 5)).map(&:to_s)
+      Rowshape::Column.new(name:, kind: :integer, min: nil, max: nil, max_length: nil, listed:, keys: false)
     when :json
       Rowshape::Column.new(name:, kind: :json, min: nil, max: nil, max_length: nil, listed: nil, keys: tc.draw(booleans))
     else
@@ -55,6 +59,8 @@ module Draw
     return nil if tc.draw(booleans(p: 0.1))
 
     case column
+    in { listed: Array => listed, kind: :integer }
+      tc.draw(one_of(sampled_from(listed.map(&:to_i)), integers(min_value: -2**40, max_value: 2**40), sampled_from(listed + ["x", "1.5"])))
     in { listed: Array => listed } then tc.draw(one_of(sampled_from(listed), text(max_size: 6)))
     in { kind: :integer }
       tc.draw(one_of(integers(min_value: -2**40, max_value: 2**40), sampled_from([0, 1, 2, -1, column.min, column.max].compact), sampled_from(["x", "12", " 3", "1.5"])))

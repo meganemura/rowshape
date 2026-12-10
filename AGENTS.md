@@ -33,7 +33,7 @@ Do not reference private tools, private repositories, or internal working docume
 ## Rules
 
 - No runtime dependency. The scan uses the host app's ActiveRecord, and `rowshape/hegel` uses the host's hegeltest. The Gemfile pins the development versions exactly. Add a dependency only with the owner's approval, pinned exactly, at least 7 days past its release.
-- No value leaves the database. A class never holds a value, with two declared exceptions: `=value` for a string column whose values an enum or an inclusion validator lists, and the top-level keys of a JSON column the scan names in `keys:` (`--keys`), which the file records as the column's `keys`. A new class keeps that rule (`docs/decisions/0001-the-shape-file-is-the-contract.md`).
+- No value leaves the database. A class never holds a value, with two declared exceptions: `=value` for a string or integer column whose values an enum or an inclusion validator lists, and the top-level keys of a JSON column the scan names in `keys:` (`--keys`), which the file records as the column's `keys`. A new class keeps that rule (`docs/decisions/0001-the-shape-file-is-the-contract.md`).
 - A new column kind is one entry in `Kinds::ENTRIES`, with `classify` and `build` side by side. `build` makes every value through its `_Choices`, so the smallest value and the drawn ones come from the same code.
 - The core (`kinds`, `order`, `count`, `shape`, `census`, `shape_file`) is pure over `Data` and runs with no database. Only `source/active_record.rb` reads ActiveRecord.
 - The shape file is the contract. A change to its layout or to the meaning of a class changes `ShapeFile::VERSION`.

@@ -175,8 +175,10 @@ module Rowshape
       # @rbs return: Integer?
       def self.max_length: (Array[untyped] validators) -> Integer?
 
-      # The values the code lists for a string column: an enum's stored
-      # values, or an inclusion validator's array.
+      # The values the code lists for a string or an integer column: an
+      # enum's stored values, or an inclusion validator's array. A boolean
+      # column is left out: inclusion in [true, false] is how a model
+      # requires one, and its two values are its kind already.
       # @rbs model: untyped
       # @rbs name: String
       # @rbs validators: Array[untyped]

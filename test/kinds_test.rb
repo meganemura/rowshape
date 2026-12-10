@@ -69,6 +69,13 @@ class KindsTest < Minitest::Test
     assert_equal "ax", Rowshape::Kinds.smallest(column("grade", :string, listed: %w[a b]), "not listed")
   end
 
+  # An integer enum's class is the integer the database holds.
+  def test_an_integer_the_code_lists_is_a_class_too
+    state = column("state", :integer, listed: %w[0 1])
+    assert_equal ["=0", "=1", "not listed", "not listed", "not integer", "nil"], [0, "1", 2, -7, "x", nil].map { Rowshape::Kinds.classify(state, _1) }
+    assert_equal [0, 1, 2, "x"], ["=0", "=1", "not listed", "not integer"].map { Rowshape::Kinds.smallest(state, _1) }
+  end
+
   def test_the_other_kinds
     assert_equal ["set", 1], [Rowshape::Kinds.classify(column("member_id", :reference), 812), Rowshape::Kinds.smallest(column("member_id", :reference), "set")]
     assert_equal Time.utc(2000, 1, 1), Rowshape::Kinds.smallest(column("opened_at", :time), "set")

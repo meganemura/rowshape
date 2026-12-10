@@ -380,26 +380,42 @@ module Rowshape
       end
     end
 
-    # A string column whose values the code lists (an enum, an inclusion
-    # validator). Only here does a value become a class, and only a value
-    # the code declares.
+    # A string or integer column whose values the code lists (an enum, an
+    # inclusion validator). Only here does a value become a class, and only
+    # a value the code declares. The class is the value the database holds,
+    # so an integer enum's class is =1, not the name the code reads it as:
+    # a string enum's class is its stored value too, and the stored value
+    # is what a row is built with.
     module Listed
       NOT_LISTED = "not listed" #: String
       LETTERS = [*"a".."z"].freeze #: Array[String]
       # The longest word a built unlisted value has.
       WORD = 8 #: Integer
 
+      # An integer column that holds text, as SQLite lets an import leave,
+      # is not integer, as an integer column of no list is.
       # @rbs column: Column
       # @rbs raw: untyped
       # @rbs return: String
-      def self.classify(column, raw) = list(column).include?(raw.to_s) ? "=#{raw}" : NOT_LISTED
+      def self.classify(column, raw)
+        if column.kind == :integer
+          raw = raw.is_a?(::Integer) ? raw : Integer(raw.to_s, exception: false)
+          return Number::NOT_INTEGER unless raw
+        end
+        list(column).include?(raw.to_s) ? "=#{raw}" : NOT_LISTED
+      end
 
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
-      # @rbs return: String
+      # @rbs return: String | Integer
       def self.build(column, klass, choose)
-        return klass.delete_prefix("=") if klass.start_with?("=")
+        integer = column.kind == :integer
+        if klass.start_with?("=")
+          value = klass.delete_prefix("=")
+          return integer ? Integer(value) : value
+        end
+        return unlisted_integer(column, klass, choose) if integer
 
         # Every letter is chosen, and the length cuts them, so the length
         # decides no choice that comes after it.
@@ -407,6 +423,21 @@ module Rowshape
         word = Array.new(WORD) { choose.pick(LETTERS) }.first(length).join
         word += "x" while list(column).include?(word)
         word
+      end
+
+      # An unlisted integer is the first one from a chosen one on that the
+      # list leaves out, so the least is the least unlisted from 0.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: String | Integer
+      def self.unlisted_integer(column, klass, choose)
+        return choose.pick(Number::WORDS) if klass == Number::NOT_INTEGER
+        raise Error, "#{column.name} has no class #{klass}" unless klass == NOT_LISTED
+
+        value = choose.integer(LOW, HIGH)
+        value += 1 while list(column).include?(value.to_s)
+        value
       end
 
       # @rbs column: Column

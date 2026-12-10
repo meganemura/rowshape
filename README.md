@@ -177,6 +177,7 @@ The kind of a column comes from its type and its declarations in the model. Each
 | integer | no bounds | `neg`, `0`, `1`, `2+`, `nil`, `not integer` | the value nearest 0 |
 | string | string, text | `empty`, `len 1 [kinds]`, `len 2+ [kinds]`, `len >MAX [kinds]`, each with ` pad` when whitespace pads the value, `nil`, `not utf-8` | the shortest string of the class |
 | listed string | an enum, or an inclusion validator with a list | `=value`, `not listed`, `nil` | the value, or a word not in the list |
+| listed integer | an integer enum, or an inclusion validator with a list | `=value`, `not listed`, `nil`, `not integer` | the value, or the least integer from 0 not in the list |
 | JSON | json, jsonb | `null`, `bool`, `number`, `string`, `array 0`, `array 1`, `array 2+`, `object 0`, `object 1`, `object 2+`, `nil`, `not json` | `null`, `false`, `0`, `""`, `[]`, `[null]`, `{"a":null}`, and so on, or `x` |
 | other | float, decimal, binary, and the rest | `nil`, `set` | `0` |
 
@@ -184,6 +185,7 @@ The kind of a column comes from its type and its declarations in the model. Each
 - A time is `not time` when the stored value reads as no time, such as a word, an empty string, or MySQL's zero date. SQLite stores any value in a datetime column, and an import can leave one.
 - A JSON class says the type and, for an array or an object, the size band. It holds no value, and no key unless you name the column, as below: keys are names in one app and people's data in another, such as a map keyed by email. `null` is JSON null, and `nil` is no value in the column. `not json` is stored text that does not parse.
 - In a row, a JSON value is what `JSON.parse` gives (a Hash, an Array, a number, or a boolean), except a JSON string and JSON null, which stay JSON text (`"\"\""` and `"null"`): a bare Ruby string in a row is JSON text, and `nil` is no value. `Model.instantiate(row)` reads every class, and `Rowshape.plant(Model, row)` writes every class.
+- A listed class holds the value the database holds, which a row is built with: `enum :state, {open: 0, closed: 1}` gives `=0` and `=1`.
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
 - The primary key is left out.
@@ -220,7 +222,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "tables": {
     "members": {
       "columns": [

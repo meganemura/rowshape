@@ -294,7 +294,7 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 ## What the shape file holds
 
 - Each table's columns as the code declares them (kind, bounds, length limit, listed values), and each shape with its count. A count under 5 is written as 1, because a rare shape can point at one person.
-- No value from the database, with two exceptions: the values of a string column that an enum or an inclusion validator lists, which the code already holds, and the top-level keys of a JSON column named with `--keys TABLE.COLUMN`.
+- No value from the database, with two exceptions: the values of a string or integer column that an enum or an inclusion validator lists, which the code already holds, and the top-level keys of a JSON column named with `--keys TABLE.COLUMN`.
 - `--keys` is opt-in, and the owner of the data decides it. In one app a JSON column's keys are names the code writes (`language`, `newsletter`); in another they are people's data, such as a map keyed by email. The file records the choice as the column's `"keys":true`.
 - The file from a company's database stays where that database's rules say. Read it before it leaves the machine that holds the copy, and commit it only when the owner of the data agrees. A `row` line holds no value from the database, so a test that holds one needs no shape file.
 - `rowshape results` prints each row's features with its id. Ids point at real rows, so its output stays on the machine that holds the copy.

@@ -241,9 +241,12 @@ module Rowshape
       def self.lengths: (String band, Integer least, Column column) -> [ Integer, Integer ]
     end
 
-    # A string column whose values the code lists (an enum, an inclusion
-    # validator). Only here does a value become a class, and only a value
-    # the code declares.
+    # A string or integer column whose values the code lists (an enum, an
+    # inclusion validator). Only here does a value become a class, and only
+    # a value the code declares. The class is the value the database holds,
+    # so an integer enum's class is =1, not the name the code reads it as:
+    # a string enum's class is its stored value too, and the stored value
+    # is what a row is built with.
     module Listed
       NOT_LISTED: String
 
@@ -252,6 +255,8 @@ module Rowshape
       # The longest word a built unlisted value has.
       WORD: Integer
 
+      # An integer column that holds text, as SQLite lets an import leave,
+      # is not integer, as an integer column of no list is.
       # @rbs column: Column
       # @rbs raw: untyped
       # @rbs return: String
@@ -260,8 +265,16 @@ module Rowshape
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
-      # @rbs return: String
-      def self.build: (Column column, String klass, _Choices choose) -> String
+      # @rbs return: String | Integer
+      def self.build: (Column column, String klass, _Choices choose) -> (String | Integer)
+
+      # An unlisted integer is the first one from a chosen one on that the
+      # list leaves out, so the least is the least unlisted from 0.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: String | Integer
+      def self.unlisted_integer: (Column column, String klass, _Choices choose) -> (String | Integer)
 
       # @rbs column: Column
       # @rbs return: Array[String]

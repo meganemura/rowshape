@@ -240,6 +240,7 @@ $ rowshape rows prod.json loans
 | integer | 範囲なし | `neg`、`0`、`1`、`2+`、`nil`、`not integer` | 0 にいちばん近い値 |
 | string | string、text | `empty`、`len 1 [kinds]`、`len 2+ [kinds]`、`len >MAX [kinds]`(値の前後に空白があれば ` pad` が付く)、`nil`、`not utf-8` | その分類でいちばん短い文字列 |
 | 列挙された string | enum、またはリストを書いた inclusion バリデーション | `=value`、`not listed`、`nil` | その値、またはリストに無い単語 |
+| 列挙された integer | integer の enum、またはリストを書いた inclusion バリデーション | `=value`、`not listed`、`nil`、`not integer` | その値、またはリストに無い 0 以上でいちばん小さい整数 |
 | JSON | json、jsonb | `null`、`bool`、`number`、`string`、`array 0`、`array 1`、`array 2+`、`object 0`、`object 1`、`object 2+`、`nil`、`not json` | `null`、`false`、`0`、`""`、`[]`、`[null]`、`{"a":null}` など、または `x` |
 | other | float、decimal、binary など | `nil`、`set` | `0` |
 
@@ -259,6 +260,9 @@ $ rowshape rows prod.json loans
   行の中の素の Ruby の文字列は JSON のテキストを表し、`nil` は値が無いことを表すからです。
   `Model.instantiate(row)` はすべての分類を読めます。
   `Rowshape.plant(Model, row)` はすべての分類を書けます。
+- 列挙された列の分類は、データベースが持つ値です。
+  行もその値で作ります。
+  `enum :state, {open: 0, closed: 1}` なら `=0` と `=1` になります。
 - boolean は ActiveModel と同じように読みます。
   `0`、`"0"`、`"f"`、`"false"`、`"off"` は false です。
 - メソッドやラムダで書いた範囲は、範囲として扱いません。
@@ -338,7 +342,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "tables": {
     "members": {
       "columns": [
