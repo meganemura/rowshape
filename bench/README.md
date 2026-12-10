@@ -1,0 +1,42 @@
+# Benchmarks
+
+Two instruments, run from the root of a checkout. Neither ships in the gem, and neither needs a gem the Gemfile does not pin.
+
+## The scan
+
+```sh
+bundle exec ruby bench/scan.rb
+```
+
+`bench/library_copy.rb` writes a library database the size of a real copy into `bench/tmp/`, once: 200,000 members and 600,000 loans by default, the kinds of row today's code makes, and about 1 in 100 a row an older version left. A seed makes the same database on every machine. `bench/scan.rb` then runs `rowshape scan Member Loan` on it with the rule on and off and the children on and off, each combination 5 times, in turn, and prints rows per second and peak memory (`VmHWM`, so Linux only).
+
+It checks the work as it times it. Each run must exit 0 and read every row, and each combination must write the same shape file, byte for byte, as the scan that `bench/shapes.sha256` recorded for the same database. A run that fails one of these is counted as failed, and the script exits 1.
+
+- `--members N --loans N --seed N` choose another database. `bench/shapes.sha256` records only the default one.
+- `--runs N` changes the number of runs. `--only "no-rule no-children"` runs one combination, and can be given more than once.
+- `--base REV` unpacks the `lib/` and `exe/` of a git revision into `bench/tmp/` and runs it too, run for run in turn with this checkout, so both see the same noise. Its shape files must be the same as this checkout's.
+- `--record` writes the digests of this checkout's shape files into `bench/shapes.sha256`. Record only from a revision whose files you trust.
+
+The time includes loading the app and ActiveRecord, as a person waits for it. The script times that part alone, on a database with no rows, and prints it as `boot`.
+
+## The generator
+
+```sh
+bundle exec ruby bench/property.rb
+```
+
+Runs the README's failing property on the library app's copy, once per seed (1 to 10 by default), each derandomized, and prints how many times hegeltest ran the body, the run that failed first, the seconds until hegeltest reported the failure, and the drawn values of the report. `--property initial` runs the README's first property, which builds its generator inside the body. `--seeds 1..5` and `--base REV` work as above. The number of runs is the same on every machine for a seed; only the seconds vary.
+
+## Where the time goes
+
+A profile slows the work it measures, so keep its numbers out of a report. [vernier](https://github.com/jhawthorn/vernier) samples the wall time of the scan. Install it outside the bundle and load it by path:
+
+```sh
+gem install --no-document vernier
+cd test/fixtures/library
+LIBRARY_DATABASE=../../../bench/tmp/library-200000-600000-1.sqlite3 bundle exec ruby -I"$(dirname "$(gem which vernier)")" \
+  "$(gem contents vernier | grep 'exe/vernier$')" run --output /tmp/scan.vernier.json -- \
+  ruby ../../../exe/rowshape scan Member Loan --out /tmp/prod.json --no-rule
+```
+
+Open the JSON in the Firefox Profiler, or sum it by frame.
