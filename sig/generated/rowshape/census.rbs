@@ -134,8 +134,20 @@ module Rowshape
     # @rbs return: bool
     def empty?: () -> bool
 
-    # One fact per line, in a stable order, for an agent to read.
+    # One fact per line, in a stable order, for an agent to read. The pairs
+    # that one set of rows holds are one line, which names how many other
+    # pairs echo it; all: true gives every pair a line.
+    # @rbs all: bool
     # @rbs return: Array[String]
-    def lines: () -> Array[String]
+    def lines: (?all: bool) -> Array[String]
+
+    # The pairs grouped by the shapes that hold them, or each pair alone
+    # when all, each group as one pair, its rows, and the number of other
+    # pairs in it. The pair is the one of fewest orders: an order with a
+    # nil time only echoes the nil, so a pair that names the nil itself
+    # says the most.
+    # @rbs all: bool
+    # @rbs return: Array[[Array[Feature], Integer, Integer]]
+    def groups: (bool all) -> Array[[ Array[Feature], Integer, Integer ]]
   end
 end

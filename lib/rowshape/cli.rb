@@ -12,7 +12,7 @@ module Rowshape
     USAGE = <<~TEXT #: String
       usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
              rowshape rows FILE TABLE
-             rowshape gaps PROD_FILE TEST_FILE
+             rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N]
              rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
     TEXT
@@ -70,15 +70,17 @@ module Rowshape
     end
 
     # What production has that the tests do not make. Exits 1 when there
-    # is anything, so a check can stop on it.
+    # is anything, so a check can stop on it. --all prints each pair that
+    # echoes another on a line of its own.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.gaps(args, out)
+      all = !args.delete("--all").nil?
       prod_path, test_path = two(args)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
       gaps = prod.tables.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
-      gaps.each { |gap| gap.lines.each { out.puts _1 } }
+      gaps.each { |gap| gap.lines(all:).each { out.puts _1 } }
       gaps.all?(&:empty?) ? 0 : 1
     end
 

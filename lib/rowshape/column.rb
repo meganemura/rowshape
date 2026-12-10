@@ -41,5 +41,9 @@ module Rowshape
         [first, second] if first && second && [first.name, second.name].sort != UNORDERED
       end
     end
+
+    # The name of each order feature, with the two columns it reads.
+    # @rbs return: Hash[String, Array[String]]
+    def orders = time_pairs.to_h { |first, second| [Order.name(first.name, second.name), [first.name, second.name]] }
   end
 end

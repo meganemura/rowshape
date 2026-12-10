@@ -3,7 +3,9 @@
 require "test_helper"
 
 class CensusTest < Minitest::Test
-  TABLE = Rowshape::Table.new(name: "loans", columns: %w[a b c].map { Rowshape::Column.new(name: _1, kind: :string,min: nil, max: nil, max_length: nil, listed: nil, keys: false) })
+  # Of kind other, which builds 0 for any class, so a gap's lines can
+  # build the rows of the classes drawn below.
+  TABLE = Rowshape::Table.new(name: "loans", columns: %w[a b c].map { Rowshape::Column.new(name: _1, kind: :other, min: nil, max: nil, max_length: nil, listed: nil, keys: false) })
 
   # Shapes over three columns with few classes each, so pairs repeat
   # across shapes the way they do in a real table.
@@ -42,6 +44,8 @@ class CensusTest < Minitest::Test
       assert_empty gap.features.keys & theirs.singles.keys
       (gap.features.keys.map { [_1] } + gap.pairs.keys).each { assert holds(gap.shapes, _1), "#{_1.map(&:to_s)} not shown" }
       gap.pairs.each_key { |pair| assert pair.all? { theirs.singles.key?(_1) } }
+      assert_equal gap.pairs.size, gap.lines.grep(/ candidate pair /).sum { 1 + _1[/ echoes=(\d+)\z/, 1].to_i }
+      assert_equal gap.pairs.size, gap.lines(all: true).grep(/ candidate pair /).size
     end
   end
 
@@ -49,7 +53,7 @@ class CensusTest < Minitest::Test
   # is n/a wherever the nil is: each pair of a has an echo of d, held by
   # the same shapes.
   def mirror(census)
-    table = Rowshape::Table.new(name: census.table.name, columns: census.table.columns + [column("d", :string)])
+    table = Rowshape::Table.new(name: census.table.name, columns: census.table.columns + [column("d", :other)])
     Rowshape::Census.new(table:, counts: census.counts.transform_keys { Rowshape::Shape.new(features: _1.features + [feature("d", _1.to_h.fetch("a"))]) })
   end
 
@@ -58,13 +62,34 @@ class CensusTest < Minitest::Test
   # A greedy cover that counts every echo is not this: shapes of x x x ok,
   # x y x ok, and y x x a:blank against one of x z x a:blank gave a gap
   # of 3 shapes, and of 2 once d echoed a.
-  def test_echoes_add_no_shape_to_a_cover
+  def test_echoes_add_no_shape_to_a_cover_and_no_line_to_a_gap
+    candidates = ->(gap) { gap.lines.grep(/ candidate pair /).map { _1.sub(/ echoes=\d+\z/, "") } }
     Hegel.test(test_cases: 300) do |tc|
       ours, theirs = draw_census(tc), draw_census(tc)
       assert_equal ours.cover, unmirror(mirror(ours).cover)
       gap, echoed = ours - theirs, mirror(ours) - mirror(theirs)
       assert_equal gap.shapes, unmirror(echoed.shapes)
+      assert_equal candidates.(gap), candidates.(echoed)
     end
+  end
+
+  # Four pairs that one lost and returned loan holds, three of them through
+  # an order. The line names the pair that reads no order, though another
+  # sorts first.
+  def test_the_pairs_one_set_of_rows_holds_are_one_line
+    table = Rowshape::Table.new(name: "loans", columns: [column("lost", :boolean), column("borrowed_at", :time), column("returned_at", :time)])
+    on_time = [%w[borrowed_at set], %w[returned_at set], ["borrowed_at <=> returned_at", "before"]]
+    theirs = Rowshape::Census.new(table:, counts: {
+      shape(%w[lost false], *on_time) => 3,
+      shape(%w[lost true], %w[borrowed_at set], %w[returned_at nil], ["borrowed_at <=> returned_at", "n/a"]) => 2
+    })
+    ours = Rowshape::Census.new(table:, counts: theirs.counts.merge(shape(%w[lost true], *on_time) => 1))
+    gap = ours - theirs
+    assert_equal ["loans candidate pair lost true + returned_at set rows=1 echoes=1"], gap.lines.grep(/ candidate /)
+    assert_equal [
+      "loans candidate pair borrowed_at <=> returned_at before + lost true rows=1",
+      "loans candidate pair lost true + returned_at set rows=1"
+    ], gap.lines(all: true).grep(/ candidate /)
   end
 
   def test_queries_on_a_small_census

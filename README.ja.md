@@ -42,10 +42,7 @@ loans feature renewals <min rows=1
 loans feature returned_at <=> created_at before rows=1
 loans feature returned_at <=> updated_at before rows=1
 loans feature rule renewals:greater_than_or_equal_to rows=1
-loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
-loans candidate pair lost true + returned_at set rows=1
-loans candidate pair lost true + returned_at <=> created_at after rows=1
-loans candidate pair lost true + returned_at <=> updated_at same rows=1
+loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
 loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
 loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
@@ -75,6 +72,12 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fi
   ここでは、紛失したのに返却もされた貸し出しです。
   ペアは候補であって、確かな差ではありません。
   テストが走るたびにランダムに埋める列(コードやトークン)があると、ペアは出たり消えたりします。
+- 同じ行が持つペアは 1 行にまとめます。
+  `echoes=3` は、同じ行を指すペアがほかに 3 つあることを示します。
+  ここでは、紛失した貸し出しの返却時刻と、ほかの時刻との前後です。
+  まとめた行には、前後を読む数が最も少ないペアを出します。
+  時刻が `nil` なら、その前後は `nil` を繰り返すだけだからです。
+  `gaps --all` は、ペアを 1 つずつ別の行に出します。
 - `row` の行は、1 つの形の最小の行です。
   形は貪欲法で選び、1 つの形だけが持つ特徴やペアがあれば、その形を先に選びます。
   そのため、少ない行ですべての差が見えます。
@@ -278,7 +281,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
        rowshape rows FILE TABLE
-       rowshape gaps PROD_FILE TEST_FILE
+       rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N]
        rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
 ```
@@ -320,7 +323,7 @@ members.cover                          # a few shapes, chosen greedily, that hol
 members.smallest_rows                  # {shape => row} for the cover
 members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)
-(members - Rowshape.load("test.json").table("members")).lines   # the gap lines
+(members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
 
 Rowshape::Hegel.rows(members)                                  # rows of the cover
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape

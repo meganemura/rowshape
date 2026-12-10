@@ -32,10 +32,7 @@ loans feature renewals <min rows=1
 loans feature returned_at <=> created_at before rows=1
 loans feature returned_at <=> updated_at before rows=1
 loans feature rule renewals:greater_than_or_equal_to rows=1
-loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
-loans candidate pair lost true + returned_at set rows=1
-loans candidate pair lost true + returned_at <=> created_at after rows=1
-loans candidate pair lost true + returned_at <=> updated_at same rows=1
+loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
 loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
 loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
@@ -59,6 +56,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fi
 
 - A `feature` line is certain: production holds a class of a column, or an order of two times, that no row of the tests holds. Here, a loan returned before it was borrowed, and so before the row was created. The `rule` features say what today's validations reject in those rows.
 - A `candidate pair` line names two features that both files hold, but only production holds together. Here, a lost loan that was also returned. A pair is a candidate, not a certainty: a column the tests fill at random on each run (a code, a token) makes pairs come and go.
+- The pairs that the same rows hold are one line. `echoes=3` says that three more pairs name the same rows: here, the orders of the returned time with the other times of the lost loan. The line names the pair that reads the fewest orders, because an order with a `nil` time only repeats the `nil`. `gaps --all` prints each pair on a line of its own.
 - A `row` line is the smallest row of one shape. The shapes are chosen greedily, a shape that alone holds a feature or a pair first, so that a few rows show every gap. Features and pairs that the same shapes hold count once, so the orders that repeat a `nil` time add no row. Its times keep every order of the shape. `rule=` is what today's validations say about the row: `ok`, or each `attribute:error` they report.
 
 `gaps` prints nothing and exits 0 when the tests hold every feature and pair. It exits 1 when there is a gap, so a CI job can run it.
@@ -200,7 +198,7 @@ The generator draws other values of the same class: an integer anywhere in its b
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--keys TABLE.COLUMN]...
        rowshape rows FILE TABLE
-       rowshape gaps PROD_FILE TEST_FILE
+       rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N]
        rowshape results MODEL... [--no-rule] [--keys TABLE.COLUMN]...
 ```
@@ -233,7 +231,7 @@ members.cover                          # a few shapes, chosen greedily, that hol
 members.smallest_rows                  # {shape => row} for the cover
 members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)
-(members - Rowshape.load("test.json").table("members")).lines   # the gap lines
+(members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
 
 Rowshape::Hegel.rows(members)                                  # rows of the cover
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape

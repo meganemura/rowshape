@@ -28,7 +28,8 @@ module Rowshape
     def self.rows: (Array[String] args, untyped out) -> Integer
 
     # What production has that the tests do not make. Exits 1 when there
-    # is anything, so a check can stop on it.
+    # is anything, so a check can stop on it. --all prints each pair that
+    # echoes another on a line of its own.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer

@@ -57,5 +57,9 @@ module Rowshape
     # updated_at. Derived, not stored, so a file holds each fact once.
     # @rbs return: Array[[Column, Column]]
     def time_pairs: () -> Array[[ Column, Column ]]
+
+    # The name of each order feature, with the two columns it reads.
+    # @rbs return: Hash[String, Array[String]]
+    def orders: () -> Hash[String, Array[String]]
   end
 end

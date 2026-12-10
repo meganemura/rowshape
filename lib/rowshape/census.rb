@@ -54,7 +54,7 @@ module Rowshape
       seen = pairs
       single = singles
       total = rows.to_f
-      reads = table.time_pairs.to_h { |first, second| [Order.name(first.name, second.name), [first.name, second.name]] }
+      reads = table.orders
       absent = [] #: Array[[Feature, Feature, Float]]
       single.keys.combination(2).each do |pair|
         ordered = pair.sort_by(&:to_a)
@@ -172,13 +172,33 @@ module Rowshape
     # @rbs return: bool
     def empty? = features.empty? && pairs.empty?
 
-    # One fact per line, in a stable order, for an agent to read.
+    # One fact per line, in a stable order, for an agent to read. The pairs
+    # that one set of rows holds are one line, which names how many other
+    # pairs echo it; all: true gives every pair a line.
+    # @rbs all: bool
     # @rbs return: Array[String]
-    def lines
+    def lines(all: false)
       name = census.table.name
       features.map { |feature, count| "#{name} feature #{feature} rows=#{count}" } +
-        pairs.map { |pair, count| "#{name} candidate pair #{pair.join(" + ")} rows=#{count}" } +
+        groups(all).map { |pair, count, echoes| "#{name} candidate pair #{pair.join(" + ")} rows=#{count}#{" echoes=#{echoes}" if echoes.positive?}" } +
         shapes.map { |shape| "#{name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}" }
+    end
+
+    # The pairs grouped by the shapes that hold them, or each pair alone
+    # when all, each group as one pair, its rows, and the number of other
+    # pairs in it. The pair is the one of fewest orders: an order with a
+    # nil time only echoes the nil, so a pair that names the nil itself
+    # says the most.
+    # @rbs all: bool
+    # @rbs return: Array[[Array[Feature], Integer, Integer]]
+    def groups(all)
+      holders = census.holders
+      orders = census.table.orders
+      groups = pairs.keys.group_by { all ? _1 : holders.fetch(_1) }.values.map do |group|
+        pair = group.sort_by { |features| [features.count { orders.key?(_1.column) }, features.map(&:to_a)] }.fetch(0)
+        [pair, pairs.fetch(pair), group.size - 1] #: [Array[Feature], Integer, Integer]
+      end
+      groups.sort_by { |pair, _, _| pair.map(&:to_a) }
     end
   end
 end

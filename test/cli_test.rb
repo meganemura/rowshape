@@ -61,10 +61,7 @@ class CLITest < Minitest::Test
       loans feature returned_at <=> created_at before rows=1
       loans feature returned_at <=> updated_at before rows=1
       loans feature rule renewals:greater_than_or_equal_to rows=1
-      loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
-      loans candidate pair lost true + returned_at set rows=1
-      loans candidate pair lost true + returned_at <=> created_at after rows=1
-      loans candidate pair lost true + returned_at <=> updated_at same rows=1
+      loans candidate pair lost true + returned_at set rows=1 echoes=3
       loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
       loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
       loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
@@ -84,6 +81,15 @@ class CLITest < Minitest::Test
       members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
       members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
       members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+    TEXT
+
+    out, err, status = rowshape("gaps", prod, now, "--all")
+    assert_equal [1, ""], [status, err]
+    assert_equal <<~TEXT, out.lines.grep(/ candidate /).join
+      loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
+      loans candidate pair lost true + returned_at set rows=1
+      loans candidate pair lost true + returned_at <=> created_at after rows=1
+      loans candidate pair lost true + returned_at <=> updated_at same rows=1
     TEXT
   end
 
