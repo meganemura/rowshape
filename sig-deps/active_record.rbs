@@ -1,0 +1,21 @@
+# The parts of ActiveRecord and ActiveModel that lib/rowshape/source/active_record.rb
+# names. The host app supplies them at runtime, and lib/ treats every model,
+# column, and validator it reads as untyped, so these declare names only.
+module ActiveRecord
+  class Base
+    def self.while_preventing_writes: [T] () { () -> T } -> T
+  end
+end
+
+module ActiveModel
+  module Validations
+    class NumericalityValidator
+    end
+
+    class LengthValidator
+    end
+
+    class InclusionValidator
+    end
+  end
+end

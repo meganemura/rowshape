@@ -1,0 +1,65 @@
+# Generated from lib/rowshape/source/active_record.rb with RBS::Inline
+
+module Rowshape
+  module Source
+    # The one code that touches ActiveRecord. It reads a model's columns and
+    # validators into a Table, and its rows in id order, in batches, with
+    # writes refused. It requires nothing: the host app has loaded
+    # ActiveRecord already.
+    module ActiveRecord
+      # A column every row fills the same way says nothing about its shape.
+      HOUSEKEEPING: Array[String]
+
+      TIMES: Array[Symbol]
+
+      # @rbs model: untyped
+      # @rbs return: Table
+      def self.table: (untyped model) -> Table
+
+      # Each row of +model+ in id order, as {table:, id:, key:} with key the
+      # result of +function+ on the record. A tool that compares the copy
+      # before and after a change reads the same stream with its own
+      # function.
+      # @rbs model: untyped
+      # @rbs function: ^(untyped) -> untyped
+      # @rbs &block: (Hash[Symbol, untyped]) -> void
+      # @rbs return: void
+      def self.each_result: (untyped model, ^(untyped) -> untyped function) { (Hash[Symbol, untyped]) -> void } -> void
+
+      # @rbs model: untyped
+      # @rbs column: untyped
+      # @rbs references: Array[String]
+      # @rbs return: Column
+      def self.column: (untyped model, untyped column, Array[String] references) -> Column
+
+      # @rbs column: untyped
+      # @rbs name: String
+      # @rbs references: Array[String]
+      # @rbs return: Symbol
+      def self.kind: (untyped column, String name, Array[String] references) -> Symbol
+
+      # The tightest bounds the numericality validators state as numbers. A
+      # bound given as a method or a lambda is left out: it is not a fact
+      # of the code until it runs.
+      # @rbs validators: Array[untyped]
+      # @rbs return: [Integer?, Integer?]
+      def self.bounds: (Array[untyped] validators) -> [ Integer?, Integer? ]
+
+      # @rbs validators: Array[untyped]
+      # @rbs return: Integer?
+      def self.max_length: (Array[untyped] validators) -> Integer?
+
+      # The values the code lists for a string column: an enum's stored
+      # values, or an inclusion validator's array.
+      # @rbs model: untyped
+      # @rbs name: String
+      # @rbs validators: Array[untyped]
+      # @rbs return: Array[String]?
+      def self.listed: (untyped model, String name, Array[untyped] validators) -> Array[String]?
+
+      # @rbs value: untyped
+      # @rbs return: bool
+      def self.number?: (untyped value) -> bool
+    end
+  end
+end

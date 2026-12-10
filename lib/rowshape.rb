@@ -9,6 +9,8 @@ require_relative "rowshape/kinds"
 require_relative "rowshape/shape"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
+require_relative "rowshape/features"
+require_relative "rowshape/source/active_record"
 
 # Reads the rows of a production copy into shapes, features that hold no
 # value, and gives a test suite the few shapes that cover every pair of
@@ -16,6 +18,34 @@ require_relative "rowshape/shape_file"
 # the shapes production has that the tests do not make.
 module Rowshape
   class Error < StandardError; end
+
+  # Reads each model's rows, inside the app that holds the copy, into a
+  # shape file. Each row becomes its shape, and only the count of each
+  # shape is kept.
+  # @rbs models: Array[untyped]
+  # @rbs rule: bool
+  # @rbs return: ShapeFile
+  def self.scan(models, rule: true)
+    tables = models.to_h do |model|
+      table = Source::ActiveRecord.table(model)
+      counts = Hash.new(0) #: Hash[Shape, Integer]
+      Source::ActiveRecord.each_result(model, features(table, rule:)) { counts[Shape.new(features: _1[:key])] += 1 }
+      [table.name, Census.new(table:, counts: counts.to_h)]
+    end
+    ShapeFile.new(tables:)
+  end
+
+  # The feature functions of a table as one function of a record.
+  # @rbs table: Table
+  # @rbs rule: bool
+  # @rbs return: ^(Features::_Record) -> Array[Feature]
+  def self.features(table, rule: true)
+    raise Error, "#{table.name} has a column named rule, the name of the rule feature; scan it with rule: false" if rule && table.column(Feature::RULE)
+
+    functions = [Features::Columns.new(table)] #: Array[Features::_Function]
+    functions << Features::Rule.new(table) if rule
+    ->(record) { functions.flat_map { _1.call(record) } }
+  end
 
   # @rbs path: String
   # @rbs return: ShapeFile
