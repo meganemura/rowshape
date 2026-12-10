@@ -13,6 +13,18 @@ class LibraryTest < Minitest::Test
 
   def gap_lines(prod, now) = prod.tables.keys.sort.flat_map { (prod.table(_1) - now.table(_1)).lines }
 
+  # The shape file of the copy is the same, byte for byte, on SQLite,
+  # Postgres, and MySQL: legacy! leaves only rows every database holds.
+  # The JSON column keeps its keys, so a key or a type that a database
+  # changed would show. The file was written on SQLite, and each
+  # database's CI job compares its own scan with it.
+  EXPECTED = File.expand_path("fixtures/library/expected.json", __dir__)
+
+  def test_the_copy_gives_the_same_shape_file_on_every_database
+    Library.legacy!
+    assert_equal File.read(EXPECTED, encoding: "UTF-8"), Rowshape.scan([Member, Loan], keys: ["members.preferences"]).to_json
+  end
+
   def test_the_gaps_of_a_copy_with_rows_older_code_left
     now = Rowshape.scan([Member, Loan])
     Library.legacy!
