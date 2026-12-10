@@ -115,7 +115,7 @@ The kind of a column comes from its type and its declarations in the model. Each
 | Kind | Columns | Classes | Smallest value |
 | --- | --- | --- | --- |
 | reference | a `belongs_to` foreign key, or a name that ends in `_id` | `nil`, `set` | `1` |
-| time | datetime, date, time, timestamp | `nil`, `set` | 2000-01-01 00:00:00 UTC |
+| time | datetime, date, time, timestamp | `nil`, `set`, `not time` | 2000-01-01 00:00:00 UTC, or `x` |
 | boolean | boolean | `true`, `false`, `nil` | the value |
 | integer with bounds | a numericality validator with literal numbers | `<min`, `min`, `in`, `max`, `>max`, `nil`, `not integer` | the value nearest 0 |
 | integer | no bounds | `neg`, `0`, `1`, `2+`, `nil`, `not integer` | the value nearest 0 |
@@ -124,6 +124,7 @@ The kind of a column comes from its type and its declarations in the model. Each
 | other | float, decimal, JSON, binary, and the rest | `nil`, `set` | `0` |
 
 - The kinds of character in a string are `space`, `digit`, `ascii`, `ja` (hiragana, katakana, kanji), and `other`, read from the value with its padding stripped. `MAX` is the length validator's `maximum` or `is`.
+- A time is `not time` when the stored value reads as no time, such as a word, an empty string, or MySQL's zero date. SQLite stores any value in a datetime column, and an import can leave one.
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
 - `created_at`, `updated_at`, and the primary key are left out.
@@ -135,7 +136,7 @@ The generator draws other values of the same class: an integer anywhere in its b
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "tables": {
     "members": {
       "columns": [

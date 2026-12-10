@@ -9,4 +9,6 @@ First version. rowshape reads a production copy into a file of row shapes that h
 - `rowshape gaps PROD_FILE TEST_FILE` prints the features only production holds, the pairs only production holds together (as candidates), and the smallest rows that show them, and exits 1 when there is a gap.
 - `rowshape rows FILE TABLE` prints the smallest row of each shape in the cover, the few shapes that hold every pair of features. `rowshape absent FILE TABLE` prints pairs of common features that never occur together. `rowshape results MODEL...` prints each row's features as JSON Lines, keyed by id.
 - `Rowshape::Hegel.rows(census)`, after `require "rowshape/hegel"`, is a hegeltest generator of rows inside the shapes, which shrinks a failure to the simplest shape that fails.
+- A time column's value that reads as no time (a word, an empty string, MySQL's zero date) has the class `not time`.
+- The shape file is version 2. Its classes mean more than version 1's did, so `Rowshape.load` refuses a version 1 file: scan again.
 - Ruby 3.3 or later.

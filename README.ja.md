@@ -145,7 +145,7 @@ $ rowshape rows prod.json loans
 | 種類 | 列 | 分類 | 最小の値 |
 | --- | --- | --- | --- |
 | reference | `belongs_to` の外部キー、または `_id` で終わる名前 | `nil`、`set` | `1` |
-| time | datetime、date、time、timestamp | `nil`、`set` | 2000-01-01 00:00:00 UTC |
+| time | datetime、date、time、timestamp | `nil`、`set`、`not time` | 2000-01-01 00:00:00 UTC、または `x` |
 | boolean | boolean | `true`、`false`、`nil` | その値 |
 | 範囲のある integer | リテラルの数を書いた numericality バリデーション | `<min`、`min`、`in`、`max`、`>max`、`nil`、`not integer` | 0 にいちばん近い値 |
 | integer | 範囲なし | `neg`、`0`、`1`、`2+`、`nil`、`not integer` | 0 にいちばん近い値 |
@@ -156,6 +156,9 @@ $ rowshape rows prod.json loans
 - 文字列の文字の種類は `space`、`digit`、`ascii`、`ja`(ひらがな、カタカナ、漢字)、`other` です。
   前後の空白を除いた値から読みます。
   `MAX` は length バリデーションの `maximum` か `is` です。
+- 保存された値が時刻として読めないとき、時刻は `not time` になります。
+  単語、空の文字列、MySQL のゼロの日付などです。
+  SQLite は datetime の列にどんな値でも保存し、取り込みがそうした値を残すことがあります。
 - boolean は ActiveModel と同じように読みます。
   `0`、`"0"`、`"f"`、`"false"`、`"off"` は false です。
 - メソッドやラムダで書いた範囲は、範囲として扱いません。
@@ -173,7 +176,7 @@ $ rowshape rows prod.json loans
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "tables": {
     "members": {
       "columns": [

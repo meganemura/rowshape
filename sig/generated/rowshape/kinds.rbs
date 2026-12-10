@@ -57,9 +57,16 @@ module Rowshape
       def self.build: (Column column, String klass, _Choices choose) -> Integer
     end
 
-    # A date or a time. Only whether it is there.
+    # A date or a time: whether it is there, and whether it reads as a time.
     module Moment
       EPOCH: ::Time
+
+      # SQLite stores any value in a datetime column, and an import can
+      # leave one that no reader takes for a time: a word, an empty
+      # string, MySQL's zero date.
+      NOT_TIME: String
+
+      WORDS: Array[String]
 
       # @rbs column: Column
       # @rbs raw: untyped
@@ -69,8 +76,21 @@ module Rowshape
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
-      # @rbs return: ::Time
-      def self.build: (Column column, String klass, _Choices choose) -> ::Time
+      # @rbs return: ::Time | String
+      def self.build: (Column column, String klass, _Choices choose) -> (::Time | String)
+
+      # The instant a stored value stands for, or nil when it reads as no
+      # time. A driver hands a time over as a Time, a Date, or the text the
+      # database holds; text without an offset is UTC, as ActiveRecord
+      # writes it, and a time of day falls on the first day of 2000, as
+      # ActiveRecord reads one.
+      # @rbs raw: untyped
+      # @rbs return: ::Time?
+      def self.at: (untyped raw) -> ::Time?
+
+      # @rbs text: String
+      # @rbs return: ::Time?
+      def self.parse: (String text) -> ::Time?
     end
 
     # A driver hands a boolean over as true, 1, or "t" before ActiveRecord

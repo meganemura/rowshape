@@ -55,20 +55,61 @@ module Rowshape
       def self.build(column, klass, choose) = choose.integer(1, HIGH)
     end
 
-    # A date or a time. Only whether it is there.
+    # A date or a time: whether it is there, and whether it reads as a time.
     module Moment
       EPOCH = ::Time.utc(2000, 1, 1) #: ::Time
+      # SQLite stores any value in a datetime column, and an import can
+      # leave one that no reader takes for a time: a word, an empty
+      # string, MySQL's zero date.
+      NOT_TIME = "not time" #: String
+      WORDS = ["x", "0000-00-00 00:00:00"].freeze #: Array[String]
 
       # @rbs column: Column
       # @rbs raw: untyped
       # @rbs return: String
-      def self.classify(column, raw) = SET
+      def self.classify(column, raw) = at(raw) ? SET : NOT_TIME
 
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
-      # @rbs return: ::Time
-      def self.build(column, klass, choose) = EPOCH + choose.integer(0, HIGH)
+      # @rbs return: ::Time | String
+      def self.build(column, klass, choose)
+        return choose.pick(WORDS) if klass == NOT_TIME
+
+        EPOCH + choose.integer(0, HIGH)
+      end
+
+      # The instant a stored value stands for, or nil when it reads as no
+      # time. A driver hands a time over as a Time, a Date, or the text the
+      # database holds; text without an offset is UTC, as ActiveRecord
+      # writes it, and a time of day falls on the first day of 2000, as
+      # ActiveRecord reads one.
+      # @rbs raw: untyped
+      # @rbs return: ::Time?
+      def self.at(raw)
+        case raw
+        when ::String then parse(raw)
+        when ::DateTime then raw.to_time
+        when ::Date then ::Time.utc(raw.year, raw.month, raw.day)
+        else raw.respond_to?(:to_time) ? raw.to_time : nil
+        end
+      end
+
+      # @rbs text: String
+      # @rbs return: ::Time?
+      def self.parse(text)
+        parts = ::Date._parse(text)
+        parts = {year: 2000, mon: 1, mday: 1, **parts} if parts.slice(:year, :mon, :mday).empty? && parts[:hour]
+        year, month, mday = parts[:year], parts[:mon], parts[:mday]
+        return unless year && month && mday
+
+        second = parts.fetch(:sec, 0) + parts.fetch(:sec_fraction, 0)
+        ::Time.utc(year, month, mday, parts.fetch(:hour, 0), parts.fetch(:min, 0), second) - parts.fetch(:offset, 0)
+      rescue ArgumentError, RangeError
+        # Date._parse refuses text over 128 characters, and Time.utc a
+        # month or a day out of range, such as the zero date's.
+        nil
+      end
     end
 
     # A driver hands a boolean over as true, 1, or "t" before ActiveRecord

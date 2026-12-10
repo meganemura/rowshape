@@ -26,7 +26,7 @@ class ShapeFileTest < Minitest::Test
     census = Rowshape::Census.new(table:, counts: {shape(%w[renewals in], ["title", "len 2+ [ascii]"]) => 12, shape(%w[renewals <min], ["title", "len 1 [ja]"]) => 2})
     assert_equal <<~JSON, Rowshape::ShapeFile.new(tables: {"loans" => census}).to_json
       {
-        "version": 1,
+        "version": 2,
         "tables": {
           "loans": {
             "columns": [
@@ -44,9 +44,9 @@ class ShapeFileTest < Minitest::Test
   end
 
   def test_a_file_of_another_kind_is_refused
-    assert_equal "not a rowshape file: version 2, expected 1", assert_raises(Rowshape::Error) { Rowshape::ShapeFile.parse('{"version":2}') }.message
+    assert_equal "not a rowshape file: version 1, expected 2", assert_raises(Rowshape::Error) { Rowshape::ShapeFile.parse(%q({"version":1})) }.message
     assert_equal "column a has an unknown kind money", assert_raises(Rowshape::Error) {
-      Rowshape::ShapeFile.parse('{"version":1,"tables":{"t":{"columns":[{"name":"a","kind":"money","min":null,"max":null,"max_length":null,"listed":null}],"shapes":[]}}}')
+      Rowshape::ShapeFile.parse(%q({"version":2,"tables":{"t":{"columns":[{"name":"a","kind":"money","min":null,"max":null,"max_length":null,"listed":null}],"shapes":[]}}}))
     }.message
   end
 end

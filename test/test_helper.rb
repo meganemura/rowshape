@@ -58,7 +58,21 @@ module Draw
       tc.draw(one_of(integers(min_value: -2**40, max_value: 2**40), sampled_from([0, 1, 2, -1, column.min, column.max].compact), sampled_from(["x", "12", " 3", "1.5"])))
     in { kind: :string } then string(tc)
     in { kind: :boolean } then tc.draw(sampled_from([true, false, 1, 0, "t", "f", "1", "0"]))
+    in { kind: :time } then time(tc)
     else tc.draw(one_of(integers, text(max_size: 5)))
+    end
+  end
+
+  # A few instants half a day apart, so two draws often meet, in each form
+  # a driver hands one over, and stored values that read as no time.
+  def self.time(tc)
+    at = Time.utc(2026, 1, 1) + tc.draw(integers(min_value: 0, max_value: 3)) * 43_200
+    case tc.draw(integers(min_value: 0, max_value: 4))
+    when 0 then at
+    when 1 then at.strftime("%Y-%m-%d %H:%M:%S.%6N")
+    when 2 then at.getlocal("+09:00").iso8601
+    when 3 then at.to_date
+    else tc.draw(sampled_from(["x", "", "0000-00-00 00:00:00", "2026-13-40", 7]))
     end
   end
 

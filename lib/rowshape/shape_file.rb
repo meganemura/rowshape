@@ -12,7 +12,7 @@ module Rowshape
   )
 
   class ShapeFile
-    VERSION = 1 #: Integer
+    VERSION = 2 #: Integer
     # A count under FLOOR is written as 1: a shape that few rows have can
     # point at one person.
     FLOOR = 5 #: Integer

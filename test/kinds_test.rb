@@ -61,6 +61,16 @@ class KindsTest < Minitest::Test
     assert_equal ["set", 0], [Rowshape::Kinds.classify(column("price", :other), 1.5), Rowshape::Kinds.smallest(column("price", :other), "set")]
   end
 
+  def test_a_stored_value_that_reads_as_no_time_has_a_class_of_its_own
+    opened = column("opened_at", :time)
+    assert_equal(
+      ["set", "set", "set", "set", "set", "not time", "not time", "not time", "not time"],
+      ["2026-12-10 14:45:01.123456", "2026-12-10T14:45:01+09:00", "12:34:56", Time.utc(2026, 12, 10), Date.new(2026, 12, 10), "x", "", "0000-00-00 00:00:00", 7]
+        .map { Rowshape::Kinds.classify(opened, _1) }
+    )
+    assert_equal "x", Rowshape::Kinds.smallest(opened, "not time")
+  end
+
   def test_a_class_the_column_cannot_hold_names_the_column
     error = assert_raises(Rowshape::Error) { Rowshape::Kinds.smallest(column("desks", :integer), "<min") }
     assert_equal "desks has no bound for <min", error.message
