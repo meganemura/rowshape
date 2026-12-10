@@ -1,0 +1,47 @@
+# Generated from lib/rowshape/column.rb with RBS::Inline
+
+module Rowshape
+  # One column of a table as the code declares it. The bounds, the length
+  # limit, and the list of values come from the model's validators, so they
+  # are facts of the code, never of the data.
+  class Column < Data
+    attr_reader name(): String
+
+    attr_reader kind(): Symbol
+
+    attr_reader min(): Integer?
+
+    attr_reader max(): Integer?
+
+    attr_reader max_length(): Integer?
+
+    attr_reader listed(): Array[String]?
+
+    def self.new: (String name, Symbol kind, Integer? min, Integer? max, Integer? max_length, Array[String]? listed) -> instance
+                | (name: String, kind: Symbol, min: Integer?, max: Integer?, max_length: Integer?, listed: Array[String]?) -> instance
+
+    def self.members: () -> [ :name, :kind, :min, :max, :max_length, :listed ]
+
+    def members: () -> [ :name, :kind, :min, :max, :max_length, :listed ]
+  end
+
+  # A table and the columns its shapes describe.
+  class Table < Data
+    attr_reader name(): String
+
+    attr_reader columns(): Array[Column]
+
+    def self.new: (String name, Array[Column] columns) -> instance
+                | (name: String, columns: Array[Column]) -> instance
+
+    def self.members: () -> [ :name, :columns ]
+
+    def members: () -> [ :name, :columns ]
+  end
+
+  class Table
+    # @rbs name: String
+    # @rbs return: Column?
+    def column: (String name) -> Column?
+  end
+end

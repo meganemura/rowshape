@@ -1,0 +1,351 @@
+# rbs_inline: enabled
+# frozen_string_literal: true
+
+module Rowshape
+  # The classes a column's value falls into, one entry per column kind. Each
+  # entry owns both directions: classify reads a stored value into a class,
+  # and build makes a value of a class from a stream of choices. The smallest
+  # value of a class is build with every choice at its least, and the
+  # hegeltest generator is build with every choice drawn, so a value from
+  # either falls back into its class by the code that defined the class.
+  module Kinds
+    # @rbs!
+    #   interface _Choices
+    #     def integer: (Integer low, Integer high) -> Integer
+    #     def pick: [T] (Array[T] list) -> T
+    #   end
+    #
+    #   interface _Entry
+    #     def classify: (Column column, untyped raw) -> String
+    #     def build: (Column column, String klass, _Choices choose) -> untyped
+    #   end
+
+    NIL = "nil" #: String
+    SET = "set" #: String
+
+    # The open end of a band stops at the range of a 4-byte integer, the
+    # smallest integer column ActiveRecord makes, so a drawn value fits the
+    # column it is drawn for.
+    LOW = -2**31 #: Integer
+    HIGH = 2**31 - 1 #: Integer
+
+    # The choice a shrink ends at: the integer nearest zero, the first of a
+    # list. Hegel shrinks its draws toward the same choices.
+    module Least
+      # @rbs low: Integer
+      # @rbs high: Integer
+      # @rbs return: Integer
+      def self.integer(low, high) = 0.clamp(low, high)
+
+      #: [T] (Array[T] list) -> T
+      def self.pick(list) = list.fetch(0)
+    end
+
+    # A value that means nothing outside the database: the id of another row.
+    module Reference
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw) = SET
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: Integer
+      def self.build(column, klass, choose) = choose.integer(1, HIGH)
+    end
+
+    # A date or a time. Only whether it is there.
+    module Moment
+      EPOCH = ::Time.utc(2000, 1, 1) #: ::Time
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw) = SET
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: ::Time
+      def self.build(column, klass, choose) = EPOCH + choose.integer(0, HIGH)
+    end
+
+    # A driver hands a boolean over as true, 1, or "t" before ActiveRecord
+    # casts it, so the stored value is read the way ActiveModel reads it.
+    module Flag
+      FALSE = [false, 0, "0", "f", "F", "false", "FALSE", "off", "OFF"].freeze #: Array[untyped]
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw) = FALSE.include?(raw) ? "false" : "true"
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: bool
+      def self.build(column, klass, choose) = klass == "true"
+    end
+
+    # An integer against the bounds its validators declare, or against 0, 1,
+    # and 2 when it has none.
+    module Number
+      # SQLite stores any value in an integer column, and such a row is one
+      # an older import may have left.
+      NOT_INTEGER = "not integer" #: String
+      WORDS = ["x", "1.5", "one"].freeze #: Array[String]
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw)
+        value = raw.is_a?(::Integer) ? raw : Integer(raw.to_s, exception: false)
+        return NOT_INTEGER unless value
+
+        min, max = column.min, column.max
+        return "<min" if min && value < min
+        return ">max" if max && value > max
+        return "min" if min && value == min
+        return "max" if max && value == max
+        return "in" if min || max
+
+        return "neg" if value.negative?
+
+        value < 2 ? value.to_s : "2+"
+      end
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: Integer | String
+      def self.build(column, klass, choose)
+        return choose.pick(WORDS) if klass == NOT_INTEGER
+
+        low, high = band(column, klass)
+        choose.integer(low, high)
+      end
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: [Integer, Integer]
+      def self.band(column, klass)
+        min, max = column.min, column.max
+        case klass
+        when "<min"
+          top = bound(min, column, klass) - 1
+          [[LOW, top].min, top]
+        when ">max"
+          bottom = bound(max, column, klass) + 1
+          [bottom, [HIGH, bottom].max]
+        when "min" then exactly(bound(min, column, klass))
+        when "max" then exactly(bound(max, column, klass))
+        when "in"
+          [min ? min + 1 : [LOW, bound(max, column, klass) - 1].min, max ? max - 1 : [HIGH, bound(min, column, klass) + 1].max]
+        when "neg" then [LOW, -1]
+        when "2+" then [2, HIGH]
+        else exactly(Kinds.whole(klass, column))
+        end
+      end
+
+      # @rbs value: Integer
+      # @rbs return: [Integer, Integer]
+      def self.exactly(value) = [value, value]
+
+      # A class names a bound only when the column has it. A file edited by
+      # hand can break that, and the error names the column.
+      # @rbs value: Integer?
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: Integer
+      def self.bound(value, column, klass)
+        value || raise(Error, "#{column.name} has no bound for #{klass}")
+      end
+    end
+
+    # A string by its length band, the kinds of character it holds, and
+    # whether whitespace pads it. A value is never a class: two names of six
+    # acts would put the names in the file.
+    module Text
+      CHARACTERS = {
+        "space" => /\s/,
+        "digit" => /[0-9]/,
+        "ascii" => %r{[!-/:-~]},
+        "ja" => /[\p{Hiragana}\p{Katakana}\p{Han}ー]/
+      }.freeze #: Hash[String, Regexp]
+
+      # The first character of each alphabet is the smallest of its kind.
+      ALPHABET = {
+        "space" => [" ", "\t", "\n"],
+        "digit" => ("0".."9").to_a,
+        "ascii" => [*"a".."z", *"A".."Z", *%w[! " # $ % & ' ( ) * + , - . / : ; < = > ? @ [ \\ ] ^ _ ` { | } ~]],
+        "ja" => "あいうえおかきくけこアイウエオー日本語漢字".chars,
+        "other" => "éüñßΩЖ한".chars
+      }.freeze #: Hash[String, Array[String]]
+
+      # How far past its least length a drawn string can run when the band
+      # has no upper end.
+      SPAN = 32 #: Integer
+      SHAPE = /\Alen (?<band>\S+) \[(?<kinds>[^\]]*)\](?<pad> pad)?\z/ #: Regexp
+      NOT_UTF8 = "not utf-8" #: String
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw)
+        text = raw.to_s
+        text = text.dup.force_encoding(Encoding::UTF_8) if text.encoding == Encoding::BINARY
+        # A string that is not UTF-8 would stop the scan at the first
+        # character test, and a broken import is a shape worth keeping.
+        return NOT_UTF8 unless text.valid_encoding?
+        return "empty" if text.empty?
+
+        max = column.max_length
+        length = max && text.length > max ? ">#{max}" : (text.length == 1 ? "1" : "2+")
+        stripped = text.strip
+        kinds = stripped.each_char.map { |char| CHARACTERS.find { |_, pattern| char.match?(pattern) }&.first || "other" }.uniq.sort
+        "len #{length} [#{kinds.join(" ")}]#{" pad" if text != stripped}"
+      end
+
+      # Every choice at its least gives the shortest string of the class:
+      # one character of each kind, one inner space between two of them,
+      # and one trailing space for a pad.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: String
+      def self.build(column, klass, choose)
+        return "" if klass == "empty"
+        return "\xFF".dup.force_encoding(Encoding::UTF_8) * choose.integer(1, SPAN) if klass == NOT_UTF8
+
+        match = SHAPE.match(klass) or raise Error, "#{column.name} has no string class #{klass}"
+        band, kinds, pad = match[:band].to_s, match[:kinds].to_s.split, !match[:pad].nil?
+        visible = kinds - ["space"]
+        inner = kinds.include?("space")
+        twice = inner && visible.size == 1
+        least = visible.empty? ? 1 : visible.size + (twice ? 2 : (inner ? 1 : 0)) + (pad ? 1 : 0)
+        low, high = lengths(band, least, column)
+        raise Error, "no value of #{column.name} is #{klass}" if low > high
+
+        length = choose.integer(low, high)
+        return spaces(length, choose) if visible.empty?
+
+        # The length past the least goes to the pad, then to the inner
+        # space, then to more characters of the kinds the class holds.
+        spare = length - least
+        more_pad = pad ? choose.integer(0, spare) : 0
+        spare -= more_pad
+        more_gap = inner ? choose.integer(0, spare) : 0
+        spare -= more_gap
+        pads = pad ? 1 + more_pad : 0
+        gaps = inner ? 1 + more_gap : 0
+        letters = visible + (twice ? visible : []) + Array.new(spare) { choose.pick(visible) }
+        chars = letters.map { |kind| choose.pick(ALPHABET.fetch(kind)) }
+        lead = choose.integer(0, pads)
+        spaces(lead, choose) + chars.fetch(0) + spaces(gaps, choose) + chars.drop(1).join + spaces(pads - lead, choose)
+      end
+
+      # @rbs band: String
+      # @rbs least: Integer
+      # @rbs column: Column
+      # @rbs return: [Integer, Integer]
+      def self.lengths(band, least, column)
+        case band
+        when "1" then [[1, least].max, 1]
+        when "2+"
+          low = [2, least].max
+          [low, column.max_length || low + SPAN]
+        else
+          low = [Kinds.whole(band.delete_prefix(">"), column) + 1, least].max
+          [low, low + SPAN]
+        end
+      end
+
+      # @rbs count: Integer
+      # @rbs choose: _Choices
+      # @rbs return: String
+      def self.spaces(count, choose) = Array.new(count) { choose.pick(ALPHABET.fetch("space")) }.join
+    end
+
+    # A string column whose values the code lists (an enum, an inclusion
+    # validator). Only here does a value become a class, and only a value
+    # the code declares.
+    module Listed
+      NOT_LISTED = "not listed" #: String
+      LETTERS = [*"a".."z"].freeze #: Array[String]
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw) = list(column).include?(raw.to_s) ? "=#{raw}" : NOT_LISTED
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: String
+      def self.build(column, klass, choose)
+        return klass.delete_prefix("=") if klass.start_with?("=")
+
+        word = Array.new(choose.integer(1, 8)) { choose.pick(LETTERS) }.join
+        word += "x" while list(column).include?(word)
+        word
+      end
+
+      # @rbs column: Column
+      # @rbs return: Array[String]
+      def self.list(column) = column.listed || []
+    end
+
+    # Any other type (a float, a decimal, JSON, binary). rowshape does not
+    # know its values, so only whether it is there. Its smallest value is 0,
+    # which a test replaces where the type needs another.
+    module Opaque
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify(column, raw) = SET
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: Integer
+      def self.build(column, klass, choose) = 0
+    end
+
+    ENTRIES = {
+      reference: Reference,
+      time: Moment,
+      boolean: Flag,
+      integer: Number,
+      string: Text,
+      other: Opaque
+    }.freeze #: Hash[Symbol, _Entry]
+
+    # @rbs column: Column
+    # @rbs return: _Entry
+    def self.entry(column) = column.listed ? Listed : ENTRIES.fetch(column.kind)
+
+    # @rbs column: Column
+    # @rbs raw: untyped
+    # @rbs return: String
+    def self.classify(column, raw) = raw.nil? ? NIL : entry(column).classify(column, raw)
+
+    # @rbs column: Column
+    # @rbs klass: String
+    # @rbs choose: _Choices
+    # @rbs return: untyped
+    def self.build(column, klass, choose) = klass == NIL ? nil : entry(column).build(column, klass, choose)
+
+    # @rbs column: Column
+    # @rbs klass: String
+    # @rbs return: untyped
+    def self.smallest(column, klass) = build(column, klass, Least)
+
+    # @rbs text: String
+    # @rbs column: Column
+    # @rbs return: Integer
+    def self.whole(text, column)
+      Integer(text, exception: false) || raise(Error, "#{column.name} has no class #{text}")
+    end
+  end
+end

@@ -1,0 +1,59 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+class KindsTest < Minitest::Test
+  def test_the_smallest_value_of_a_class_falls_back_into_it
+    Hegel.test(test_cases: 500) do |tc|
+      column = Draw.column(tc)
+      klass = Rowshape::Kinds.classify(column, Draw.raw(tc, column))
+      smallest = Rowshape::Kinds.smallest(column, klass)
+      assert_equal klass, Rowshape::Kinds.classify(column, smallest), "#{column.inspect} smallest #{smallest.inspect}"
+    end
+  end
+
+  def test_string_classes
+    name = column("name", :string, max_length: 40)
+    assert_equal(
+      ["empty", "len 1 [ascii]", "len 2+ [digit ja]", "len 2+ [ascii digit space]", "len >40 [ja]", "len 2+ [ja] pad", "len 1 [] pad", "len 2+ [ascii other]", "not utf-8"],
+      ["", "a", "0あ", "Sora 2", "と" * 55, "あ ", " ", "a\0é", "\xFF"].map { Rowshape::Kinds.classify(name, _1) }
+    )
+  end
+
+  def test_smallest_strings
+    name = column("name", :string, max_length: 40)
+    assert_equal(
+      ["", "a", "0あ", "a 0", "あ" * 41, "あ ", " ", "aé"],
+      ["empty", "len 1 [ascii]", "len 2+ [digit ja]", "len 2+ [ascii digit space]", "len >40 [ja]", "len 2+ [ja] pad", "len 1 [] pad", "len 2+ [ascii other]"]
+        .map { Rowshape::Kinds.smallest(name, _1) }
+    )
+  end
+
+  def test_integer_classes_and_their_smallest_values
+    bounded = column("judges", :integer, min: 1, max: 20)
+    open = column("version", :integer)
+    assert_equal ["<min", "min", "in", "max", ">max", "nil", "not integer"], [-3, 1, 7, 20, 21, nil, "x"].map { Rowshape::Kinds.classify(bounded, _1) }
+    assert_equal [0, 1, 2, 20, 21, nil, "x"], ["<min", "min", "in", "max", ">max", "nil", "not integer"].map { Rowshape::Kinds.smallest(bounded, _1) }
+    assert_equal ["neg", "0", "1", "2+"], [-5, 0, 1, 9].map { Rowshape::Kinds.classify(open, _1) }
+    assert_equal [-1, 0, 1, 2], ["neg", "0", "1", "2+"].map { Rowshape::Kinds.smallest(open, _1) }
+  end
+
+  def test_a_value_is_a_class_only_where_the_code_lists_it
+    phase = column("phase", :string, listed: %w[lobby final])
+    assert_equal ["=lobby", "not listed", "nil"], ["lobby", "draft", nil].map { Rowshape::Kinds.classify(phase, _1) }
+    assert_equal "a", Rowshape::Kinds.smallest(phase, "not listed")
+    assert_equal "ax", Rowshape::Kinds.smallest(column("grade", :string, listed: %w[a b]), "not listed")
+  end
+
+  def test_the_other_kinds
+    assert_equal ["set", 1], [Rowshape::Kinds.classify(column("room_id", :reference), 812), Rowshape::Kinds.smallest(column("room_id", :reference), "set")]
+    assert_equal Time.utc(2000, 1, 1), Rowshape::Kinds.smallest(column("opened_at", :time), "set")
+    assert_equal ["true", "false", "true", "false"], [true, 0, "t", "f"].map { Rowshape::Kinds.classify(column("lost", :boolean), _1) }
+    assert_equal ["set", 0], [Rowshape::Kinds.classify(column("price", :other), 1.5), Rowshape::Kinds.smallest(column("price", :other), "set")]
+  end
+
+  def test_a_class_the_column_cannot_hold_names_the_column
+    error = assert_raises(Rowshape::Error) { Rowshape::Kinds.smallest(column("judges", :integer), "<min") }
+    assert_equal "judges has no bound for <min", error.message
+  end
+end

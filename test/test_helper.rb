@@ -1,0 +1,70 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "hegel"
+require "rowshape"
+
+module Minitest
+  class Test
+    include Hegel::Syntax::Methods
+
+    # Every column attribute named, so a test spells only what it means.
+    def column(name, kind, min: nil, max: nil, max_length: nil, listed: nil)
+      Rowshape::Column.new(name:, kind:, min:, max:, max_length:, listed:)
+    end
+
+    def feature(column, klass) = Rowshape::Feature.new(column:, klass:)
+
+    def shape(*features) = Rowshape::Shape.new(features: features.map { feature(*_1) })
+  end
+end
+
+# Columns of every kind with drawn bounds, lengths, and lists, and stored
+# values of each kind, including the ones only an older import leaves.
+module Draw
+  extend Hegel::Syntax::Methods
+
+  KINDS = %i[reference time boolean integer string other listed].freeze
+
+  # Characters of every kind the string classes tell apart, and the two
+  # Ruby's strip treats unlike the others: a null strips, an ideographic
+  # space does not.
+  PIECES = [" ", "\t", "\n", "\0", "　", "a", "Z", "~", "0", "9", "あ", "ン", "ー", "漢", "é", "😀"].freeze
+
+  def self.column(tc, name = "c")
+    kind = tc.draw(sampled_from(KINDS))
+    case kind
+    when :integer
+      min = tc.draw(optional(integers(min_value: -2**40, max_value: 2**40)))
+      max = tc.draw(optional(integers(min_value: min || -2**40, max_value: 2**40)))
+      Rowshape::Column.new(name:, kind: :integer, min:, max:, max_length: nil, listed: nil)
+    when :string
+      max_length = tc.draw(optional(integers(min_value: 0, max_value: 50)))
+      Rowshape::Column.new(name:, kind: :string, min: nil, max: nil, max_length:, listed: nil)
+    when :listed
+      listed = tc.draw(arrays(text(max_size: 4), min_size: 1, max_size: 5))
+      Rowshape::Column.new(name:, kind: :string, min: nil, max: nil, max_length: nil, listed:)
+    else
+      Rowshape::Column.new(name:, kind:, min: nil, max: nil, max_length: nil, listed: nil)
+    end
+  end
+
+  def self.raw(tc, column)
+    return nil if tc.draw(booleans(p: 0.1))
+
+    case column
+    in { listed: Array => listed } then tc.draw(one_of(sampled_from(listed), text(max_size: 6)))
+    in { kind: :integer }
+      tc.draw(one_of(integers(min_value: -2**40, max_value: 2**40), sampled_from([0, 1, 2, -1, column.min, column.max].compact), sampled_from(["x", "12", " 3", "1.5"])))
+    in { kind: :string } then string(tc)
+    in { kind: :boolean } then tc.draw(sampled_from([true, false, 1, 0, "t", "f", "1", "0"]))
+    else tc.draw(one_of(integers, text(max_size: 5)))
+    end
+  end
+
+  def self.string(tc)
+    return tc.draw(binary(max_size: 4)) if tc.draw(booleans(p: 0.1))
+
+    tc.draw(arrays(one_of(sampled_from(PIECES), characters), max_size: 60)).join
+  end
+end

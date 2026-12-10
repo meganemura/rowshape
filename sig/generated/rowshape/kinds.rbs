@@ -1,0 +1,241 @@
+# Generated from lib/rowshape/kinds.rb with RBS::Inline
+
+module Rowshape
+  # The classes a column's value falls into, one entry per column kind. Each
+  # entry owns both directions: classify reads a stored value into a class,
+  # and build makes a value of a class from a stream of choices. The smallest
+  # value of a class is build with every choice at its least, and the
+  # hegeltest generator is build with every choice drawn, so a value from
+  # either falls back into its class by the code that defined the class.
+  module Kinds
+    interface _Choices
+      def integer: (Integer low, Integer high) -> Integer
+
+      def pick: [T] (Array[T] list) -> T
+    end
+
+    interface _Entry
+      def classify: (Column column, untyped raw) -> String
+
+      def build: (Column column, String klass, _Choices choose) -> untyped
+    end
+
+    NIL: String
+
+    SET: String
+
+    # The open end of a band stops at the range of a 4-byte integer, the
+    # smallest integer column ActiveRecord makes, so a drawn value fits the
+    # column it is drawn for.
+    LOW: Integer
+
+    HIGH: Integer
+
+    # The choice a shrink ends at: the integer nearest zero, the first of a
+    # list. Hegel shrinks its draws toward the same choices.
+    module Least
+      # @rbs low: Integer
+      # @rbs high: Integer
+      # @rbs return: Integer
+      def self.integer: (Integer low, Integer high) -> Integer
+
+      # : [T] (Array[T] list) -> T
+      def self.pick: [T] (Array[T] list) -> T
+    end
+
+    # A value that means nothing outside the database: the id of another row.
+    module Reference
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: Integer
+      def self.build: (Column column, String klass, _Choices choose) -> Integer
+    end
+
+    # A date or a time. Only whether it is there.
+    module Moment
+      EPOCH: ::Time
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: ::Time
+      def self.build: (Column column, String klass, _Choices choose) -> ::Time
+    end
+
+    # A driver hands a boolean over as true, 1, or "t" before ActiveRecord
+    # casts it, so the stored value is read the way ActiveModel reads it.
+    module Flag
+      FALSE: Array[untyped]
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: bool
+      def self.build: (Column column, String klass, _Choices choose) -> bool
+    end
+
+    # An integer against the bounds its validators declare, or against 0, 1,
+    # and 2 when it has none.
+    module Number
+      # SQLite stores any value in an integer column, and such a row is one
+      # an older import may have left.
+      NOT_INTEGER: String
+
+      WORDS: Array[String]
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: Integer | String
+      def self.build: (Column column, String klass, _Choices choose) -> (Integer | String)
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: [Integer, Integer]
+      def self.band: (Column column, String klass) -> [ Integer, Integer ]
+
+      # @rbs value: Integer
+      # @rbs return: [Integer, Integer]
+      def self.exactly: (Integer value) -> [ Integer, Integer ]
+
+      # A class names a bound only when the column has it. A file edited by
+      # hand can break that, and the error names the column.
+      # @rbs value: Integer?
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: Integer
+      def self.bound: (Integer? value, Column column, String klass) -> Integer
+    end
+
+    # A string by its length band, the kinds of character it holds, and
+    # whether whitespace pads it. A value is never a class: two names of six
+    # acts would put the names in the file.
+    module Text
+      CHARACTERS: Hash[String, Regexp]
+
+      # The first character of each alphabet is the smallest of its kind.
+      ALPHABET: Hash[String, Array[String]]
+
+      # How far past its least length a drawn string can run when the band
+      # has no upper end.
+      SPAN: Integer
+
+      SHAPE: Regexp
+
+      NOT_UTF8: String
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # Every choice at its least gives the shortest string of the class:
+      # one character of each kind, one inner space between two of them,
+      # and one trailing space for a pad.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: String
+      def self.build: (Column column, String klass, _Choices choose) -> String
+
+      # @rbs band: String
+      # @rbs least: Integer
+      # @rbs column: Column
+      # @rbs return: [Integer, Integer]
+      def self.lengths: (String band, Integer least, Column column) -> [ Integer, Integer ]
+
+      # @rbs count: Integer
+      # @rbs choose: _Choices
+      # @rbs return: String
+      def self.spaces: (Integer count, _Choices choose) -> String
+    end
+
+    # A string column whose values the code lists (an enum, an inclusion
+    # validator). Only here does a value become a class, and only a value
+    # the code declares.
+    module Listed
+      NOT_LISTED: String
+
+      LETTERS: Array[String]
+
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: String
+      def self.build: (Column column, String klass, _Choices choose) -> String
+
+      # @rbs column: Column
+      # @rbs return: Array[String]
+      def self.list: (Column column) -> Array[String]
+    end
+
+    # Any other type (a float, a decimal, JSON, binary). rowshape does not
+    # know its values, so only whether it is there. Its smallest value is 0,
+    # which a test replaces where the type needs another.
+    module Opaque
+      # @rbs column: Column
+      # @rbs raw: untyped
+      # @rbs return: String
+      def self.classify: (Column column, untyped raw) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs choose: _Choices
+      # @rbs return: Integer
+      def self.build: (Column column, String klass, _Choices choose) -> Integer
+    end
+
+    ENTRIES: Hash[Symbol, _Entry]
+
+    # @rbs column: Column
+    # @rbs return: _Entry
+    def self.entry: (Column column) -> _Entry
+
+    # @rbs column: Column
+    # @rbs raw: untyped
+    # @rbs return: String
+    def self.classify: (Column column, untyped raw) -> String
+
+    # @rbs column: Column
+    # @rbs klass: String
+    # @rbs choose: _Choices
+    # @rbs return: untyped
+    def self.build: (Column column, String klass, _Choices choose) -> untyped
+
+    # @rbs column: Column
+    # @rbs klass: String
+    # @rbs return: untyped
+    def self.smallest: (Column column, String klass) -> untyped
+
+    # @rbs text: String
+    # @rbs column: Column
+    # @rbs return: Integer
+    def self.whole: (String text, Column column) -> Integer
+  end
+end
