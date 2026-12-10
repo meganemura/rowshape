@@ -77,18 +77,23 @@ class PlantTest < Minitest::Test
     "Loan" => {"member_id" => 1, "title" => "a", "renewals" => 0, "lost" => false, "borrowed_at" => Time.utc(2000), "returned_at" => nil, "created_at" => Time.utc(2000), "updated_at" => Time.utc(2000)}
   }.freeze
 
-  # Where the database holds the row, a scan reads its column as the
-  # entry's class. Everywhere else the database refuses it with its own
-  # error, which ActiveRecord raises, and not one of rowshape's.
+  # Where the database holds the row, a scan and the results of each row
+  # read its column as the entry's class. Everywhere else the database
+  # refuses it with its own error, which ActiveRecord raises, and not one
+  # of rowshape's.
   def test_a_row_only_some_databases_hold_is_held_or_refused_by_the_database
     Library::SOME_DATABASES.each do |name, entry|
       model = Object.const_get(entry.fetch(:model))
-      row = HELD.fetch(entry.fetch(:model)).merge(entry.fetch(:column) => entry.fetch(:value))
+      column = entry.fetch(:column)
+      row = HELD.fetch(entry.fetch(:model)).merge(column => entry.fetch(:value))
       model.transaction do
         if entry.fetch(:on).include?(Library::DATABASE)
           Rowshape.plant(model, row)
-          classes = Rowshape.scan([model], rule: false, children: false).table(model.table_name).counts.keys.map { _1.to_h.fetch(entry.fetch(:column)) }
-          assert_equal [entry.fetch(:klass)], classes, name
+          census = Rowshape.scan([model], rule: false, children: false).table(model.table_name)
+          assert_equal [entry.fetch(:klass)], census.counts.keys.map { _1.to_h.fetch(column) }, name
+          results = []
+          Rowshape::Source::ActiveRecord.each_result(model, Rowshape.features(census.table, rule: false)) { |result| results << result[:key].find { _1.column == column }.klass }
+          assert_equal [entry.fetch(:klass)], results, name
         else
           error = assert_raises(ActiveRecord::StatementInvalid, name) { Rowshape.plant(model, row) }
           refute_nil error.cause, name

@@ -13,6 +13,15 @@ module Rowshape
       # Rows per query of a scan.
       BATCH: Integer
 
+      # The adapters of MySQL, which holds dates that no Time can: the zero
+      # date and dates with a zero month or day, which servers before 5.7
+      # wrote by default. mysql2 hands the zero date over as nil, which
+      # reads as NULL, and raises on the others, which stops the scan. Their
+      # time columns are selected as the text the server holds, as SQLite
+      # hands over its own, so the core reads both into the same classes.
+      # Trilogy speaks to the same servers; it was not measured.
+      TEXT_TIMES: Array[String]
+
       # A row as the driver handed it over, which answers what a feature
       # function asks of a record. A scan that reads no rule builds no
       # record: building one and reading its values back was a tenth of such
@@ -86,7 +95,8 @@ module Rowshape
       # Each row of +model+ in id order, as {table:, id:, key:}. +function+
       # takes each batch of records and gives one key per record, in order.
       # A tool that compares the copy before and after a change reads the
-      # same stream with its own function.
+      # same stream with its own function. The records are read as the scan
+      # reads its rows, so a row gives the same classes in both.
       # @rbs model: untyped
       # @rbs function: ^(Array[untyped]) -> Array[untyped]
       # @rbs &block: (Hash[Symbol, untyped]) -> void
@@ -95,9 +105,8 @@ module Rowshape
 
       # Each batch of +model+'s rows in id order, as Rows, with writes
       # refused, and with the record of each row when +records+ is true. It
-      # reads the table as each_result does, without its default scope, and
-      # pages by the last id it read, so each query starts where the last
-      # one stopped.
+      # reads the table without its default scope, and pages by the last id
+      # it read, so each query starts where the last one stopped.
       # @rbs model: untyped
       # @rbs records: bool
       # @rbs size: Integer
@@ -118,6 +127,13 @@ module Rowshape
       # @rbs row: Hash[String, untyped]
       # @rbs return: untyped
       def self.plant: (untyped model, Hash[String, untyped] row) -> untyped
+
+      # +model+'s rows without the default scope, with each column as the
+      # driver can hand it over whole: on MySQL, a time column as the text
+      # the server holds (TEXT_TIMES).
+      # @rbs model: untyped
+      # @rbs return: untyped
+      def self.readable: (untyped model) -> untyped
 
       # A string is the text the database holds, so it goes in as it is:
       # padded, unlisted, or text that reads as no number, time, or JSON.

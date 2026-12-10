@@ -12,6 +12,14 @@ module Rowshape
       TIMES = %i[datetime date time timestamp timestamptz].freeze #: Array[Symbol]
       # Rows per query of a scan.
       BATCH = 1000 #: Integer
+      # The adapters of MySQL, which holds dates that no Time can: the zero
+      # date and dates with a zero month or day, which servers before 5.7
+      # wrote by default. mysql2 hands the zero date over as nil, which
+      # reads as NULL, and raises on the others, which stops the scan. Their
+      # time columns are selected as the text the server holds, as SQLite
+      # hands over its own, so the core reads both into the same classes.
+      # Trilogy speaks to the same servers; it was not measured.
+      TEXT_TIMES = %w[Mysql2 Trilogy].freeze #: Array[String]
 
       # A row as the driver handed it over, which answers what a feature
       # function asks of a record. A scan that reads no rule builds no
@@ -107,24 +115,23 @@ module Rowshape
       # Each row of +model+ in id order, as {table:, id:, key:}. +function+
       # takes each batch of records and gives one key per record, in order.
       # A tool that compares the copy before and after a change reads the
-      # same stream with its own function.
+      # same stream with its own function. The records are read as the scan
+      # reads its rows, so a row gives the same classes in both.
       # @rbs model: untyped
       # @rbs function: ^(Array[untyped]) -> Array[untyped]
       # @rbs &block: (Hash[Symbol, untyped]) -> void
       # @rbs return: void
       def self.each_result(model, function, &block)
-        ::ActiveRecord::Base.while_preventing_writes do
-          model.unscoped.find_in_batches do |batch|
-            batch.zip(function.call(batch)) { |record, key| block.call({table: model.table_name, id: record.id, key:}) }
-          end
+        each_batch(model, records: true) do |rows|
+          records = rows.map(&:record)
+          records.zip(function.call(records)) { |record, key| block.call({table: model.table_name, id: record.id, key:}) }
         end
       end
 
       # Each batch of +model+'s rows in id order, as Rows, with writes
       # refused, and with the record of each row when +records+ is true. It
-      # reads the table as each_result does, without its default scope, and
-      # pages by the last id it read, so each query starts where the last
-      # one stopped.
+      # reads the table without its default scope, and pages by the last id
+      # it read, so each query starts where the last one stopped.
       # @rbs model: untyped
       # @rbs records: bool
       # @rbs size: Integer
@@ -132,7 +139,7 @@ module Rowshape
       # @rbs return: void
       def self.each_batch(model, records:, size: BATCH, &block)
         key = model.primary_key
-        first = model.unscoped.order(key).limit(size)
+        first = readable(model).order(key).limit(size)
         last = nil
         ::ActiveRecord::Base.while_preventing_writes do
           loop do
@@ -179,7 +186,23 @@ module Rowshape
           connection.reset_pk_sequence!(model.table_name) if !row[primary_key].nil? && connection.respond_to?(:reset_pk_sequence!)
           planted
         end
-        model.unscoped.find(id)
+        readable(model).find(id)
+      end
+
+      # +model+'s rows without the default scope, with each column as the
+      # driver can hand it over whole: on MySQL, a time column as the text
+      # the server holds (TEXT_TIMES).
+      # @rbs model: untyped
+      # @rbs return: untyped
+      def self.readable(model)
+        model.with_connection do |connection|
+          next model.unscoped unless TEXT_TIMES.include?(connection.adapter_name)
+
+          model.unscoped.select(model.columns.map do |column|
+            name = connection.quote_table_name("#{model.table_name}.#{column.name}")
+            TIMES.include?(column.type) ? "CAST(#{name} AS CHAR) AS #{connection.quote_column_name(column.name)}" : name
+          end)
+        end
       end
 
       # A string is the text the database holds, so it goes in as it is:
