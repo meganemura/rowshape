@@ -3,7 +3,7 @@
 require "test_helper"
 
 class CensusTest < Minitest::Test
-  TABLE = Rowshape::Table.new(name: "loans", columns: %w[a b c].map { Rowshape::Column.new(name: _1, kind: :string, min: nil, max: nil, max_length: nil, listed: nil, keys: false) })
+  TABLE = Rowshape::Table.new(name: "loans", columns: %w[a b c].map { Rowshape::Column.new(name: _1, kind: :string,min: nil, max: nil, max_length: nil, listed: nil, keys: false) })
 
   # Shapes over three columns with few classes each, so pairs repeat
   # across shapes the way they do in a real table.
@@ -42,6 +42,28 @@ class CensusTest < Minitest::Test
       assert_empty gap.features.keys & theirs.singles.keys
       (gap.features.keys.map { [_1] } + gap.pairs.keys).each { assert holds(gap.shapes, _1), "#{_1.map(&:to_s)} not shown" }
       gap.pairs.each_key { |pair| assert pair.all? { theirs.singles.key?(_1) } }
+    end
+  end
+
+  # A column d that holds what a holds, the way an order with a nil time
+  # is n/a wherever the nil is: each pair of a has an echo of d, held by
+  # the same shapes.
+  def mirror(census)
+    table = Rowshape::Table.new(name: census.table.name, columns: census.table.columns + [column("d", :string)])
+    Rowshape::Census.new(table:, counts: census.counts.transform_keys { Rowshape::Shape.new(features: _1.features + [feature("d", _1.to_h.fetch("a"))]) })
+  end
+
+  def unmirror(shapes) = shapes.map { |shape| Rowshape::Shape.new(features: shape.features.reject { _1.column == "d" }) }
+
+  # A greedy cover that counts every echo is not this: shapes of x x x ok,
+  # x y x ok, and y x x a:blank against one of x z x a:blank gave a gap
+  # of 3 shapes, and of 2 once d echoed a.
+  def test_echoes_add_no_shape_to_a_cover
+    Hegel.test(test_cases: 300) do |tc|
+      ours, theirs = draw_census(tc), draw_census(tc)
+      assert_equal ours.cover, unmirror(mirror(ours).cover)
+      gap, echoed = ours - theirs, mirror(ours) - mirror(theirs)
+      assert_equal gap.shapes, unmirror(echoed.shapes)
     end
   end
 

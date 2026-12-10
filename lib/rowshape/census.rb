@@ -85,6 +85,15 @@ module Rowshape
     # @rbs return: Hash[Shape, Hash[String, untyped]]
     def smallest_rows(shapes = cover) = shapes.to_h { [_1, row(_1)] }
 
+    # The shapes that hold each feature and each pair, in the order of the
+    # counts.
+    # @rbs return: Hash[Array[Feature], Array[Shape]]
+    def holders
+      holders = {} #: Hash[Array[Feature], Array[Shape]]
+      counts.each_key { |shape| items(shape).each { (holders[_1] ||= []) << shape } }
+      holders
+    end
+
     # What this census has and +other+ does not.
     # @rbs other: Census
     # @rbs return: Gap
@@ -112,20 +121,35 @@ module Rowshape
     # @rbs return: Array[Array[Feature]]
     def items(shape) = shape.features.map { [_1] } + shape.pairs
 
-    # Greedy set cover of +targets+ by this census's shapes. A tie goes to
-    # the shape with more rows, then to the first by its features, so one
-    # census always gives the same shapes in the same order.
+    # Greedy set cover of +targets+ by this census's shapes. Targets that
+    # the same shapes hold count once. An order with a nil time is n/a
+    # wherever the nil is, so each pair of the nil has echoes, and a count
+    # of every echo would choose a shape for its nil times rather than for
+    # the rows it adds.
+    #
+    # A shape that alone holds a target is in every cover, so those go
+    # first, and the rest only fill what they leave. Counted once, the
+    # targets of such a shape no longer outweigh the rest: on the seeded
+    # database of one real app, a table's cover grew from 17 shapes to 20
+    # when echoes counted once, and took 16 with these shapes first.
+    #
+    # A tie goes to the shape with more rows, then to the first by its
+    # features, so one census always gives the same shapes in the same
+    # order.
     # @rbs targets: Array[Array[Feature]]
     # @rbs return: Array[Shape]
     def choose(targets)
-      left = targets.to_set
+      holders = self.holders
+      left = targets.uniq { holders.fetch(_1) }.to_set
+      sole = left.filter_map { |target| holders.fetch(target).then { _1.fetch(0) if _1.size == 1 } }.to_set
       held = counts.keys.to_h { [_1, items(_1).to_set] }
       chosen = [] #: Array[Shape]
       until left.empty?
-        best = held.keys.min_by { |shape| [-(held.fetch(shape) & left).size, -counts.fetch(shape), shape.key] } or break
+        best = held.keys.min_by { |shape| [sole.include?(shape) ? 0 : 1, -(held.fetch(shape) & left).size, -counts.fetch(shape), shape.key] } or break
         break if (held.fetch(best) & left).empty?
 
         chosen << best
+        sole.delete(best)
         left -= held.fetch(best)
       end
       chosen

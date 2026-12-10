@@ -27,8 +27,8 @@ class LibraryTest < Minitest::Test
       "loans candidate pair lost true + returned_at set rows=1",
       "loans candidate pair lost true + returned_at <=> created_at after rows=1",
       "loans candidate pair lost true + returned_at <=> updated_at same rows=1",
-      "loans row rule=ok {\"member_id\":1,\"title\":\"aa\",\"renewals\":0,\"lost\":true,\"borrowed_at\":\"2000-01-01T00:00:00Z\",\"returned_at\":\"2000-01-02T00:00:01Z\",\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-02T00:00:01Z\"}",
       "loans row rule=ok {\"member_id\":1,\"title\":\"a a\",\"renewals\":1,\"lost\":false,\"borrowed_at\":\"2000-01-02T00:00:01Z\",\"returned_at\":\"2000-01-01T00:00:00Z\",\"created_at\":\"2000-01-02T00:00:01Z\",\"updated_at\":\"2000-01-03T00:00:02Z\"}",
+      "loans row rule=ok {\"member_id\":1,\"title\":\"aa\",\"renewals\":0,\"lost\":true,\"borrowed_at\":\"2000-01-01T00:00:00Z\",\"returned_at\":\"2000-01-02T00:00:01Z\",\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-02T00:00:01Z\"}",
       "loans row rule=renewals:greater_than_or_equal_to {\"member_id\":1,\"title\":\"ああ\",\"renewals\":-1,\"lost\":false,\"borrowed_at\":\"2000-01-01T00:00:00Z\",\"returned_at\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
       "members feature fines_cents >max rows=1",
       "members feature name empty rows=1",
@@ -43,9 +43,9 @@ class LibraryTest < Minitest::Test
       "members row rule=name:blank {\"name\":\"\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null,\"b\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
       "members row rule=fines_cents:less_than_or_equal_to {\"name\":\"a 0\",\"plan\":\"basic\",\"fines_cents\":5001,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
       "members row rule=plan:inclusion {\"name\":\"aa\",\"plan\":\"a\",\"fines_cents\":1,\"preferences\":null,\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=name:too_long {\"name\":\"aaaaaaaaaaaaaaaaaaaaa\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
       "members row rule=ok {\"name\":\"a \",\"plan\":\"basic\",\"fines_cents\":0,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
-      "members row rule=ok {\"name\":\"ああ\",\"plan\":\"plus\",\"fines_cents\":0,\"preferences\":\"\\\"\\\"\",\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}"
+      "members row rule=ok {\"name\":\"ああ\",\"plan\":\"plus\",\"fines_cents\":0,\"preferences\":\"\\\"\\\"\",\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}",
+      "members row rule=name:too_long {\"name\":\"aaaaaaaaaaaaaaaaaaaaa\",\"plan\":\"plus\",\"fines_cents\":1,\"preferences\":{\"a\":null},\"created_at\":\"2000-01-01T00:00:00Z\",\"updated_at\":\"2000-01-01T00:00:00Z\"}"
     ], gap_lines(prod, now)
     assert_empty gap_lines(now, now)
   end
