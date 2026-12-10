@@ -1,0 +1,46 @@
+# AGENTS.md
+
+Context for agents that work in this repository.
+
+## What this is
+
+rowshape gives tests the shapes of rows that only a production database holds: rows older code wrote, manual fixes, imports. No real value leaves the database.
+`rowshape scan` reads a production copy, inside the app, into a shape file: each row as the class of each column's value, never the value, and a count per shape. Everything else reads that file alone: the gaps between production and the tests, the few shapes that cover every pair of features, the smallest row of each, and a hegeltest generator of rows inside them.
+The design record is in `docs/decisions/`. Read it before you change the shape.
+
+## Layout
+
+- `lib/rowshape.rb` is the entry: `Rowshape.scan(models, rule:)` and `Rowshape.load(path)`. `lib/rowshape/cli.rb` is the `rowshape` command.
+- `lib/rowshape/column.rb` holds `Column` and `Table`, the columns as the code declares them.
+- `lib/rowshape/kinds.rb` is the registry of column kinds. Each entry owns `classify` (a stored value to its class) and `build` (a class to a value, through a `_Choices`). `Kinds::Least` makes the smallest value, and `Rowshape::Hegel::Draws` draws one, so both stay inside the class by construction.
+- `lib/rowshape/shape.rb` holds `Feature` and `Shape`. `census.rb` holds `Census` (counts, cover, absent pairs, rows) and `Gap`. `shape_file.rb` writes and reads the JSON file.
+- `lib/rowshape/features.rb` holds the feature functions: `Columns` and `Rule`. A third is one more object with the same `call`.
+- `lib/rowshape/source/active_record.rb` is the one code that touches ActiveRecord: it builds a `Table` from a model and reads the rows with writes refused.
+- `lib/rowshape/hegel.rb` is the hegeltest adapter and the one file that requires `hegel`.
+- `test/fixtures/library/` is an invented library app (members and loans) with `Library.today!` and `Library.legacy!`, the rows older code left. The README's output comes from it.
+
+## Visibility
+
+This repository is intended for public release.
+Write all committed text in English: code, comments, docs, commit messages.
+`README.ja.md` is the one Japanese file. It follows `README.md` in the same commit, in natural Japanese, one sentence per line, with no em dash.
+Do not reference private tools, private repositories, or internal working documents in committed content. Examples and fixtures use the invented library app, never a real app's schema or data.
+
+## Rules
+
+- No runtime dependency. The scan uses the host app's ActiveRecord, and `rowshape/hegel` uses the host's hegeltest. The Gemfile pins the development versions exactly. Add a dependency only with the owner's approval, pinned exactly, at least 7 days past its release.
+- No value leaves the database. A class never holds a value, except `=value` for a string column whose values an enum or an inclusion validator lists. A new class keeps that rule (`docs/decisions/0001-the-shape-file-is-the-contract.md`).
+- A new column kind is one entry in `Kinds::ENTRIES`, with `classify` and `build` side by side. `build` makes every value through its `_Choices`, so the smallest value and the drawn ones come from the same code.
+- The core (`kinds`, `shape`, `census`, `shape_file`) is pure over `Data` and runs with no database. Only `source/active_record.rb` reads ActiveRecord.
+- The shape file is the contract. A change to its layout or to the meaning of a class changes `ShapeFile::VERSION`.
+- A change to `lib/` keeps `bundle exec steep check` green and regenerates `sig/generated/` in the same commit. Write `#:` and `# @rbs` types on every method and constant. `lib/rowshape/version.rb` carries none; its type is in `sig/version.rbs`. An ActiveRecord method that `lib/` starts to call goes into `sig-deps/active_record.rbs`.
+- Write property tests with hegeltest wherever a property exists. Example tests assert the exact gap lines, rows, and command output. A seeded hegeltest test pins a measured count; rerun the measurement before you change its bound.
+- Comments say why: the constraint, or the alternative that was refused. Each file starts with its responsibility.
+- A release, a license choice, or a change of the repository's visibility is the owner's to run. Every change that a gem user can notice adds a line under `## [Unreleased]` in `CHANGELOG.md`.
+
+## Commands
+
+- `bundle exec bin/test` runs every test. `bundle exec bin/test test/census_test.rb` runs one file.
+- `bundle exec rbs-inline --output=sig/generated lib` writes `sig/generated/` from the comments in `lib/`.
+- `bundle exec steep check` checks `lib/` against `sig/` and `sig-deps/`.
+- `bundle exec ruby -I <checkout>/lib <checkout>/exe/rowshape scan MODEL... --out FILE`, in the root of an app, runs the command from a checkout. `test/cli_test.rb` runs it on the library app's databases.
