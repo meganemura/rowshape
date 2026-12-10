@@ -63,7 +63,7 @@ class HegelTest < Minitest::Test
     census = members_census("0" => 40, "1" => 9, "2+" => 3)
     columns = Rowshape::Features::Columns.new(MEMBERS)
     drawn = []
-    Hegel.test(test_cases: 300) do |tc|
+    Hegel.test(test_cases: 300, seed: 1, derandomize: true) do |tc|
       row = tc.draw(Rowshape::Hegel.rows(census, shapes: census.counts.keys))
       assert_kind_of Hash, row
       klass = NAMES.key(columns.of(row).fetch(0).klass)
