@@ -376,6 +376,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
+                           [--from KEY] [--to KEY] [--batch N]
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -420,6 +421,34 @@ stderr が端末のときは、付けなくても出します。
 1,000 万行なら、ルールありで約 7 分、ルールなしで 3 分足らずです。
 ルールありの時間の半分は、アプリ自身のバリデーションです([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md))。
 
+## 大きなコピー
+
+実際のサービスのコピーには数百のテーブルがあり、そのいくつかは数億の行を持ちます。
+rowshape は、そうしたコピーを部分に分けて読みます。
+
+### キーと部分
+
+スキャンは、テーブルをプライマリキーのページに分けて、キーの順に読みます。
+キーは数でも、uuid のような文字列でも、複数の列からなるキーでもかまいません。
+複数の列からなるキーは、列の順にページを分けます。
+キーはどの行にもあるので、形の列には入れません。
+プライマリキーのないテーブルは、`visits has no primary key, and a scan pages by it` のように名前を挙げて断ります。
+ほかの列でページを分けると、行を読み飛ばしたり、2 回読んだりすることがあるからです。
+
+`--from KEY` と `--to KEY` を付けると、キーが `--from` 以上で `--to` 未満の行だけを読みます。
+どちらか一方だけでもかまいません。
+`--to 4` と `--from 4` のように端をつないだ範囲は、すべての行を 1 回ずつ読みます。
+複数の列からなるキーでは、最初の列で範囲を切ります。
+整数のキーの範囲には、整数を渡してください。
+`--batch N` は、1 回の問い合わせで読む行数です(既定は 1000)。
+
+```
+$ rowshape scan Member Loan --to 4 --out prod-1.json
+wrote prod-1.json
+loans rows=3 shapes=3
+members rows=3 shapes=3
+```
+
 ## Ruby から使う
 
 ```ruby
@@ -442,7 +471,7 @@ Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every s
 Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as given, and gives Member.unscoped.find(id)
 ```
 
-スキャンは、`ActiveRecord::Base.while_preventing_writes` の中で、各テーブルを id の順にバッチで読みます。
+スキャンは、`ActiveRecord::Base.while_preventing_writes` の中で、各テーブルをキーの順にバッチで読みます。
 本番のプライマリではなく、コピーに対して走らせてください。
 すべての行を読み、`rule` が有効なら、問い合わせを伴うものも含めてすべてのバリデーションを走らせるからです。
 

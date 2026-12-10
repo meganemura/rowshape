@@ -4,7 +4,7 @@
 module Rowshape
   module Source
     # The one code that touches ActiveRecord. It reads a model's columns and
-    # validators into a Table, and its rows in id order, in batches, with
+    # validators into a Table, and its rows in key order, in batches, with
     # writes refused. Its one write is plant, which a test calls to put a
     # row of a shape into the test database. It requires nothing: the host
     # app has loaded ActiveRecord already.
@@ -72,7 +72,8 @@ module Rowshape
       # @rbs return: Table
       def self.table(model, keys: [], children: true)
         references = model.reflect_on_all_associations(:belongs_to).map { _1.foreign_key.to_s }
-        columns = model.columns.reject { _1.name == model.primary_key }
+        key = key(model)
+        columns = model.columns.reject { key.include?(_1.name) }
         Table.new(name: model.table_name, columns: columns.map { column(model, _1, references, keys) }, children: children ? counted(model).map { _1.name.to_s } : [])
       end
 
@@ -112,7 +113,7 @@ module Rowshape
         end
       end
 
-      # Each row of +model+ in id order, as {table:, id:, key:}. +function+
+      # Each row of +model+ in key order, as {table:, id:, key:}. +function+
       # takes each batch of records and gives one key per record, in order.
       # A tool that compares the copy before and after a change reads the
       # same stream with its own function. The records are read as the scan
@@ -128,31 +129,82 @@ module Rowshape
         end
       end
 
-      # Each batch of +model+'s rows in id order, as Rows, with writes
-      # refused, and with the record of each row when +records+ is true. It
-      # reads the table without its default scope, and pages by the last id
-      # it read, so each query starts where the last one stopped.
+      # Each batch of +model+'s rows of +part+ in key order, as Rows, with
+      # writes refused, and with the record of each row when +records+ is
+      # true. It reads the table without its default scope, and pages by the
+      # last key it read, so each query starts where the last one stopped:
+      # after +after+, the key of a row read before, when given. The block
+      # takes the rows, the key of the last, and how many rows the page held.
       # @rbs model: untyped
       # @rbs records: bool
       # @rbs size: Integer
-      # @rbs &block: (Array[Row]) -> void
+      # @rbs after: Array[untyped]?
+      # @rbs part: Part
+      # @rbs &block: (Array[Row], Array[untyped], Integer) -> void
       # @rbs return: void
-      def self.each_batch(model, records:, size: BATCH, &block)
-        key = model.primary_key
-        first = readable(model).order(key).limit(size)
-        last = nil
+      def self.each_batch(model, records:, size: BATCH, after: nil, part: Part::WHOLE, &block)
+        key = key(model)
+        first = within(readable(model), model, key.fetch(0), part).order(key.to_h { [_1, :asc] }).limit(size)
+        last = after
         ::ActiveRecord::Base.while_preventing_writes do
           loop do
-            page = last.nil? ? first : first.where(model.arel_table[key].gt(last))
+            page = last.nil? ? first : first.where(following(model.arel_table, key, last))
             rows = model.with_connection { _1.select_all(page.arel, "Rowshape scan") }.to_a
             break if rows.empty?
 
-            block.call(rows.map { Row.new(model, _1, records) })
+            tip = rows.fetch(-1).values_at(*key)
+            block.call(rows.map { Row.new(model, _1, records) }, tip, rows.size)
             break if rows.size < size
 
-            last = rows.fetch(-1).fetch(key)
+            last = tip
           end
         end
+      end
+
+      # The columns of +model+'s primary key, which a scan pages by. A table
+      # with none is refused: paging by any other column can skip a row or
+      # read it twice, and paging by an offset reads the table again for
+      # every page.
+      # @rbs model: untyped
+      # @rbs return: Array[String]
+      def self.key(model)
+        key = Array(model.primary_key).map { String(_1) }
+        raise Error, "#{model.table_name} has no primary key, and a scan pages by it" if key.empty?
+
+        key
+      end
+
+      # The rows of +relation+ whose +key+ is in +part+. An integer key read
+      # from the command line is an Integer, and anything else would be
+      # cast to no key at all, which no row has, so it is refused.
+      # @rbs relation: untyped
+      # @rbs model: untyped
+      # @rbs key: String
+      # @rbs part: Part
+      # @rbs return: untyped
+      def self.within(relation, model, key, part)
+        return relation if part.whole?
+
+        [part.from, part.to].each do |bound|
+          next if bound.nil? || bound.is_a?(Integer) || model.columns_hash.fetch(key).type != :integer
+
+          raise Error, "#{model.table_name}.#{key} is an integer, and #{bound} is none"
+        end
+        relation.where(key => part.from...part.to)
+      end
+
+      # The rows after +last+ in key order: the first column greater, or
+      # the first equal and the second greater, and so on. Arel builds it
+      # from the key's attributes, so each value is cast as a where casts it.
+      # @rbs table: untyped
+      # @rbs key: Array[String]
+      # @rbs last: Array[untyped]
+      # @rbs return: untyped
+      def self.following(table, key, last)
+        key.each_index.map do |at|
+          equal = key.first(at).each_with_index.map { |name, before| table[name].eq(last.fetch(before)) }
+          (equal + [table[key.fetch(at)].gt(last.fetch(at))]).reduce { |all, node| all.and(node) }
+        end.reduce { |any, node| any.or(node) }
       end
 
       # Writes +row+ into +model+'s table as the database will hold it, and

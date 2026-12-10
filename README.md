@@ -256,6 +256,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
+                           [--from KEY] [--to KEY] [--batch N]
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -276,6 +277,23 @@ Pairs whose two features the same two sets of rows hold are one line, as in `gap
 `results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
 `--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--progress` prints a line to stderr at most once a second, `members rows=104000 rows/s=20344`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. A scan keeps no place to resume from: if it stops, run it again. On a library copy of 800,000 rows, the scan read 22,788 rows a second with the rule and 65,106 without it, on a shared 4-CPU machine: about 7 minutes for 10 million rows with the rule, half of it the app's own validations, and under 3 minutes without it ([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md)).
+
+## A large copy
+
+A copy of a real service holds hundreds of tables, and some of them hold hundreds of millions of rows. rowshape reads such a copy in parts.
+
+### Keys and parts
+
+The scan reads a table in pages of its primary key, in key order. The key can be a number, a string such as a uuid, or a key of several columns, which the scan pages by in column order. The key is no column of a shape, because every row has one. A table with no primary key is refused with its name, `visits has no primary key, and a scan pages by it`: a page by any other column can skip a row or read it twice.
+
+`--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out. Either end can stay open. Ranges laid end to end, such as `--to 4` and `--from 4`, read every row once. A key of several columns is bounded by its first column. A bound of an integer key must be an integer. `--batch N` sets the rows each query reads, 1000 by default.
+
+```
+$ rowshape scan Member Loan --to 4 --out prod-1.json
+wrote prod-1.json
+loans rows=3 shapes=3
+members rows=3 shapes=3
+```
 
 ## Ruby
 
@@ -299,7 +317,7 @@ Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every s
 Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as given, and gives Member.unscoped.find(id)
 ```
 
-The scan reads each table in id order, in batches, inside `ActiveRecord::Base.while_preventing_writes`. Run it against a copy, not against the primary: it reads every row, and with `rule` on it runs every validation, including the ones that query.
+The scan reads each table in key order, in batches, inside `ActiveRecord::Base.while_preventing_writes`. Run it against a copy, not against the primary: it reads every row, and with `rule` on it runs every validation, including the ones that query.
 
 `Rowshape.plant` is the one method of rowshape that writes. It builds the INSERT with Arel below the model's attribute types, so no validation, callback, `normalizes`, or enum runs, and a padded name stays padded, where `insert!` strips it. What the database refuses (a NOT NULL, a check, a foreign key) raises the error ActiveRecord raises for it. A time, as a `Time` or as the ISO 8601 text that `gaps` and `rows` print, is written as ActiveRecord writes the column's type. Where `Rails.env.production?` is true, it raises `Rowshape::InProduction` and writes nothing. [docs/decisions/0002-plant-below-the-attribute-types.md](docs/decisions/0002-plant-below-the-attribute-types.md) records what `insert!` does to an old row.
 

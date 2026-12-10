@@ -64,6 +64,20 @@ module Rowshape
     # @rbs return: Integer
     def self.results: (Array[String] args, untyped out) -> Integer
 
+    # Takes +flag+ and the value after it out of args, and gives the value,
+    # or nil when args has no +flag+. A value can start with one -, as a
+    # negative key does, but not with --, as the next flag does.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: String?
+    def self.value: (Array[String] args, String flag) -> String?
+
+    # Takes +flag+ and the whole number of 1 or more after it out of args.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: Integer?
+    def self.count: (Array[String] args, String flag) -> Integer?
+
     # Takes each --keys TABLE.COLUMN out of args.
     # @rbs args: Array[String]
     # @rbs return: Array[String]

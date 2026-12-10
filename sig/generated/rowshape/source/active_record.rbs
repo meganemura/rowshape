@@ -3,7 +3,7 @@
 module Rowshape
   module Source
     # The one code that touches ActiveRecord. It reads a model's columns and
-    # validators into a Table, and its rows in id order, in batches, with
+    # validators into a Table, and its rows in key order, in batches, with
     # writes refused. Its one write is plant, which a test calls to put a
     # row of a shape into the test database. It requires nothing: the host
     # app has loaded ActiveRecord already.
@@ -92,7 +92,7 @@ module Rowshape
       # @rbs return: ^(Array[untyped]) -> Hash[String, Array[Integer]]
       def self.counter: (untyped model, Array[String] names) -> ^(Array[untyped]) -> Hash[String, Array[Integer]]
 
-      # Each row of +model+ in id order, as {table:, id:, key:}. +function+
+      # Each row of +model+ in key order, as {table:, id:, key:}. +function+
       # takes each batch of records and gives one key per record, in order.
       # A tool that compares the copy before and after a change reads the
       # same stream with its own function. The records are read as the scan
@@ -103,16 +103,47 @@ module Rowshape
       # @rbs return: void
       def self.each_result: (untyped model, ^(Array[untyped]) -> Array[untyped] function) { (Hash[Symbol, untyped]) -> void } -> void
 
-      # Each batch of +model+'s rows in id order, as Rows, with writes
-      # refused, and with the record of each row when +records+ is true. It
-      # reads the table without its default scope, and pages by the last id
-      # it read, so each query starts where the last one stopped.
+      # Each batch of +model+'s rows of +part+ in key order, as Rows, with
+      # writes refused, and with the record of each row when +records+ is
+      # true. It reads the table without its default scope, and pages by the
+      # last key it read, so each query starts where the last one stopped:
+      # after +after+, the key of a row read before, when given. The block
+      # takes the rows, the key of the last, and how many rows the page held.
       # @rbs model: untyped
       # @rbs records: bool
       # @rbs size: Integer
-      # @rbs &block: (Array[Row]) -> void
+      # @rbs after: Array[untyped]?
+      # @rbs part: Part
+      # @rbs &block: (Array[Row], Array[untyped], Integer) -> void
       # @rbs return: void
-      def self.each_batch: (untyped model, records: bool, ?size: Integer) { (Array[Row]) -> void } -> void
+      def self.each_batch: (untyped model, records: bool, ?size: Integer, ?after: Array[untyped]?, ?part: Part) { (Array[Row], Array[untyped], Integer) -> void } -> void
+
+      # The columns of +model+'s primary key, which a scan pages by. A table
+      # with none is refused: paging by any other column can skip a row or
+      # read it twice, and paging by an offset reads the table again for
+      # every page.
+      # @rbs model: untyped
+      # @rbs return: Array[String]
+      def self.key: (untyped model) -> Array[String]
+
+      # The rows of +relation+ whose +key+ is in +part+. An integer key read
+      # from the command line is an Integer, and anything else would be
+      # cast to no key at all, which no row has, so it is refused.
+      # @rbs relation: untyped
+      # @rbs model: untyped
+      # @rbs key: String
+      # @rbs part: Part
+      # @rbs return: untyped
+      def self.within: (untyped relation, untyped model, String key, Part part) -> untyped
+
+      # The rows after +last+ in key order: the first column greater, or
+      # the first equal and the second greater, and so on. Arel builds it
+      # from the key's attributes, so each value is cast as a where casts it.
+      # @rbs table: untyped
+      # @rbs key: Array[String]
+      # @rbs last: Array[untyped]
+      # @rbs return: untyped
+      def self.following: (untyped table, Array[String] key, Array[untyped] last) -> untyped
 
       # Writes +row+ into +model+'s table as the database will hold it, and
       # gives the record read back. The INSERT is built below the model's

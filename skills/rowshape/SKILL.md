@@ -46,7 +46,7 @@ bundle install
 
 ### 1. Scan the copy
 
-Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in id order, and refuses to write. Name the model of every table whose rows you care about. This lists the app's models:
+Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in key order, and refuses to write. Name the model of every table whose rows you care about. This lists the app's models:
 
 ```sh
 bin/rails runner 'Rails.application.eager_load!; puts ApplicationRecord.descendants.reject(&:abstract_class?).map(&:name).sort'
@@ -77,7 +77,9 @@ members rows=39000 rows/s=19085
 loans rows=576000 rows/s=26849
 ```
 
-A scan keeps no place to resume from. If it stops, run it again from the start. That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
+A scan keeps no place to resume from. If it stops, run it again from the start.
+
+The scan pages each table by its primary key: a number, a string such as a uuid, or several columns. A table with no primary key is refused with its name. `--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out, and a key of several columns is bounded by its first column. `--batch N` sets the rows each query reads (default 1000). That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
 
 ### 2. Scan what the tests make
 

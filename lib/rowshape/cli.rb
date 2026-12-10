@@ -11,6 +11,7 @@ module Rowshape
   module CLI
     USAGE = <<~TEXT #: String
       usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
+                           [--from KEY] [--to KEY] [--batch N]
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -51,10 +52,10 @@ module Rowshape
       children = !args.delete("--no-children")
       progress = !args.delete("--progress").nil? || err.tty?
       keys = keys(args)
-      at = args.index("--out") or raise Usage
-      path = args.delete_at(at + 1) or raise Usage
-      args.delete_at(at)
-      file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil)
+      path = value(args, "--out") or raise Usage
+      from, to = %w[--from --to].map { |flag| value(args, flag)&.then { Integer(_1, 10, exception: false) || _1 } }
+      batch = count(args, "--batch") || Source::ActiveRecord::BATCH
+      file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, batch:)
       file.write(path)
       out.puts "wrote #{path}"
       file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
@@ -144,6 +145,33 @@ module Rowshape
         end
       end
       0
+    end
+
+    # Takes +flag+ and the value after it out of args, and gives the value,
+    # or nil when args has no +flag+. A value can start with one -, as a
+    # negative key does, but not with --, as the next flag does.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: String?
+    def self.value(args, flag)
+      at = args.index(flag) or return
+      args.delete_at(at)
+      value = args.delete_at(at)
+      raise Usage if value.nil? || value.start_with?("--")
+
+      value
+    end
+
+    # Takes +flag+ and the whole number of 1 or more after it out of args.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: Integer?
+    def self.count(args, flag)
+      text = value(args, flag) or return
+      count = Integer(text, 10, exception: false)
+      raise Usage unless count&.positive?
+
+      count
     end
 
     # Takes each --keys TABLE.COLUMN out of args.

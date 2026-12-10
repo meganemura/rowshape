@@ -11,6 +11,7 @@ require_relative "rowshape/count"
 require_relative "rowshape/shape"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
+require_relative "rowshape/part"
 require_relative "rowshape/features"
 require_relative "rowshape/source/active_record"
 
@@ -37,6 +38,10 @@ module Rowshape
   # given, is called with a table's name and the rows read from it so far:
   # with 0 as the table's scan begins, then after each batch.
   #
+  # from and to bound the rows read by key, from included and to left
+  # out (Part), so a table read in ranges and merged gives the file of one
+  # scan. batch is the rows each query reads.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -45,18 +50,22 @@ module Rowshape
   # @rbs keys: Array[String]
   # @rbs children: bool
   # @rbs progress: (^(String, Integer) -> void)?
+  # @rbs from: untyped
+  # @rbs to: untyped
+  # @rbs batch: Integer
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true, keys: [], children: true, progress: nil)
+  def self.scan(models, rule: true, keys: [], children: true, progress: nil, from: nil, to: nil, batch: Source::ActiveRecord::BATCH)
+    part = Part.new(from:, to:)
     tables = tables(models, keys:, children:).to_h do |model, table|
       functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
       names = functions.flat_map(&:names)
       counts = Hash.new(0) #: Hash[Array[String], Integer]
       read = 0
       progress&.call(table.name, read)
-      Source::ActiveRecord.each_batch(model, records: rule) do |batch|
-        results = functions.map { _1.classes(batch) }
-        batch.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
-        progress&.call(table.name, read += batch.size)
+      Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:) do |rows, _, size|
+        results = functions.map { _1.classes(rows) }
+        rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+        progress&.call(table.name, read += size)
       end
       [table.name, Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] })]
     end
