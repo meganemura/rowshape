@@ -16,8 +16,8 @@ class CLITest < Minitest::Test
 
   def setup
     @dir = Dir.mktmpdir("rowshape")
-    @now = seed("now.sqlite3") { Library.today! }
-    @prod = seed("prod.sqlite3") do
+    @now = seed("now") { Library.today! }
+    @prod = seed("prod") do
       Library.today!
       Library.legacy!
     end
@@ -27,13 +27,12 @@ class CLITest < Minitest::Test
     FileUtils.remove_entry(@dir)
   end
 
-  def seed(name)
-    path = File.join(@dir, name)
-    ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: path)
-    Library.create_schema
+  def seed(role)
+    database = Library.database(role, dir: @dir)
+    Library.connect(database)
     yield
     ActiveRecord::Base.remove_connection
-    path
+    database
   end
 
   def rowshape(*args, database: @now, chdir: APP)

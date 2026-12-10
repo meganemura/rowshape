@@ -14,10 +14,9 @@ class PlantTest < Minitest::Test
   end
 
   def setup
-    ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
-    Library.create_schema
+    Library.connect(Library.database("test"))
     ActiveRecord::Schema.define do
-      create_table :notices do |t|
+      create_table :notices, force: true do |t|
         t.date :due_on
         t.time :opens_at
         t.integer :copies, null: false

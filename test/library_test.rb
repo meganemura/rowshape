@@ -7,8 +7,7 @@ require_relative "fixtures/library/library"
 
 class LibraryTest < Minitest::Test
   def setup
-    ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
-    Library.create_schema
+    Library.connect(Library.database("test"))
     Library.today!
   end
 

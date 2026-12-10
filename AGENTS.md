@@ -46,6 +46,7 @@ Do not reference private tools, private repositories, or internal working docume
 ## Commands
 
 - `bundle exec bin/test` runs every test. `bundle exec bin/test test/census_test.rb` runs one file.
+- `ROWSHAPE_DATABASE=postgres` or `ROWSHAPE_DATABASE=mysql` runs the tests on that database instead of SQLite, with `ROWSHAPE_DATABASE_URL` naming the server and no database, such as `postgres://postgres@127.0.0.1:5432` or `mysql2://root@127.0.0.1:3306`. The tests make the databases they need there (`rowshape_test`, `rowshape_now`, `rowshape_prod`) and their tables again for each test. `Library::DATABASES` in `test/fixtures/library/library.rb` is the one place that reads the switch. `BUNDLE_WITHOUT=databases` installs neither `pg` nor `mysql2`, which the SQLite run does not need.
 - `bundle exec rbs-inline --output=sig/generated lib` writes `sig/generated/` from the comments in `lib/`.
 - `bundle exec steep check` checks `lib/` against `sig/` and `sig-deps/`.
 - `bundle exec ruby -I <checkout>/lib <checkout>/exe/rowshape scan MODEL... --out FILE`, in the root of an app, runs the command from a checkout. `test/cli_test.rb` runs it on the library app's databases.

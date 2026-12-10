@@ -40,17 +40,67 @@ module Library
   # so the order of two times in a row is the same on every run.
   FIRST_DAY = Time.utc(2026, 11, 2, 10)
 
+  # The database the tests and the app run on, from ROWSHAPE_DATABASE:
+  # sqlite (the default), postgres, or mysql. This is the one place that
+  # reads it. A server is ROWSHAPE_DATABASE_URL, such as
+  # postgres://postgres@127.0.0.1:5432 or mysql2://root@127.0.0.1:3306,
+  # with no database in its path, because the tests make their own
+  # databases on it. Without it, the driver's defaults apply.
+  #
+  # MySQL's sql_mode is strict, as ActiveRecord makes it, so text in an
+  # integer column is refused as Postgres refuses it. It leaves out
+  # NO_ZERO_DATE and NO_ZERO_IN_DATE, as servers before 5.7 did, so the
+  # tests can make the zero dates that a copy of such a server holds.
+  DATABASES = {
+    "sqlite" => {adapter: "sqlite3"},
+    "postgres" => {adapter: "postgresql", server: "postgres"},
+    "mysql" => {adapter: "mysql2", server: nil, variables: {sql_mode: "STRICT_ALL_TABLES"}}
+  }.freeze
+  DATABASE = ENV.fetch("ROWSHAPE_DATABASE", "sqlite")
+  SETTINGS = DATABASES.fetch(DATABASE) { raise ArgumentError, "ROWSHAPE_DATABASE is #{DATABASE}; it takes #{DATABASES.keys.join(", ")}" }
+
+  # The database a test names by +role+: on SQLite a file in +dir+, or
+  # one in memory without a dir; on a server, a database of its own.
+  def self.database(role, dir: nil)
+    return "rowshape_#{role}" if SETTINGS.key?(:server)
+
+    dir ? File.join(dir, "#{role}.sqlite3") : ":memory:"
+  end
+
+  # The settings establish_connection takes for +database+, a name that
+  # database gave.
+  def self.config(database)
+    url = ENV["ROWSHAPE_DATABASE_URL"] if SETTINGS.key?(:server)
+    {**SETTINGS.except(:server), url:, database:}.compact
+  end
+
+  # Connects to +database+, made first where a server lacks it, and gives
+  # it the library's tables, empty. A server keeps its databases from one
+  # test to the next, so the tables are made again each time, and their
+  # ids start at 1.
+  def self.connect(database)
+    ActiveRecord::Base.establish_connection(config(database))
+    begin
+      ActiveRecord::Base.with_connection(&:verify!)
+    rescue ActiveRecord::NoDatabaseError
+      ActiveRecord::Base.establish_connection(config(SETTINGS.fetch(:server)))
+      ActiveRecord::Base.with_connection { _1.create_database(database) }
+      ActiveRecord::Base.establish_connection(config(database))
+    end
+    create_schema
+  end
+
   def self.create_schema
     ActiveRecord::Schema.verbose = false
     ActiveRecord::Schema.define do
-      create_table :members do |t|
+      create_table :members, force: true do |t|
         t.string :name, null: false
         t.string :plan, null: false, default: "basic"
         t.integer :fines_cents, null: false, default: 0
         t.json :preferences
         t.timestamps
       end
-      create_table :loans do |t|
+      create_table :loans, force: true do |t|
         t.references :member, null: false
         t.string :title, null: false
         t.integer :renewals, null: false, default: 0
@@ -92,9 +142,10 @@ module Library
   end
 
   # update_columns skips validations but still runs normalizes, so the
-  # padded name goes in through SQL.
+  # padded name goes in through SQL, quoted by the connection. MySQL reads
+  # name || ' ' as an or, not as a concatenation.
   def self.legacy!
-    Member.find_by!(name: "Aki").then { |aki| Member.where(id: aki.id).update_all("name = name || ' '") }
+    Member.where(name: "Aki").update_all(["name = ?", "Aki "])
     Member.find_by!(name: "ハル").update_columns(name: "")
     Member.find_by!(name: "Sora 2").update_columns(fines_cents: 9000)
     Member.find_by!(name: "k").update_columns(name: "n" * 25)
