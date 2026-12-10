@@ -159,7 +159,14 @@ class LibraryTest < Minitest::Test
     output = StringIO.new
     failure = assert_raises(Minitest::Assertion) { borrowed_days_property(prod, output) }
     assert_equal "Expected -1.000011574074074 to be >= 0.", failure.message
-    assert_includes output.string, %(draw = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC})
+    # Hash#inspect changed its spacing in Ruby 3.4, so the expected text is
+    # an inspect of the same row.
+    loan = {
+      "member_id" => 1, "title" => "a a", "renewals" => 1, "lost" => false,
+      "borrowed_at" => Time.utc(2000, 1, 2, 0, 0, 1), "returned_at" => Time.utc(2000, 1, 1),
+      "created_at" => Time.utc(2000, 1, 2, 0, 0, 1), "updated_at" => Time.utc(2000, 1, 3, 0, 0, 2)
+    }
+    assert_includes output.string, "draw = #{loan.inspect}"
   end
 
   def test_each_result_streams_ids_and_keys_in_id_order
