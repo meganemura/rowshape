@@ -8,6 +8,10 @@ module Rowshape
   class Error < StandardError
   end
 
+  # @rbs path: String
+  # @rbs return: ShapeFile
+  def self.load: (String path) -> ShapeFile
+
   # A row as one line of JSON. A time is written in ISO 8601, which a
   # database and Time.iso8601 both read back. JSON cannot hold a string
   # that is not UTF-8, so such a string is written as Ruby writes its bytes.

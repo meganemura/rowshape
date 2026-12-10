@@ -8,6 +8,7 @@ require_relative "rowshape/column"
 require_relative "rowshape/kinds"
 require_relative "rowshape/shape"
 require_relative "rowshape/census"
+require_relative "rowshape/shape_file"
 
 # Reads the rows of a production copy into shapes, features that hold no
 # value, and gives a test suite the few shapes that cover every pair of
@@ -15,6 +16,10 @@ require_relative "rowshape/census"
 # the shapes production has that the tests do not make.
 module Rowshape
   class Error < StandardError; end
+
+  # @rbs path: String
+  # @rbs return: ShapeFile
+  def self.load(path) = ShapeFile.load(path)
 
   # A row as one line of JSON. A time is written in ISO 8601, which a
   # database and Time.iso8601 both read back. JSON cannot hold a string

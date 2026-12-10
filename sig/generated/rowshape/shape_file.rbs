@@ -1,0 +1,57 @@
+# Generated from lib/rowshape/shape_file.rb with RBS::Inline
+
+module Rowshape
+  # The one thing that leaves the production copy: for each table, its
+  # columns as the code declares them, and how many rows have each shape.
+  # It holds no value of a row except the values a column's code lists.
+  class ShapeFile < Data
+    attr_reader tables(): Hash[String, Census]
+
+    def self.new: (Hash[String, Census] tables) -> instance
+                | (tables: Hash[String, Census]) -> instance
+
+    def self.members: () -> [ :tables ]
+
+    def members: () -> [ :tables ]
+  end
+
+  class ShapeFile
+    VERSION: Integer
+
+    # A count under FLOOR is written as 1: a shape that few rows have can
+    # point at one person.
+    FLOOR: Integer
+
+    # @rbs path: String
+    # @rbs return: ShapeFile
+    def self.load: (String path) -> ShapeFile
+
+    # @rbs text: String
+    # @rbs return: ShapeFile
+    def self.parse: (String text) -> ShapeFile
+
+    # @rbs data: Hash[String, untyped]
+    # @rbs return: Column
+    def self.column: (Hash[String, untyped] data) -> Column
+
+    # @rbs name: String
+    # @rbs return: Census
+    def table: (String name) -> Census
+
+    # One column or one shape per line, tables and shapes sorted, so the
+    # diff of two files reads line by line.
+    # @rbs return: String
+    def to_json: () -> String
+
+    # @rbs path: String
+    # @rbs return: void
+    def write: (String path) -> void
+
+    private
+
+    # @rbs lines: Array[String]
+    # @rbs indent: Integer
+    # @rbs return: String
+    def list: (Array[String] lines, Integer indent) -> String
+  end
+end
