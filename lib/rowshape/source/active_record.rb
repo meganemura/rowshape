@@ -7,8 +7,9 @@ module Rowshape
     # validators into a Table, and its rows in key order, in batches, with
     # writes refused, with the counts of their children and their parents.
     # Its one write is plant, which a test calls to put a row of a shape
-    # into the test database. It requires nothing: the host app has loaded
-    # ActiveRecord already.
+    # into the test database, and it tells the recorder which tables each
+    # statement writes (watch). It requires nothing: the host app has
+    # loaded ActiveRecord already.
     module ActiveRecord
       TIMES = %i[datetime date time timestamp timestamptz].freeze #: Array[Symbol]
       # Rows per query of a scan.
@@ -119,6 +120,50 @@ module Rowshape
         )
       end
 
+      # The table an INSERT, a REPLACE, or an UPDATE writes, quoted in any
+      # way a database quotes it, after a schema or not. It is found
+      # anywhere in a statement, so the fixtures' DELETE then INSERT, sent
+      # as one, names its table. A word it takes that is no table, such as
+      # SET after an upsert's UPDATE, names no model, and nothing comes of it.
+      WRITE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE)\s+(?:ONLY\s+)?(?:[`"\[]?\w+[`"\]]?\.)?[`"\[]?(\w+)/i #: Regexp
+
+      # The tables +sql+ writes, by WRITE.
+      # @rbs sql: String
+      # @rbs return: Array[String]
+      def self.written(sql) = sql.scan(WRITE).flatten.uniq
+
+      # Calls +block+ with the tables each statement ActiveRecord sends
+      # writes, insert_all and SQL a test runs by hand among them, from now
+      # until unwatch is given what this gives back. The statement's text
+      # is read for its table alone.
+      # @rbs &block: (Array[String]) -> void
+      # @rbs return: untyped
+      def self.watch(&block)
+        ::ActiveSupport::Notifications.subscribe("sql.active_record") do |*event|
+          sql = event.last[:sql]
+          tables = sql.is_a?(String) ? written(sql) : [] #: Array[String]
+          block.call(tables) unless tables.empty?
+        end
+      end
+
+      # @rbs subscriber: untyped
+      # @rbs return: void
+      def self.unwatch(subscriber) = ::ActiveSupport::Notifications.unsubscribe(subscriber)
+
+      # The tables, besides +model+'s own, whose rows the features of
+      # +table+ read: the child table of each count, and the parent table
+      # of each parent that is not polymorphic. A write to one of them
+      # changes the shapes of +model+'s rows with no write to its table. A
+      # polymorphic parent's table is any table its type names, so it is
+      # not one of them.
+      # @rbs model: untyped
+      # @rbs table: Table
+      # @rbs return: Array[String]
+      def self.reached(model, table)
+        names = table.children + table.parents.reject(&:foreign_type).map(&:name)
+        names.filter_map { model.reflect_on_association(_1)&.klass&.table_name }.uniq
+      end
+
       # Whether +except+ leaves out the children of +reflection+: by the
       # association, by the child table, or by the child's foreign key,
       # which a count of them reads.
@@ -212,11 +257,31 @@ module Rowshape
       # whole first. The join class a has_and_belongs_to_many builds is left
       # out: its table has no key, and no code of the app names it.
       # @rbs return: Array[untyped]
-      def self.models
-        ::Rails.application.eager_load! if defined?(::Rails.application) && ::Rails.application
-        concrete = ::ActiveRecord::Base.descendants.reject { _1.abstract_class? || _1.name.nil? || _1.name.start_with?("HABTM_") }
-        concrete.map(&:base_class).uniq.sort_by(&:name).uniq(&:table_name)
+      def self.models = concrete.uniq(&:table_name)
+
+      # The model of each of +tables+ that the app has. Where several
+      # models name one table, such as an admin's model of members beside
+      # Member, it is the one named after the table, as Rails names a
+      # model's table: a shape file names its tables and not the models
+      # its scan read, and a scan most often named that one. Otherwise it
+      # is the first by name, as in models.
+      # @rbs tables: Array[String]
+      # @rbs return: Array[untyped]
+      def self.models_of(tables)
+        reading = concrete.group_by(&:table_name)
+        tables.filter_map do |name|
+          reading[name]&.then { |named| named.find { _1.name == ::ActiveSupport::Inflector.classify(name) } || named.first }
+        end
       end
+
+      # The models models chooses from, in order of name.
+      # @rbs return: Array[untyped]
+      def self.concrete
+        ::Rails.application.eager_load! if defined?(::Rails.application) && ::Rails.application
+        named = ::ActiveRecord::Base.descendants.reject { _1.abstract_class? || _1.name.nil? || _1.name.start_with?("HABTM_") }
+        named.map(&:base_class).uniq.sort_by(&:name)
+      end
+      private_class_method :concrete
 
       # A model of +name+, a table the code has no model of, which reads
       # its columns as the database declares them. It reads no type column

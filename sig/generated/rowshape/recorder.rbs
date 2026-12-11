@@ -1,0 +1,122 @@
+# Generated from lib/rowshape/recorder.rb with RBS::Inline
+
+module Rowshape
+  # Records the shapes of the rows a test suite makes, test by test, into
+  # a shape file gaps reads as the TEST side. A test that builds its rows
+  # through factories or the app's own commands rolls them back when it
+  # ends, so a scan of the test database after the suite finds the
+  # fixtures alone, and gaps would name every shape the tests make as one
+  # they never make.
+  #
+  # It watches which tables each statement writes (Source::ActiveRecord
+  # .watch). At record, which the suite calls as a test ends and before
+  # its transaction rolls back, it reads each table written since the last
+  # record whole, through the scan's own census, and each table whose
+  # features read one of them: a loan added changes its member's count of
+  # loans. A test database holds the fixtures and one test's rows, so the
+  # read is small. The first record reads every table, so the fixtures
+  # count where no test writes their table.
+  #
+  # A row is counted again by each test that reads its table, so the
+  # counts of the file are not counts of rows: a shape is there, at least
+  # once, or it is not, and that is all gaps asks of the TEST side.
+  #
+  # like takes the switches, the JSON keys, and the parent columns from
+  # production's file, and the models from its tables, so the two files
+  # cannot hold other features by a forgotten option; gaps refuses files
+  # whose switches differ. The file does not say what a scan left out, so
+  # except is given as the scan was. The recorder knows no test framework:
+  # the suite calls watch, record, and write from its own hooks.
+  class Recorder
+    @subscriber: untyped
+
+    @first: bool
+
+    @reached: Hash[String, Array[String]]
+
+    @built: Hash[untyped, Table]?
+
+    @unread: Hash[String, String]
+
+    @tables: Hash[String, Census]
+
+    @written: Set[String]
+
+    @lock: Thread::Mutex
+
+    @pid: Integer
+
+    @strict: bool
+
+    @except: Array[String]
+
+    @parent_columns: Array[String]
+
+    @keys: Array[String]
+
+    @scan: Scan
+
+    @models: Array[untyped]?
+
+    @out: String
+
+    attr_reader out: String
+
+    # out is the file write writes. models are the models whose tables it
+    # records: by default a model of each of like's tables, the one named
+    # after the table where several read it, or every model of the app
+    # without like. The other options are the scan's own.
+    # @rbs out: String
+    # @rbs like: String?
+    # @rbs models: Array[untyped]?
+    # @rbs rule: bool
+    # @rbs keys: Array[String]
+    # @rbs children: bool
+    # @rbs parents: bool
+    # @rbs parent_columns: Array[String]
+    # @rbs except: Array[String]
+    # @rbs counts: :banded | :hidden
+    # @rbs return: void
+    def initialize: (out: untyped, ?like: String?, ?models: Array[untyped]?, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?except: Array[String], ?counts: :banded | :hidden) -> void
+
+    # Starts noting which tables each statement writes. Call it once, as
+    # the suite loads; it gives back the recorder.
+    # @rbs return: self
+    def watch: () -> self
+
+    # @rbs return: self
+    def unwatch: () -> self
+
+    # Adds the shapes of each table written since the last record, and of
+    # each table whose features read one of them, read whole as the test
+    # sees them. Call it as each test ends, before its transaction rolls
+    # back.
+    # @rbs return: self
+    def record: () -> self
+
+    # Writes what the suite recorded. In a process the suite forked from
+    # the one that made the recorder, a parallel worker, it writes this
+    # worker's part beside out; in that one, it adds the parts the workers
+    # wrote to what it recorded, writes out, and deletes the parts. So the
+    # same call goes in the worker's last hook and in the suite's.
+    # @rbs return: String
+    def write: () -> String
+
+    # The shape file of what was recorded, as write writes it.
+    # @rbs return: ShapeFile
+    def file: () -> ShapeFile
+
+    private
+
+    # The tables of the models, read once, when the first test ends: the
+    # app has loaded its models and connected by then.
+    # @rbs return: Hash[untyped, Table]
+    def built: () -> Hash[untyped, Table]
+
+    # A worker's part, named by the process that made the recorder, so a
+    # part a run that stopped left is not added to another run's file.
+    # @rbs worker: String
+    # @rbs return: String
+    def part: (String worker) -> String
+  end
+end

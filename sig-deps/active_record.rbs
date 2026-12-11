@@ -1,6 +1,7 @@
-# The parts of ActiveRecord, ActiveModel, Arel, and Rails that lib/rowshape/source/active_record.rb
-# names. The host app supplies them at runtime, and lib/ treats every model,
-# column, and validator it reads as untyped, so these declare names only.
+# The parts of ActiveRecord, ActiveModel, ActiveSupport, Arel, and Rails that
+# lib/rowshape/source/active_record.rb names. The host app supplies them at
+# runtime, and lib/ treats every model, column, and validator it reads as
+# untyped, so these declare names only.
 module ActiveRecord
   class Base
     def self.while_preventing_writes: [T] () { () -> T } -> T
@@ -10,6 +11,19 @@ module ActiveRecord
 
   # Raised when a row names a class the inheritance column does not list.
   class SubclassNotFound < StandardError
+  end
+end
+
+# The recorder learns which tables a test writes from the statements
+# ActiveRecord reports.
+module ActiveSupport
+  module Inflector
+    def self.classify: (String table_name) -> String
+  end
+
+  module Notifications
+    def self.subscribe: (String name) { (*untyped) -> void } -> untyped
+    def self.unsubscribe: (untyped subscriber) -> void
   end
 end
 

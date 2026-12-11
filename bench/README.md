@@ -1,6 +1,6 @@
 # Benchmarks
 
-Five instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
+Six instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
 
 ## The scan
 
@@ -42,6 +42,25 @@ bundle exec ruby bench/property.rb
 ```
 
 Runs the README's failing property on the library app's copy, once per seed (1 to 10 by default), each derandomized, and prints how many times hegeltest ran the body, the run that failed first, the seconds until hegeltest reported the failure, and the drawn values of the report. `--property initial` runs the README's first property, which builds its generator inside the body. `--seeds 1..5` and `--base REV` work as above. The number of runs is the same on every machine for a seed; only the seconds vary.
+
+## What the recorder costs a suite
+
+```sh
+bundle exec ruby bench/recorder.rb
+```
+
+Writes a suite of 300 small tests into `bench/tmp/recorder/`, each of which makes a member and a loan and rolls them back, twice: once over the library suite's `app_helper.rb` alone, and once over its `test_helper.rb`, which adds the README's recorder lines. It scans a library copy into the `prod.json` the recorder's `like:` reads, then runs the two suites in turn, 5 times each, and prints the median seconds of the whole run, as a person waits for it, and of the tests alone, as Minitest reports them, and the cost of each test. It checks the work: each run must pass every test, the run without the recorder must write no file, and the file of the run with it must hold a shape of members that the test database, which holds the seeds alone once the tests roll back, does not. `--tests N` and `--runs N` change the size, and `--workers N` runs the suites with Rails's parallel workers, a database each.
+
+On SQLite, on a shared 4-CPU machine at a load average under 1:
+
+```
+300 tests, 1 worker(s), median of 5 runs, on ruby 3.3.6 and sqlite
+without  wall 1.14s  tests 0.51s
+with     wall 1.85s  tests 1.28s
+cost     0.77s of tests, 2.7 ms a test
+```
+
+Three runs of it gave 2.3 to 2.7 ms a test, and two runs with `--workers 2` gave 1.0 to 1.3 ms. The cost grows with the rows of each table a test writes, which the recorder reads whole; the bench's seeds are 6 members and 5 loans.
 
 ## What each driver hands the scan
 

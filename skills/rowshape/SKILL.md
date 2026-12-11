@@ -1,13 +1,13 @@
 ---
 name: rowshape
-description: Use in a Rails app that bundles rowshape and has a copy of production you may read, to find the rows production holds that the tests never make (rows older code wrote, manual fixes, imports), and to decide what to do with each one. Scan the copy and the tests' data into shape files, read `rowshape gaps`, then for each line plant the row in a failing test and fix the code, report it as a data fix or a missing constraint, or set it aside as chance, and keep each decision in a file `gaps --decided` reads. Also use `rowshape absent` to find candidate invariants, and `rowshape gaps` between two scans of production to see what a month brought.
+description: Use in a Rails app that bundles rowshape and has a copy of production you may read, to find the rows production holds that the tests never make (rows older code wrote, manual fixes, imports), and to decide what to do with each one. Scan the copy into a shape file, record the shapes the tests make while they run, read `rowshape gaps`, then for each line plant the row in a failing test and fix the code, report it as a data fix or a missing constraint, or set it aside as chance, and keep each decision in a file `gaps --decided` reads. Also use `rowshape absent` to find candidate invariants, and `rowshape gaps` between two scans of production to see what a month brought.
 ---
 
 # rowshape
 
 rowshape answers one question: what does production hold that my tests never make, and what do I do about it?
 
-It reads each row of a production copy as a shape: the class of each column's value (`empty`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, the order of each pair of times, how many children the row has, and what its parent is. It writes the count of each shape to a shape file. `rowshape gaps` compares the copy's file with the file of a database the tests' own code filled, and prints one line per gap. You decide each line. When today's code must handle the row, `Rowshape.plant` puts it into the test database exactly as production holds it, and the test shows what the code does with it.
+It reads each row of a production copy as a shape: the class of each column's value (`empty`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, the order of each pair of times, how many children the row has, and what its parent is. It writes the count of each shape to a shape file. `rowshape gaps` compares the copy's file with a file of the rows the tests make, recorded while they run, and prints one line per gap. You decide each line. When today's code must handle the row, `Rowshape.plant` puts it into the test database exactly as production holds it, and the test shows what the code does with it.
 
 ## When to use it, and when not
 
@@ -125,18 +125,62 @@ On the library app that is the file of one scan, byte for byte. A merged count i
 
 `--sample N` reads 1 row in N, chosen by key. Use it only for a first look at a table too large to read soon, or to time a whole scan. A sample misses the few rows an older version left, which are what you scan for: on the library app, a sample of 1 in 2 printed 9 of the 16 feature and pair lines of `gaps`. `gaps` names each sampled table on its first lines, `members sample 1/2 in tmp/prod-sample.json: a shape few rows hold can be missing`. Never decide from a sample that production holds no row of a shape, and never scan the tests' side as a sample.
 
-### 2. Scan what the tests make
+### 2. Record what the tests make
 
-Scan a database that today's code filled, the same way, with the same models. Fill it the way the tests make their rows. When the tests load fixtures, load them into a scratch database:
+Most suites make their rows in each test, through factories or the app's own commands, and roll them back, so no database holds those rows after the suite. Record their shapes while the tests run. Add these lines to `test/test_helper.rb`, after the app's own:
+
+```ruby
+require "rowshape/recorder"
+ROWSHAPE = Rowshape::Recorder.new(like: "tmp/prod.json", out: "tmp/test.json").watch
+
+class ActiveSupport::TestCase
+  teardown { ROWSHAPE.record }
+  parallelize_teardown { |_| ROWSHAPE.write }
+end
+Minitest.after_run { ROWSHAPE.write }
+```
+
+Then run the suite as always:
+
+```sh
+bin/rails test
+```
+
+- As each test ends, before its transaction rolls back, `record` reads whole each table the test wrote, by a model, `insert_all`, or SQL by hand, and each table whose features read one of them. The first test reads every table, so the seeds and fixtures are in the file too.
+- When the suite ends, `write` writes `tmp/test.json`. Parallel workers each write a part beside it, and the suite's own process adds the parts up and deletes them.
+- `like:` takes the switches, the `--keys` columns, and the `--parents` columns from production's file, so `gaps` does not refuse the two files. The file does not say what the scan left out: when the copy was scanned with `--except`, pass the same names as `except: ["members.name"]`.
+- A row is counted again by each test that reads its table, so the counts of `tmp/test.json` are not counts of rows. `gaps` asks only whether a shape is there, and never prints a count of the tests' side.
+
+On the library app, rowshape's `test/fixtures/library/suite/` is such a suite: its tests make members and loans through the models, two loans with `insert_all`, and close a member with SQL. It also holds a test that plants the member with an empty name, as step 5 does; without that test, the run ends with:
+
+```text
+4 runs, 5 assertions, 0 failures, 0 errors, 0 skips
+```
+
+and step 3 shows the gaps of the file it wrote. The recorder cost the library app's suite of 300 small tests 2.3 to 2.7 ms a test on SQLite. A test pays for reading the whole of each table it writes, so a suite whose seeds fill a large table pays more.
+
+With RSpec, the same three calls go in `spec/rails_helper.rb`, after the app's own lines:
+
+```ruby
+require "rowshape/recorder"
+ROWSHAPE = Rowshape::Recorder.new(like: "tmp/prod.json", out: "tmp/test.json").watch
+
+RSpec.configure do |config|
+  config.after { ROWSHAPE.record }
+  config.after(:suite) { ROWSHAPE.write }
+end
+```
+
+rowshape's own tests did not run these RSpec lines. Before you trust a file they write, check that it holds a shape that only one example makes. A suite run in processes that no one process forked gives each process its own `out:`, such as `tmp/test-1.json`, and merges them: `bundle exec rowshape merge tmp/test-1.json tmp/test-2.json --out tmp/test.json`.
+
+`absent` (see "Never-together pairs as invariants") weighs each pair by the rows that hold it, so run it on a file scanned from a database, not on the recorded one. Scan a database the seeds or the fixtures filled:
 
 ```sh
 DATABASE_URL=sqlite3:tmp/fixtures.sqlite3 bin/rails db:schema:load db:fixtures:load
-DATABASE_URL=sqlite3:tmp/fixtures.sqlite3 bundle exec rowshape scan Member Loan --out tmp/test.json
+DATABASE_URL=sqlite3:tmp/fixtures.sqlite3 bundle exec rowshape scan Member Loan --out tmp/seeded.json
 ```
 
-When the tests make their rows in each test, through factories or the app's own commands, fixtures hold nothing. Fill a database through the same code instead: the seeds, a script that runs the app's commands, or the database the app's acceptance scenarios leave behind. Scan that.
-
-A scan that prints `rows=0` for a table read an empty table. `gaps` against it lists every feature production holds, which tells you nothing.
+A table with no shapes in the tests' file is one no test wrote and the seeds left empty. `gaps` against it lists every feature production holds, which tells you nothing.
 
 ### 3. Read the gaps
 
@@ -172,7 +216,7 @@ members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=4
 members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
 members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
@@ -186,7 +230,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 - A `candidate pair` line needs a look: both files hold each feature, and only production holds them in one row. `echoes=3` says that three more pairs name the same rows; `gaps --all` prints each.
 - A `row` line is the smallest row of one shape that shows the lines above it, built from the shape alone, so it holds no value from the database. `rule=` says which validation today's code would refuse the row with, or `ok`. `children=` is the class of each child count: `1`, `0`, or `2+` children through that association. `parents=` is what the row's parent was through each `belongs_to`: the value of each of the parent's state columns, such as `{"member":{"plan":"basic","status":"closed"}}`, or why the row has none, `"missing"`.
 
-`gaps` exits 1 when there is a gap and 0 with no output when there is none. A file it cannot read stops it with exit code 1 and the file's path: `no file tmp/test.json` for a file that is not there, and `tmp/old.json: not a rowshape file: version 5, expected 6` for a file an older rowshape wrote. Scan again with this one; `rows`, `absent`, and `merge` say the same. Files whose scans read other features are refused too: `scan differs: rule true in tmp/prod.json, false in tmp/test.json` says the tests' side was scanned with `--no-rule`. Scan both sides with the same `--no-rule`, `--no-children`, and `--no-parents`.
+`gaps` exits 1 when there is a gap and 0 with no output when there is none. A file it cannot read stops it with exit code 1 and the file's path: `no file tmp/test.json` for a file that is not there, and `tmp/old.json: not a rowshape file: version 5, expected 6` for a file an older rowshape wrote. Scan again with this one; `rows`, `absent`, and `merge` say the same. Files whose scans read other features are refused too: `scan differs: rule true in tmp/prod.json, false in tmp/test.json` says the tests' side was scanned with `--no-rule`. Scan production with the same `--no-rule`, `--no-children`, and `--no-parents` as the tests, or let the recorder's `like:` take them from production's file.
 
 When production was scanned with older code than the tests, the files declare a table as two versions of the code do, and `gaps` names each difference first. On the library app, with production scanned last month and the tests with the code one month on (`plan` lists `gold`, fines may reach 9000, members have a nickname), the output starts:
 
@@ -248,7 +292,7 @@ members feature preferences string rows=1
 members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=4
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
 members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
 members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
@@ -257,7 +301,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 9 decided
 ```
 
-`gaps --decided` exits 0 when only the count is left, so a build can run it. A line with no reason stops it with the line's number, `test/rowshape/decided.txt:4: no reason: write the gap, then " # " and why it is decided`; so does a line pasted with its counts, and a gap decided twice. When the tests make the row, or the data fix ran, the line decides nothing and `gaps` prints it as `stale` and exits 1. Delete each stale line: its decision is done. After the test of step 5 planted the member with an empty name, and the tests' side was scanned again, the last lines were:
+`gaps --decided` exits 0 when only the count is left, so a build can run it. A line with no reason stops it with the line's number, `test/rowshape/decided.txt:4: no reason: write the gap, then " # " and why it is decided`; so does a line pasted with its counts, and a gap decided twice. When the tests make the row, or the data fix ran, the line decides nothing and `gaps` prints it as `stale` and exits 1. Delete each stale line: its decision is done. After a test planted the member with an empty name, and the suite ran again with the recorder, the last lines were:
 
 ```text
 stale members feature name empty # today's code must handle it: test/models/member_test.rb plants it
@@ -294,7 +338,7 @@ class LoanTest < ActiveSupport::TestCase
   JSON
   # The first line of `rowshape rows tmp/test.json members`, a member today's code makes.
   MEMBER = JSON.parse(<<~'JSON')
-    {"name":"a","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null}
+    {"name":"aa","plan":"basic","status":"active","fines_cents":0,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null}
   JSON
 
   test "a member's days on loan are never below zero" do
@@ -463,10 +507,10 @@ Fix the data, then add the foreign key the table lacks: add_foreign_key :loans, 
 
 ## Never-together pairs as invariants
 
-`rowshape absent FILE TABLE` lists pairs of features that no row of one file holds together, although each is common enough that the pair would show if the two were independent. On the file of what the tests make, a pair names a rule today's code keeps without saying so:
+`rowshape absent FILE TABLE` lists pairs of features that no row of one file holds together, although each is common enough that the pair would show if the two were independent. On a file scanned from a database the tests' code filled, `tmp/seeded.json` of step 2, a pair names a rule today's code keeps without saying so:
 
 ```sh
-bundle exec rowshape absent tmp/test.json loans --min-expected 0.7
+bundle exec rowshape absent tmp/seeded.json loans --min-expected 0.7
 ```
 
 ```text

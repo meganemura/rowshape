@@ -25,6 +25,9 @@ DATABASE_URL=sqlite3:db/seeded.sqlite3 bundle exec rowshape scan Member Loan --o
 bundle exec rowshape gaps prod.json test.json
 ```
 
+行をテストごとに作ってロールバックするテストスイートは、スキャンできるデータベースにその行を残しません。
+その場合は、テストが走るあいだに記録してください(「テストが作るものを記録する」を見てください)。
+
 次の出力は、`test/fixtures/library` で実際に走らせたものです。
 これは架空の図書館アプリで、会員(名前、プラン、状態、延滞料、設定、論理削除した日時)と貸し出し(書名、延長回数、紛失、貸出日時、返却日時)を持ちます。
 このアプリの `config/environment.rb` は、`DATABASE_URL` の代わりに `LIBRARY_DATABASE` からデータベースのパスを読みます。
@@ -646,6 +649,125 @@ members rows=6 shapes=6
 与えないと、`Rowshape.plant` はデータベースの `NotNullViolation` で止まります。
 特徴がそれを読むものと一緒に外れる理由は、[docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) に書いています。
 
+## テストが作るものを記録する
+
+多くのテストスイートは、行をテストごとにファクトリやアプリ自身のコマンドで作り、テストが終わるとロールバックします。
+スイートのあとでテスト用データベースをスキャンしても、見つかるのは seeds とフィクスチャだけです。
+すると `gaps` は、テストが作る形をすべて欠けていると言います。
+`require "rowshape/recorder"` は、各テストが作った行の形を、ロールバックの前に記録します。
+`test/test_helper.rb` の、アプリ自身の行のあとに次の行を足してください。
+
+```ruby
+require "rowshape/recorder"
+ROWSHAPE = Rowshape::Recorder.new(like: "tmp/prod.json", out: "tmp/test.json").watch
+
+class ActiveSupport::TestCase
+  teardown { ROWSHAPE.record }
+  parallelize_teardown { |_| ROWSHAPE.write }
+end
+Minitest.after_run { ROWSHAPE.write }
+```
+
+- `watch` は、INSERT、REPLACE、UPDATE のそれぞれが書くテーブルを書き留めます。
+  `insert_all` で作った行や、テストが手で走らせた SQL で作った行も、モデルを通して作った行と同じように数えます。
+  文から読むのはテーブルの名前だけです。
+- `record` は、各テストが終わるとき、そのトランザクションがロールバックする前に走ります。
+  前の `record` のあとに書かれたテーブルと、その特徴がそれらを読むテーブルを、スキャンと同じコードでまるごと読みます。
+  たとえば貸し出しが増えると、その会員の `loans count` が変わります。
+  最初の `record` はすべてのテーブルを読むので、seeds とフィクスチャもファイルに入ります。
+- `write` は、スイートが終わるときにファイルを書きます。
+  並列のワーカーの中では、そのワーカーの部分をファイルの隣に書きます。
+  スイート自身のプロセスでは、記録したものに部分を足してファイルを書き、部分を消します。
+  そのため、同じ呼び出しを、各ワーカーが走らせる `parallelize_teardown` と、スイートのプロセスが走らせる `Minitest.after_run` の両方に置きます。
+- `like:` は、本番のファイルからスイッチ、`--keys` の列、親の列を取ります。
+  そのため 2 つのファイルは同じ特徴を持ち、`gaps` に断られません。
+  記録するのは、ファイルのテーブルごとに 1 つのモデルです。
+  `Member` のほかに管理画面用の会員のモデルがあるときのように、1 つのテーブルを複数のモデルが読むときは、テーブルの名前に合うモデルを選びます。
+  ファイルが書くのはテーブルの名前で、モデルの名前ではありません。
+  スキャンが別のモデルを読んだときは、`models:` を渡してください。
+  スキャンが何を外したかもファイルに書かれないので、`except:` はスキャンの `--except` と同じものを渡してください。
+  `like:` が無いときは、スキャンと同じオプションを取ります。
+  `models:`、`rule:`、`keys:`、`children:`、`parents:`、`parent_columns:`、`except:`、`counts:` です。
+
+図書館アプリのスイート `test/fixtures/library/suite/` は、会員と貸し出しをモデルで作り、`insert_all` で貸し出しを 2 つ作り、SQL で会員を退会させます。
+さらに、最初の例の名前が空の会員を `Rowshape.plant` で植えます。
+その `test_helper.rb` は、アプリ自身の行と上の行です。
+スイートのあと、最初の例の `prod.json` と比べると次のようになります。
+
+```
+$ rowshape gaps tmp/prod.json tmp/test.json | grep -v ' row '
+loans feature borrowed_at <=> returned_at after rows=1
+loans feature member parent missing rows=1
+loans feature member.plan n/a rows=1
+loans feature member.status n/a rows=1
+loans feature renewals <min rows=1
+loans feature returned_at <=> created_at before rows=1
+loans feature returned_at <=> updated_at before rows=1
+loans feature rule renewals:greater_than_or_equal_to rows=1
+loans candidate pair lost true + returned_at set rows=1 echoes=3
+loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
+members feature fines_cents >max rows=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1
+members feature plan not listed rows=1
+members feature preferences string rows=1
+members feature rule fines_cents:less_than_or_equal_to rows=1
+members feature rule name:too_long rows=1
+members feature rule plan:inclusion rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=4
+members candidate pair loans count 1 + name empty rows=1 echoes=1
+```
+
+- `members feature name empty` と `rule name:blank` は消えました。
+  テストがその会員を植え、ロールバックの前にレコーダーがそれを読んだからです。
+- `loans count 1 + name empty` は新しく出ました。
+  本番の名前が空の会員は貸し出しを 1 つ持ちますが、テストは会員だけを植えました。
+  最初の例で、この会員の `row` の行は `children={"loans":"1"}` と言っているので、貸し出しも植えてください。
+- `deleted_at set + loans count 2+` の `echoes=` が 1 つ減りました。
+  テストが、貸し出し中の本を 2 冊持ち、設定の無い会員を作ったからです。
+  seeds はそういう会員を作りません。
+
+行は、そのテーブルを読むテストのたびに数え直されます。
+seeds とフィクスチャは、そのテーブルに書くテストのたびに数えられます。
+そのため、記録したファイルの数は行の数ではありません。
+形があるか無いかだけが確かで、`gaps` がテストの側に問うのもそれだけです。
+同じ理由で、各ペアをその特徴を持つ行の数で重み付けする `absent` は、記録したファイルではなく、データベースからスキャンしたファイルに対して走らせてください。
+
+会員と貸し出しを 1 つずつ作る小さなテスト 300 個の図書館アプリのスイートでは、レコーダーのコストはテスト 1 つあたり 2.3 から 2.7 ms でした。
+`bench/recorder.rb` を 3 回走らせた値で、それぞれ 5 回の中央値です。
+共有の 4 CPU のマシンで、SQLite の上で測りました。
+
+```
+$ bundle exec ruby bench/recorder.rb
+300 tests, 1 worker(s), median of 5 runs, on ruby 3.3.6 and sqlite
+without  wall 1.14s  tests 0.51s
+with     wall 1.85s  tests 1.28s
+cost     0.77s of tests, 2.7 ms a test
+```
+
+ワーカー 2 つでは、テスト 1 つあたり 1.0 から 1.3 ms でした。
+テストは、書いたテーブルの行をまるごと読む分を払います。
+seeds が大きなテーブルを埋めるスイートでは、そのテーブルに書くテストのたびに、それだけ多く払います。
+
+1 つのプロセスから fork したのではない複数のプロセスでスイートを走らせるときは、プロセスごとに別の `out:` を渡し、ファイルを合わせてください。
+`rowshape merge tmp/test-1.json tmp/test-2.json --out tmp/test.json` のようにします。
+RSpec では、同じ 3 つの呼び出しを `spec/rails_helper.rb` の、アプリ自身の行のあとに置きます。
+
+```ruby
+require "rowshape/recorder"
+ROWSHAPE = Rowshape::Recorder.new(like: "tmp/prod.json", out: "tmp/test.json").watch
+
+RSpec.configure do |config|
+  config.after { ROWSHAPE.record }
+  config.after(:suite) { ROWSHAPE.write }
+end
+```
+
+この RSpec の行は走らせていません。
+rowshape の開発用バンドルに RSpec が無いからです。
+この行が書いたファイルを信じる前に、1 つの example だけが作る形がファイルにあるかを確かめてください。
+レコーダーが文ではなくテーブルを読む理由と、その数が行の数でない理由は、[docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md](docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md) に書いています。
+
 ## 決めた差
 
 `gaps` の行の多くは、一度決めたらそのままです。
@@ -711,7 +833,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 テストがその行を作るようになったか、データがもうその行を持たないかです。
 `gaps` はその行を `stale` に続けて書いたとおりに出し、1 で終わります。
 こうしてファイルは縮みます。
-名前が空の会員をテストが植え、テストの側をスキャンし直したあとは、次のようになります。
+名前が空の会員をテストが植え、レコーダーがスイートを記録し直したあとは、次のようになります。
 
 ```
 $ rowshape gaps prod.json test.json --decided decided.txt | tail -3
@@ -1082,6 +1204,13 @@ gap = members - tests
 decided, stale = Rowshape::Decided.read("decided.txt").judge(gap.keys)   # the lines the file decides, and the file's lines that decide none
 gap.without(decided).lines                                              # the gap lines left, with the row lines chosen again
 
+require "rowshape/recorder"
+recorder = Rowshape::Recorder.new(like: "prod.json", out: "test.json").watch   # notes the tables each statement writes
+recorder.record                        # as a test ends, before it rolls back: reads the tables it wrote, and those whose features read them
+recorder.file                          # a Rowshape::ShapeFile of what was recorded
+recorder.write                         # at the end: a worker writes its part, the suite's process adds the parts and writes test.json
+recorder.unwatch
+
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 
 loans = Rowshape.load("prod.json").table("loans")
@@ -1157,4 +1286,6 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
   子は、上の例のように、子のテーブル自身の形から引いてください。
 - 親について読むのは状態の列だけです。
   親のほかの列や、親の親は読みません。
+- レコーダーが読むのは、テストが終わるときに残っている行です。
+  テストが作って消した行や、変えて元に戻した行は記録しません。
 - ライセンスはまだ決めていません。

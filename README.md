@@ -18,6 +18,8 @@ DATABASE_URL=sqlite3:db/seeded.sqlite3 bundle exec rowshape scan Member Loan --o
 bundle exec rowshape gaps prod.json test.json
 ```
 
+A suite that makes its rows in each test and rolls them back leaves none of them in a database to scan: record them while the tests run instead (see "Record what the tests make").
+
 This is a real run on `test/fixtures/library`, an invented library app with members (a name, a plan, a status, fines, preferences, the time a member was discarded) and their loans (a title, renewals, lost, borrowed at, returned at). Its `config/environment.rb` reads the database path from `LIBRARY_DATABASE` in place of `DATABASE_URL`. In its production copy, older code left eleven of the thirteen rows in a shape today's code does not make:
 
 ```
@@ -414,6 +416,84 @@ members rows=6 shapes=6
 
 The file does not say what was left out, because that would put the names in it. Parts that left out other names do not merge, and a place kept by such a scan is refused, by the columns that differ. A row built from the file has no value for a column left out: give it one in the test when the column is `NOT NULL` with no default, or `Rowshape.plant` stops at the database's `NotNullViolation`. [docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) records why each feature that reads a name goes with it.
 
+## Record what the tests make
+
+Most suites make their rows in each test, through factories or the app's own commands, and roll them back when the test ends. A scan of the test database after the suite finds the seeds and fixtures alone, and `gaps` then names as missing every shape the tests make. `require "rowshape/recorder"` records the shapes of the rows each test makes, before they roll back. Add these lines to `test/test_helper.rb`, after the app's own:
+
+```ruby
+require "rowshape/recorder"
+ROWSHAPE = Rowshape::Recorder.new(like: "tmp/prod.json", out: "tmp/test.json").watch
+
+class ActiveSupport::TestCase
+  teardown { ROWSHAPE.record }
+  parallelize_teardown { |_| ROWSHAPE.write }
+end
+Minitest.after_run { ROWSHAPE.write }
+```
+
+- `watch` notes the table each INSERT, REPLACE, and UPDATE names, so a row made by `insert_all` or by SQL a test runs by hand counts as one made through a model. It reads a statement for its table alone.
+- `record`, as each test ends and before its transaction rolls back, reads each table written since the last record whole, with the scan's own code, and each table whose features read one of them: a loan added changes its member's `loans count`. The first record reads every table, so the seeds and fixtures are in the file too.
+- `write` writes the file when the suite ends. In a parallel worker it writes the worker's part beside the file, and in the suite's own process it adds the parts to what it recorded, writes the file, and deletes the parts. So the same call goes in `parallelize_teardown`, which each worker runs, and in `Minitest.after_run`, which the suite's process runs.
+- `like:` takes the switches, the `--keys` columns, and the parent columns from production's file, so the two files hold the same features and `gaps` does not refuse them. It records a model of each of the file's tables: where several models read one table, such as an admin's model of members beside `Member`, the one named after the table. The file names tables, not models, so pass `models:` when the scan named another. The file does not say what a scan left out either, so give `except:` as the scan was given `--except`. Without `like:`, the recorder takes the scan's own options: `models:`, `rule:`, `keys:`, `children:`, `parents:`, `parent_columns:`, `except:`, and `counts:`.
+
+The library app's suite, `test/fixtures/library/suite/`, makes members and loans through the models, two loans with `insert_all`, closes a member with SQL, and plants the member with an empty name from the first example with `Rowshape.plant`. Its `test_helper.rb` is the app's own lines and the lines above. Against the first example's `prod.json`, after the suite:
+
+```
+$ rowshape gaps tmp/prod.json tmp/test.json | grep -v ' row '
+loans feature borrowed_at <=> returned_at after rows=1
+loans feature member parent missing rows=1
+loans feature member.plan n/a rows=1
+loans feature member.status n/a rows=1
+loans feature renewals <min rows=1
+loans feature returned_at <=> created_at before rows=1
+loans feature returned_at <=> updated_at before rows=1
+loans feature rule renewals:greater_than_or_equal_to rows=1
+loans candidate pair lost true + returned_at set rows=1 echoes=3
+loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
+members feature fines_cents >max rows=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1
+members feature plan not listed rows=1
+members feature preferences string rows=1
+members feature rule fines_cents:less_than_or_equal_to rows=1
+members feature rule name:too_long rows=1
+members feature rule plan:inclusion rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=4
+members candidate pair loans count 1 + name empty rows=1 echoes=1
+```
+
+- `members feature name empty` and `rule name:blank` are gone: a test planted that member, and the recorder read it before it rolled back.
+- `loans count 1 + name empty` is new: production's member with an empty name has a loan, and the test planted the member alone. The row line of the first example says `children={"loans":"1"}`: plant the loan too.
+- `deleted_at set + loans count 2+` has one echo fewer: a test made a member with two loans out and no preferences, which the seeds do not.
+
+A row is counted again by each test that reads its table, and the seeds and fixtures by every test that writes theirs, so the counts of a recorded file are not counts of rows. A shape is there, or it is not, and that is all `gaps` asks of the tests' side. For the same reason, run `absent`, which weighs each pair by the rows that hold its features, on a file scanned from a database, not on a recorded one.
+
+On the library app's suite of 300 small tests, each of which makes a member and a loan, the recorder cost 2.3 to 2.7 ms a test, over three runs of `bench/recorder.rb`, each the median of 5 runs, on SQLite on a shared 4-CPU machine:
+
+```
+$ bundle exec ruby bench/recorder.rb
+300 tests, 1 worker(s), median of 5 runs, on ruby 3.3.6 and sqlite
+without  wall 1.14s  tests 0.51s
+with     wall 1.85s  tests 1.28s
+cost     0.77s of tests, 2.7 ms a test
+```
+
+With two workers it cost 1.0 to 1.3 ms a test. A test pays for the rows of each table it writes, read whole, so a suite whose seeds fill a large table pays more at each test that writes it.
+
+A suite run in processes that no one process forked gives each process an `out:` of its own and merges the files: `rowshape merge tmp/test-1.json tmp/test-2.json --out tmp/test.json`. With RSpec, the same three calls go in `spec/rails_helper.rb`, after the app's own lines:
+
+```ruby
+require "rowshape/recorder"
+ROWSHAPE = Rowshape::Recorder.new(like: "tmp/prod.json", out: "tmp/test.json").watch
+
+RSpec.configure do |config|
+  config.after { ROWSHAPE.record }
+  config.after(:suite) { ROWSHAPE.write }
+end
+```
+
+These RSpec lines were not run: rowshape's development bundle has no RSpec. Before you trust a file they write, check that it holds a shape that only one example makes. [docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md](docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md) records why the recorder reads tables rather than statements, and why its counts are not row counts.
+
 ## Decided gaps
 
 Most lines of `gaps` are decided once and stay: a row reported as a data fix stays until the fix runs, and a pair of chance stays chance. `--decided FILE` reads those decisions from a text file, one gap per line as `gaps` prints it without `rows=` and `echoes=`, then ` # ` and the reason, which is required. Blank lines and lines that start with `#` are comments. The library app's, `decided.txt`:
@@ -462,7 +542,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 - A difference line of two versions of the code (see below) is decided as a gap is. An error line and a sample line cannot be decided, because the gaps they stand for are not known.
 - `gaps --decided` exits 0 when nothing is left but the count, so a build can run it.
 
-A line that decides no gap is stale: the tests now make the row, or the data no longer holds it. `gaps` prints it as written, after `stale`, and exits 1, so the file shrinks. After a test planted the member with an empty name, and the tests' side was scanned again:
+A line that decides no gap is stale: the tests now make the row, or the data no longer holds it. `gaps` prints it as written, after `stale`, and exits 1, so the file shrinks. After a test planted the member with an empty name, and the recorder recorded the suite again:
 
 ```
 $ rowshape gaps prod.json test.json --decided decided.txt | tail -3
@@ -681,6 +761,13 @@ gap = members - tests
 decided, stale = Rowshape::Decided.read("decided.txt").judge(gap.keys)   # the lines the file decides, and the file's lines that decide none
 gap.without(decided).lines                                              # the gap lines left, with the row lines chosen again
 
+require "rowshape/recorder"
+recorder = Rowshape::Recorder.new(like: "prod.json", out: "test.json").watch   # notes the tables each statement writes
+recorder.record                        # as a test ends, before it rolls back: reads the tables it wrote, and those whose features read them
+recorder.file                          # a Rowshape::ShapeFile of what was recorded
+recorder.write                         # at the end: a worker writes its part, the suite's process adds the parts and writes test.json
+recorder.unwatch
+
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 
 loans = Rowshape.load("prod.json").table("loans")
@@ -728,6 +815,7 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 - A column of another kind is only `nil` or `set`, and its smallest value is 0. A test sets a value of the right type where 0 is not one.
 - A child count says how many children a row has, not what they hold. Draw the children from their own table's shapes, as above.
 - A parent is its state columns and nothing more: not its other columns, and not its own parent.
+- The recorder reads the rows a test leaves as it ends. A row a test makes and deletes, or changes and changes back, is not recorded.
 - No license is chosen yet.
 
 [Japanese](README.ja.md)
