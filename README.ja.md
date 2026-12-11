@@ -43,14 +43,9 @@ members rows=6 shapes=6
 ```
 
 ```
-loans feature borrowed_at <=> returned_at after rows=1
-loans feature member parent missing rows=1
-loans feature member.plan n/a rows=1
-loans feature member.status n/a rows=1
-loans feature renewals <min rows=1
-loans feature returned_at <=> created_at before rows=1
-loans feature returned_at <=> updated_at before rows=1
-loans feature rule renewals:greater_than_or_equal_to rows=1
+loans feature borrowed_at <=> returned_at after rows=1 echoes=2
+loans feature member parent missing rows=1 echoes=2
+loans feature renewals <min rows=1 echoes=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
 loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"closed"}}
@@ -58,16 +53,12 @@ loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrow
 loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
 loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
 loans row rule=ok {"member_id":1,"title":"ああ","renewals":3,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":"missing"}
-members feature fines_cents >max rows=1
-members feature name empty rows=1
+members feature fines_cents >max rows=1 echoes=1
+members feature name empty rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
-members feature plan not listed rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule fines_cents:less_than_or_equal_to rows=1
-members feature rule name:blank rows=1
-members feature rule name:too_long rows=1
-members feature rule plan:inclusion rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
 members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
@@ -79,10 +70,16 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 
 - `feature` の行は確かな差です。
   本番には、テストのどの行にも無い分類の値を持つ列か、2 つの時刻の前後か、親があります。
-  ここでは、借りる前に返された貸し出しで、行を作る前に返されたことにもなります。
-  もう 1 つは、会員がもういない貸し出し(`member parent missing`)です。
-  `member.plan n/a` と `member.status n/a` は、同じことを会員の列について言い直しています。
-  `rule` の特徴は、その行を今のバリデーションがどう拒むかを示します。
+  ここでは、借りる前に返された貸し出しと、会員がもういない貸し出しと、名前が空の会員です。
+- 同じ行が持ち、共通の列を読む特徴は 1 行にまとめます。
+  `echoes=2` は、同じ行と同じ列を指す特徴がほかに 2 つあることを示します。
+  ここでは、`borrowed_at <=> returned_at after` の陰に、返却時刻と、行を作った時刻や更新した時刻との前後があります。
+  `member parent missing` の陰には `member.plan n/a` と `member.status n/a` があり、会員がいないことを会員の列について言い直しています。
+  `rule` の特徴は、それが判定する分類の陰に入ります。
+  `name empty` は `rule name:blank` の代わりでもあり、それはその行を今のバリデーションが拒む理由です。
+  まとめた行には、前後を読まない特徴があればそれを、規則より分類を出すので、分類そのものが行になります。
+  1 つの行がたまたま持つ 2 つの列の特徴は、2 行のままです。
+  決めることが 2 つあるからです。
 - `candidate pair` の行は、どちらのファイルにもある 2 つの特徴が、本番でだけ同じ行にそろっていることを示します。
   ここでは、紛失したのに返却もされた貸し出しと、退会した会員への貸し出しがまだ返っていないものです。
   今のコードは、貸し出し中のものが無いときにだけ会員を退会させるので、後者を残しません。
@@ -93,7 +90,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
   ここでは、紛失した貸し出しの返却時刻と、ほかの時刻との前後です。
   まとめた行には、前後を読む数が最も少ないペアを出します。
   時刻が `nil` なら、その前後は `nil` を繰り返すだけだからです。
-  `gaps --all` は、ペアを 1 つずつ別の行に出します。
+  `gaps --all` は、特徴とペアを 1 つずつ別の行に出します。
 - `row` の行は、1 つの形の最小の行です。
   形は貪欲法で選び、1 つの形だけが持つ特徴やペアがあれば、その形を先に選びます。
   そのため、少ない行ですべての差が見えます。
@@ -112,6 +109,46 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 テストの側を `--no-rule` でスキャンしたなら `scan differs: rule true in prod.json, false in test.json` と出ます。
 片方が読まなかった特徴は、スイッチだけで差になってしまうからです。
 両方を同じスイッチでスキャンしてください。
+
+### 1 テーブルずつ読む
+
+テーブルの多いアプリでは、`gaps` を初めて読むと何百行にもなります。
+`--summary` は、代わりにテーブルごとに 1 行を出し、差を持つ行が最も多いテーブルを先にします。
+
+```
+$ rowshape gaps prod.json test.json --summary
+members rows=6 features=6 pairs=1
+loans rows=5 features=3 pairs=2
+```
+
+- `rows=` は、そのテーブルの差のどれかの特徴かペアを持つ本番の行の数です。
+  ファイルのどの数とも同じく、下限です。
+  ファイルが数を隠しているときは `rows=` が無く、行の多いテーブルが先に来ます。
+- `features=` と `pairs=` は、そのテーブルについて `gaps` が出す行の数です。
+  `--all` では、特徴とペアを 1 つずつ数えます。
+- どちらかのファイルが読めなかったテーブルは、`visits unread=Rowshape::Error` のように最初に来ます。
+  コードの宣言に違いがあるテーブル(「2 つの版のコードが書いたファイル」を見てください)には `differences=` が付き、抜き出したテーブルには `sample=1/N` が付きます。
+  `--decided` では、テーブルごとに `decided=` が付き、古くなった行があれば `stale=` が付きます(「決めた差」を見てください)。
+
+次に、読むテーブルを 1 つか少しずつ名前で渡します。
+`gaps PROD_FILE TEST_FILE TABLE...` は、それらのテーブルの行だけを、そのために選んだ `row` の行と一緒に出します。
+終わりのコードも、それらのテーブルだけについての `gaps` と同じです。
+
+```
+$ rowshape gaps prod.json test.json members | grep -v ' row '
+members feature fines_cents >max rows=1 echoes=1
+members feature name empty rows=1 echoes=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
+members feature preferences string rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+```
+
+行の無いテーブルは、まとめにも出ません。
+本番のファイルに無いテーブルの名前は、`no table visits in prod.json` と断ります。
+打ち間違いが、差の無いテーブルに見えてしまうからです。
+大きなアプリで特徴の行をどうまとめたかと、断った案は、[docs/decisions/0028-gaps-reads-one-table-at-a-time.md](docs/decisions/0028-gaps-reads-one-table-at-a-time.md) に書いています。
 
 ## テストで形を使う
 
@@ -712,32 +749,25 @@ Minitest.after_run { ROWSHAPE.write }
 
 ```
 $ rowshape gaps tmp/prod.json tmp/test.json | grep -v ' row '
-loans feature borrowed_at <=> returned_at after rows=1
-loans feature member parent missing rows=1
-loans feature member.plan n/a rows=1
-loans feature member.status n/a rows=1
-loans feature renewals <min rows=1
-loans feature returned_at <=> created_at before rows=1
-loans feature returned_at <=> updated_at before rows=1
-loans feature rule renewals:greater_than_or_equal_to rows=1
+loans feature borrowed_at <=> returned_at after rows=1 echoes=2
+loans feature member parent missing rows=1 echoes=2
+loans feature renewals <min rows=1 echoes=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
-members feature fines_cents >max rows=1
+members feature fines_cents >max rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
-members feature plan not listed rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule fines_cents:less_than_or_equal_to rows=1
-members feature rule name:too_long rows=1
-members feature rule plan:inclusion rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=4
-members candidate pair loans count 1 + name empty rows=1 echoes=1
+members candidate pair loans count 1 + name empty rows=1 echoes=3
 ```
 
-- `members feature name empty` と `rule name:blank` は消えました。
+- `members feature name empty` と、それが代わりになる規則 `name:blank` は消えました。
   テストがその会員を植え、ロールバックの前にレコーダーがそれを読んだからです。
 - `loans count 1 + name empty` は新しく出ました。
-  本番の名前が空の会員は貸し出しを 1 つ持ちますが、テストは会員だけを植えました。
+  本番の名前が空の会員は貸し出しを 1 つと 2 つのキーの設定を持ちますが、テストは会員だけを植えました。
+  その陰にあるのは、同じ会員の規則と設定です。
   最初の例で、この会員の `row` の行は `children={"loans":"1"}` と言っているので、貸し出しも植えてください。
 - `deleted_at set + loans count 2+` の `echoes=` が 1 つ減りました。
   テストが、貸し出し中の本を 2 冊持ち、設定の無い会員を作ったからです。
@@ -800,46 +830,40 @@ rowshape の開発用バンドルに RSpec が無いからです。
 # rowshape gaps prints it without rows= and echoes=, then " # " and why.
 
 loans feature borrowed_at <=> returned_at after # should not exist: reported as a data fix, with a check that returned_at >= borrowed_at
-loans feature returned_at <=> created_at before # should not exist: the loan returned before it was borrowed
-loans feature returned_at <=> updated_at before # should not exist: the loan returned before it was borrowed
 loans feature member parent missing # should not exist: reported as a data fix, with the foreign key loans lack
-loans feature member.plan n/a # should not exist: the loan whose member is missing
-loans feature member.status n/a # should not exist: the loan whose member is missing
 loans candidate pair member.status =closed + returned_at nil # should not exist: a loan out to a closed member, reported as a data fix
 members feature name empty # today's code must handle it: test/models/member_test.rb plants it
-members feature rule name:blank # today's code must handle it: the member with an empty name
 ```
 
 ```
 $ rowshape gaps prod.json test.json --decided decided.txt
-loans feature renewals <min rows=1
-loans feature rule renewals:greater_than_or_equal_to rows=1
+loans feature renewals <min rows=1 echoes=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
 loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
-members feature fines_cents >max rows=1
+members feature fines_cents >max rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
-members feature plan not listed rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule fines_cents:less_than_or_equal_to rows=1
-members feature rule name:too_long rows=1
-members feature rule plan:inclusion rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
 members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
 members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
 members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
 members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
-9 decided
+4 decided
 ```
 
 - 決めた行は出ません。
   `row` の行は残った行のために選び直すので、最初の例の 11 行が 7 行になります。
   データの修正の行は、ほかのどの行も必要としなかったからです。
   最後の行は、ファイルが決めた行の数です。
-- 候補のペアの行は、それと同じ行を指すペアの代わりでもあるので、それらも一緒に外れます。
-  `--all` ではペアごとに 1 行なので、ペアごとに決めます。
+- 1 つの行は、それと同じ行を指す特徴やペアの代わりでもあるので、それらも一緒に外れます。
+  `member parent missing` を決めると、`member.plan n/a` と `member.status n/a` も決まります。
+  `gaps --all` が出すとおりに陰の特徴やペアを書いた行は、それが陰に入っている行を決めます。
+  そのため、特徴が 1 つずつ別の行だったころに書いたファイルも、同じ差を決めます。
+  `--all` では特徴とペアごとに 1 行なので、それぞれを別に決めます。
 - 2 つの版のコードの違いの行(下を見てください)も、差と同じように決められます。
   エラーの行と抜き出しの行は決められません。
   それが表す差がわからないからです。
@@ -852,10 +876,9 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 名前が空の会員をテストが植え、レコーダーがスイートを記録し直したあとは、次のようになります。
 
 ```
-$ rowshape gaps prod.json test.json --decided decided.txt | tail -3
+$ rowshape gaps tmp/prod.json tmp/test.json --decided decided.txt | tail -2
 stale members feature name empty # today's code must handle it: test/models/member_test.rb plants it
-stale members feature rule name:blank # today's code must handle it: the member with an empty name
-7 decided
+3 decided
 ```
 
 理由の無い行は、`decided.txt:4: no reason: write the gap, then " # " and why it is decided` と行番号を付けて断ります。
@@ -870,6 +893,46 @@ stale members feature rule name:blank # today's code must handle it: the member 
 シェイプファイルを置いてよい場所に置いてください。
 データの持ち主がシェイプファイルのコミットを認めるならアプリのリポジトリに、認めないならシェイプファイルの隣にです。
 行が数を持たない理由と、古くなった行で失敗する理由は、[docs/decisions/0020-decided-gaps-stay-decided.md](docs/decisions/0020-decided-gaps-stay-decided.md) に書いています。
+
+### テーブルや列をまとめて決める
+
+今はテストしないと決めたテーブルや列は、まとめて決められます。
+`TABLE *` はそのテーブルの差の行をすべて決め、`TABLE.COLUMN *` は、行そのものの特徴がその列を読む行をすべて決めます。
+特徴はその列を読み、前後は 2 つの時刻を読み、親の特徴は親を見つけるキーを読み、規則はそのエラーが名指す属性を読みます。
+子の数はどの列も読みません。
+図書館アプリのファイル `wild.txt` は次のとおりです。
+
+```
+loans * # not tested now: the loans screen is being rewritten
+members.name * # not tested now: names come from the sign-up form
+members.nickname * # not tested now
+```
+
+```
+$ rowshape gaps prod.json test.json --decided wild.txt | grep -v ' row '
+members feature fines_cents >max rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
+members feature preferences string rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+stale members.nickname * # not tested now
+8 decided
+$ rowshape gaps prod.json test.json --decided wild.txt --summary
+members rows=3 features=3 pairs=1 decided=3 stale=1
+loans rows=0 features=0 pairs=0 decided=5
+8 decided
+```
+
+- ワイルドカードは大ざっぱな道具です。
+  今届く行に加えて、次のスキャンが見つけるそのテーブルや列の行も、誰も読まないまま決めてしまいます。
+  できるところでは 1 行ずつ決め、ワイルドカードはチームがテストしないと決めたものに、理由を添えて使ってください。
+- 数は決めた行の数なので、`loans *` は 5 と数えます。
+- 退会した会員のペアは残ります。
+  その陰のペアの 1 つは名前を読みますが、出ているペアはどちらも名前を読みません。
+  列のワイルドカードが決めるのは、行が名指すものであって、その陰のものではありません。
+- ワイルドカードは、コードの宣言の違いを決めません。
+  違いはコードのことで、データのことではないからです。
+  ここでは `members.nickname *` がどの行にも届かないので、ふつうの行と同じく古くなった行です。
+- ワイルドカードにも、行と同じく理由が要ります。
 
 ## 2 つの版のコードが書いたファイル
 
@@ -891,12 +954,10 @@ members.plan listed +gold only in TEST
 members.fines_cents max 5000 in PROD, 9000 in TEST
 members column nickname only in TEST
 ...
-members feature name empty rows=1
+members feature name empty rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule name:blank rows=1
-members feature rule name:too_long rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
 members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
@@ -1232,7 +1293,7 @@ usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule]
        rowshape merge FILE... --out FILE
        rowshape audit FILE
        rowshape rows FILE TABLE
-       rowshape gaps PROD_FILE TEST_FILE [--all] [--decided FILE]
+       rowshape gaps PROD_FILE TEST_FILE [TABLE...] [--summary] [--all] [--decided FILE]
        rowshape absent FILE TABLE [--min-expected N] [--all]
        rowshape results MODEL... [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]...
 ```
@@ -1450,7 +1511,7 @@ members rows=2 shapes=2 sample=1/2
 $ rowshape gaps prod-sample.json test.json
 loans sample 1/2 in prod-sample.json: a shape few rows hold can be missing
 members sample 1/2 in prod-sample.json: a shape few rows hold can be missing
-loans feature borrowed_at <=> returned_at after rows=1
+loans feature borrowed_at <=> returned_at after rows=1 echoes=2
 ...
 ```
 
@@ -1459,7 +1520,7 @@ loans feature borrowed_at <=> returned_at after rows=1
 rowshape の本来の目的には向きません。
 古い版が残した行はたいてい少なく、k 行が持つ形は、N 行に 1 行の抜き出しから、おおよそ e^(-k/N) の割合で漏れます。
 1 行だけの形は、100 行に 1 行の抜き出しなら、100 回に 99 回は漏れます。
-上の例では、抜き出しは 13 行のうち 5 行を残し、`gaps` はコピー全体の特徴とペアの 21 行のうち 12 行だけを出しました。
+上の例では、抜き出しは 13 行のうち 5 行を残し、`gaps` はコピー全体の特徴とペアの 12 行のうち 5 行だけを出しました。
 空白の付いた名前も、一覧にないプランも、紛失したのに返却された貸し出しも出ていません。
 `bench/scan.rb` が読む 80 万行の図書館アプリのコピーでは、100 行に 1 行の抜き出しは、全体のスキャンが 28.9 秒かかるところを 3.3 秒で終え、1,017 の形のうち 336 を持っていました。
 テスト側を抜き出すと、`gaps` は、テストが作っている形まで挙げます。
@@ -1490,12 +1551,13 @@ members.smallest_rows                  # {shape => row} for the cover
 members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)       # every absent pair, with the count it would have
 members.absent_lines(min_expected: 5)       # one line per set of rows, as absent prints them; all: true gives each pair a line
-(members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
+(members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each feature and each pair a line
 tests = Rowshape.load("test.json").table("members")
 Rowshape::Comparison.differences(members, tests)                                    # the difference lines of two versions of the code
 members.gap(tests, comparable: Rowshape::Comparison.comparable(members, tests)).lines   # the gaps where both sides mean the same values, as gaps prints them
 gap = members - tests
-decided, stale = Rowshape::Decided.read("decided.txt").judge(gap.keys)   # the lines the file decides, and the file's lines that decide none
+gap.rows                               # the rows of production that hold any line of the gap, as gaps --summary prints them
+decided, stale = Rowshape::Decided.read("decided.txt").judge(gap.keys, echoes: gap.echoes, reads: gap.reads)   # the lines the file decides, by an echo or a wildcard too, and the file's lines that decide none
 gap.without(decided).lines                                              # the gap lines left, with the row lines chosen again
 
 require "rowshape/recorder"

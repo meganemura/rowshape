@@ -95,12 +95,18 @@ module Rowshape
     def self.rows: (Array[String] args, untyped out) -> Integer
 
     # What production has that the tests do not make. Exits 1 when there
-    # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own. A table either file could not
-    # read is named first, and has no gap lines: its gaps are not known,
-    # so the command exits 1 for it too. Then a table either file holds as
-    # a sample: a sample misses the rare shapes, and the gaps that follow
-    # can miss them too, or name a shape the tests' sample missed.
+    # is anything, so a check can stop on it. --all prints each feature and
+    # each pair that echoes another on a line of its own. A table either
+    # file could not read is named first, and has no gap lines: its gaps
+    # are not known, so the command exits 1 for it too. Then a table either
+    # file holds as a sample: a sample misses the rare shapes, and the gaps
+    # that follow can miss them too, or name a shape the tests' sample
+    # missed.
+    #
+    # TABLE... prints the lines of the tables named alone, and exits by
+    # them alone, so a team takes a table at a time. --summary prints one
+    # line per table instead, the most rows first (summary): the first
+    # reading of a large app, where every line of every table is a wall.
     #
     # Files whose scans read other features, the rule, the children, or
     # the parents, are refused: a feature one side never read would be a
@@ -118,10 +124,32 @@ module Rowshape
     # and ends with how many it decided. A stale line exits 1, so the file
     # shrinks when the tests catch up or the data is fixed. An error or a
     # sample line cannot be decided: the gaps it stands for are not known.
+    # A line of a table not named is neither decided nor stale.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.gaps: (Array[String] args, untyped out) -> Integer
+
+    # One line per table that gaps would print a line of, as "<table>
+    # rows=N features=N pairs=N", with decided=N where a file decided, and
+    # stale=N, differences=N, and sample=1/N where there are any: rows is
+    # the rows of the shapes that hold any gap of the table, a lower bound
+    # as a count of a file is, and features and pairs the lines gaps
+    # prints. A table either file could not read is "<table> unread=Class"
+    # and comes first, as its error line does; then the tables by their
+    # rows, the most first, or by their lines where the file hid its
+    # counts.
+    # @rbs out: IO
+    # @rbs unread: Array[[String, String, String]]
+    # @rbs samples: Array[[String, Integer, String]]
+    # @rbs differences: Array[String]
+    # @rbs gaps: Array[Gap]
+    # @rbs decided: Set[String]?
+    # @rbs stale: Array[String]
+    # @rbs all: bool
+    # @rbs counts: bool
+    # @rbs return: void
+    def self.summary: (untyped out, unread: Array[[ String, String, String ]], samples: Array[[ String, Integer, String ]], differences: Array[String], gaps: Array[Gap], decided: Set[String]?, stale: Array[String], all: bool, counts: bool) -> void
 
     # Pairs of common features no row holds together, one line per fact.
     # --all prints each pair that echoes another on a line of its own. A

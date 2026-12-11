@@ -60,6 +60,66 @@ class DecidedTest < Minitest::Test
     assert_equal ["members feature name len 2+ [ja] # chance"], stale
   end
 
+  # A line that names an echo decides the line gaps prints for it: the
+  # same rows hold both, and a file written with --all, or before features
+  # were grouped, names echoes.
+  def test_a_line_that_names_an_echo_decides_the_line_it_echoes
+    decided = parse("loans feature rule renewals:greater_than_or_equal_to # should not exist: reported as a data fix\n")
+    keys = ["loans feature renewals <min"]
+    echoes = {"loans feature rule renewals:greater_than_or_equal_to" => "loans feature renewals <min"}
+    assert_equal [Set["loans feature renewals <min"], []], decided.judge(keys, echoes:)
+    assert_equal [Set.new, ["loans feature rule renewals:greater_than_or_equal_to # should not exist: reported as a data fix"]], decided.judge(keys)
+  end
+
+  # The blunt tool: a table, or each line that reads a column, decided at
+  # once. A difference of the code is no gap line, and a wildcard that
+  # reaches no line is stale.
+  def test_a_wildcard_decides_each_gap_line_of_its_table_or_its_column
+    decided = parse(<<~TEXT)
+      loans * # not tested now: the loans screen is being rewritten
+      members.name * # not tested now: names come from the sign-up form
+      members.nickname * # not tested now
+      items * # chance
+    TEXT
+    reads = {
+      "loans feature renewals <min" => ["loans.renewals"],
+      "members feature name empty" => ["members.name"],
+      "members candidate pair loans count 2+ + name len 2+ [ascii digit space]" => ["members.name"],
+      "members feature plan not listed" => ["members.plan"]
+    }
+    keys = reads.keys + ["members column nickname only in TEST"]
+    chosen, stale = decided.judge(keys, unknown: ->(line) { line.start_with?("items ") }, reads:)
+    assert_equal ["loans feature renewals <min", "members feature name empty", "members candidate pair loans count 2+ + name len 2+ [ascii digit space]"], chosen.to_a
+    assert_equal ["members.nickname * # not tested now"], stale
+    assert_equal "decided.txt:2: loans * is decided on line 1 too", assert_raises(Rowshape::Error) { parse("loans * # a\nloans * # b\n") }.message
+    assert_equal "decided.txt:1: no reason: write the gap, then \" # \" and why it is decided", assert_raises(Rowshape::Error) { parse("loans *\n") }.message
+  end
+
+  # A feature line stands for the features the same shapes hold that
+  # read a column it reads, and every feature is a line or the echo of
+  # one; --all gives each its line. The rows of a gap, which --summary
+  # prints, hold every line of it.
+  def test_a_feature_line_stands_for_features_of_its_rows_and_its_column
+    reads = ->(feature) { feature.column == "rule" ? Rowshape::Features::Rule.errors(feature.klass).map { _1.split(":").first } : [feature.column] }
+    Hegel.test(test_cases: 200) do |tc|
+      ours = draw_census(tc)
+      gap = ours - draw_census(tc)
+      groups = gap.grouped_features(false)
+      assert_equal gap.features.keys.sort_by(&:to_a), groups.flatten.sort_by(&:to_a)
+      groups.each do |group|
+        line = gap.singles(false).map(&:first).flatten.find { group.include?(_1) }
+        assert_equal 1, group.map { ours.holding([_1]) }.uniq.size
+        group.each { assert reads.(_1).intersect?(reads.(line)), "#{_1} echoes #{line}" unless _1 == line }
+      end
+      assert_equal gap.keys(all: true).grep(/ feature /).sort, (gap.keys + gap.echoes.keys).grep(/ feature /).sort
+      assert_equal gap.features.size, gap.lines(all: true).grep(/ feature /).size
+      # The rows of the gap hold each of its lines, and are rows of ours.
+      assert_operator gap.rows, :<=, ours.rows
+      (gap.features.values + gap.pairs.values).each { assert_operator _1, :<=, gap.rows }
+      assert_equal 0, gap.rows if gap.empty?
+    end
+  end
+
   def test_a_line_pasted_with_its_counts_is_refused
     error = assert_raises(Rowshape::Error) { parse("loans candidate pair lost true + returned_at set rows=1 echoes=3 # chance\n").judge([]) }
     assert_equal "decided.txt:1: leave out rows= and echoes=, which move with every scan: loans candidate pair lost true + returned_at set rows=1 echoes=3 # chance", error.message

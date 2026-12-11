@@ -265,10 +265,14 @@ module Rowshape
     # @rbs return: bool
     def empty?: () -> bool
 
-    # One fact per line, in a stable order, for an agent to read. The pairs
-    # that one set of rows holds are one line, which names how many other
-    # pairs echo it; all: true gives every pair a line. counts: false
-    # leaves out rows=, for a census whose file hid its counts.
+    # One fact per line, in a stable order, for an agent to read. The
+    # features of one column that one set of rows holds are one line, and
+    # so are the pairs that one set of rows holds, which names how many
+    # others echo it: a time nil in old rows is nil in the same rows as each
+    # order of the time, and the rule's error of a value is in the rows of
+    # the value. all: true gives each feature and each pair a line.
+    # counts: false leaves out rows=, for a census whose file hid its
+    # counts.
     # @rbs all: bool
     # @rbs counts: bool
     # @rbs return: Array[String]
@@ -281,11 +285,37 @@ module Rowshape
     # @rbs return: Array[String]
     def keys: (?all: bool) -> Array[String]
 
+    # The line of each feature and pair that echoes another, by the line
+    # lines prints for them, with all: false. A file of decided gaps that
+    # names one decides the line it echoes: the same rows hold both, and
+    # a file written before features were grouped, or with --all, names
+    # lines that are echoes now.
+    # @rbs all: bool
+    # @rbs return: Hash[String, String]
+    def echoes: (?all: bool) -> Hash[String, String]
+
+    # The columns of the table, as "table.column", that the features each
+    # line names read: a feature reads its own column, an order its two
+    # times, a parent's features the keys that find the parent, and the
+    # rule the attributes its errors name. A child count reads none. A file
+    # of decided gaps decides a column's lines by them (Decided). The
+    # echoes' columns are left out: an echo of another column is a gap of
+    # the same rows that the line does not name, and a person who decides
+    # a column is not tested now has not decided it.
+    # @rbs all: bool
+    # @rbs return: Hash[String, Array[String]]
+    def reads: (?all: bool) -> Hash[String, Array[String]]
+
+    # The rows of the shapes that hold any feature or pair of the gap: a
+    # lower bound, as each count of a file is.
+    # @rbs return: Integer
+    def rows: () -> Integer
+
     # The gap without the lines +decided+ names, each a key, and with the
-    # shapes chosen again to show what is left. A pair's line stands for
-    # the pairs that echo it, as it does where lines prints it, so they go
-    # with it: else the next of them would take its place as a new line.
-    # With all: true each pair is a line of its own.
+    # shapes chosen again to show what is left. A line stands for the
+    # features or pairs that echo it, as it does where lines prints it, so
+    # they go with it: else the next of them would take its place as a new
+    # line. With all: true each is a line of its own.
     # @rbs decided: Set[String]
     # @rbs all: bool
     # @rbs return: Gap
@@ -302,6 +332,13 @@ module Rowshape
     # @rbs return: String
     def beside: (Shape shape) -> String
 
+    # The features grouped by the shapes that hold them, or each alone
+    # when all, each group as its first feature, its rows, and the number
+    # of other features in it.
+    # @rbs all: bool
+    # @rbs return: Array[[Array[Feature], Integer, Integer]]
+    def singles: (bool all) -> Array[[ Array[Feature], Integer, Integer ]]
+
     # The pairs grouped by the shapes that hold them, or each pair alone
     # when all, each group as its simplest pair, its rows, and the number
     # of other pairs in it.
@@ -309,9 +346,36 @@ module Rowshape
     # @rbs return: Array[[Array[Feature], Integer, Integer]]
     def groups: (bool all) -> Array[[ Array[Feature], Integer, Integer ]]
 
+    # The features by the shapes that hold them and a column they read, or
+    # each alone when all: the first feature of a set the same shapes hold,
+    # with each other of the set that reads a column it reads, then the
+    # first of the rest. Two features of other columns are two facts even
+    # where the same rows hold both, as a fine over the bound and a plan no
+    # longer listed in the one member older code left: a decision on one is
+    # no decision on the other. A feature that reads no column, a child
+    # count or a rule that raised, is a line of its own.
+    # @rbs all: bool
+    # @rbs return: Array[Array[Feature]]
+    def grouped_features: (bool all) -> Array[Array[Feature]]
+
     # The pairs by the shapes that hold them, or each alone when all.
     # @rbs all: bool
     # @rbs return: Array[Array[Array[Feature]]]
     def grouped: (bool all) -> Array[Array[Array[Feature]]]
+
+    private
+
+    # The item that stands for a group: a pair as Census#simplest has it,
+    # and a feature that says the most of the others: one of no order, as
+    # a pair has fewest, and of a column before the rule, which only says
+    # what today's code makes of the values the other lines name.
+    # @rbs group: Array[Array[Feature]]
+    # @rbs return: Array[Feature]
+    def first: (Array[Array[Feature]] group) -> Array[Feature]
+
+    # The columns of the table one feature reads (reads).
+    # @rbs feature: Feature
+    # @rbs return: Array[String]
+    def read: (Feature feature) -> Array[String]
   end
 end

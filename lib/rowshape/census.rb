@@ -403,17 +403,21 @@ module Rowshape
     # @rbs return: bool
     def empty? = features.empty? && pairs.empty?
 
-    # One fact per line, in a stable order, for an agent to read. The pairs
-    # that one set of rows holds are one line, which names how many other
-    # pairs echo it; all: true gives every pair a line. counts: false
-    # leaves out rows=, for a census whose file hid its counts.
+    # One fact per line, in a stable order, for an agent to read. The
+    # features of one column that one set of rows holds are one line, and
+    # so are the pairs that one set of rows holds, which names how many
+    # others echo it: a time nil in old rows is nil in the same rows as each
+    # order of the time, and the rule's error of a value is in the rows of
+    # the value. all: true gives each feature and each pair a line.
+    # counts: false leaves out rows=, for a census whose file hid its
+    # counts.
     # @rbs all: bool
     # @rbs counts: bool
     # @rbs return: Array[String]
     def lines(all: false, counts: true)
       rows = ->(count) { " rows=#{count}" if counts }
-      features.map { |feature, count| "#{key([feature])}#{rows.call(count)}" } +
-        groups(all).map { |pair, count, echoes| "#{key(pair)}#{rows.call(count)}#{" echoes=#{echoes}" if echoes.positive?}" } +
+      echoes = ->(count) { " echoes=#{count}" if count.positive? }
+      (singles(all) + groups(all)).map { |item, count, echoed| "#{key(item)}#{rows.call(count)}#{echoes.call(echoed)}" } +
         shapes.map { |shape| "#{census.table.name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}#{beside(shape)}" }
     end
 
@@ -422,18 +426,62 @@ module Rowshape
     # with every scan, and a decision must not.
     # @rbs all: bool
     # @rbs return: Array[String]
-    def keys(all: false) = features.keys.map { key([_1]) } + groups(all).map { |pair, _, _| key(pair) }
+    def keys(all: false) = (singles(all) + groups(all)).map { key(_1.first) }
+
+    # The line of each feature and pair that echoes another, by the line
+    # lines prints for them, with all: false. A file of decided gaps that
+    # names one decides the line it echoes: the same rows hold both, and
+    # a file written before features were grouped, or with --all, names
+    # lines that are echoes now.
+    # @rbs all: bool
+    # @rbs return: Hash[String, String]
+    def echoes(all: false)
+      return {} if all
+
+      (grouped_features(false).map { |group| group.map { [_1] } } + grouped(false)).each_with_object({}) do |group, echoes| #$ Hash[String, String]
+        shown = key(first(group))
+        group.each { echoes[key(_1)] = shown unless key(_1) == shown }
+      end
+    end
+
+    # The columns of the table, as "table.column", that the features each
+    # line names read: a feature reads its own column, an order its two
+    # times, a parent's features the keys that find the parent, and the
+    # rule the attributes its errors name. A child count reads none. A file
+    # of decided gaps decides a column's lines by them (Decided). The
+    # echoes' columns are left out: an echo of another column is a gap of
+    # the same rows that the line does not name, and a person who decides
+    # a column is not tested now has not decided it.
+    # @rbs all: bool
+    # @rbs return: Hash[String, Array[String]]
+    def reads(all: false)
+      items = grouped_features(all).map { |group| group.map { [_1] } } + grouped(all)
+      items.to_h do |group|
+        shown = first(group)
+        [key(shown), shown.flat_map { read(_1) }.uniq.sort.map { "#{census.table.name}.#{_1}" }]
+      end
+    end
+
+    # The rows of the shapes that hold any feature or pair of the gap: a
+    # lower bound, as each count of a file is.
+    # @rbs return: Integer
+    def rows
+      holders = census.holders
+      shapes = (features.keys.map { [_1] } + pairs.keys).flat_map { holders.fetch(_1) }.uniq(&:__id__)
+      shapes.sum { census.counts.fetch(_1) }
+    end
 
     # The gap without the lines +decided+ names, each a key, and with the
-    # shapes chosen again to show what is left. A pair's line stands for
-    # the pairs that echo it, as it does where lines prints it, so they go
-    # with it: else the next of them would take its place as a new line.
-    # With all: true each pair is a line of its own.
+    # shapes chosen again to show what is left. A line stands for the
+    # features or pairs that echo it, as it does where lines prints it, so
+    # they go with it: else the next of them would take its place as a new
+    # line. With all: true each is a line of its own.
     # @rbs decided: Set[String]
     # @rbs all: bool
     # @rbs return: Gap
     def without(decided, all: false)
-      features = self.features.reject { |feature, _| decided.include?(key([feature])) }
+      gone = grouped_features(all).select { |group| decided.include?(key(first(group.map { [_1] }))) }.flatten.to_set
+      features = self.features.reject { |feature, _| gone.include?(feature) }
       gone = grouped(all).select { decided.include?(key(census.simplest(_1))) }.flatten(1).to_set
       pairs = self.pairs.reject { |pair, _| gone.include?(pair) }
       with(features:, pairs:, shapes: census.choose(features.keys.map { [_1] } + pairs.keys))
@@ -454,6 +502,19 @@ module Rowshape
       "#{children}#{parents}"
     end
 
+    # The features grouped by the shapes that hold them, or each alone
+    # when all, each group as its first feature, its rows, and the number
+    # of other features in it.
+    # @rbs all: bool
+    # @rbs return: Array[[Array[Feature], Integer, Integer]]
+    def singles(all)
+      singles = grouped_features(all).map do |group|
+        item = first(group.map { [_1] })
+        [item, features.fetch(item.fetch(0)), group.size - 1] #: [Array[Feature], Integer, Integer]
+      end
+      singles.sort_by { |item, _, _| item.map(&:to_a) }
+    end
+
     # The pairs grouped by the shapes that hold them, or each pair alone
     # when all, each group as its simplest pair, its rows, and the number
     # of other pairs in it.
@@ -467,11 +528,64 @@ module Rowshape
       groups.sort_by { |pair, _, _| pair.map(&:to_a) }
     end
 
+    # The features by the shapes that hold them and a column they read, or
+    # each alone when all: the first feature of a set the same shapes hold,
+    # with each other of the set that reads a column it reads, then the
+    # first of the rest. Two features of other columns are two facts even
+    # where the same rows hold both, as a fine over the bound and a plan no
+    # longer listed in the one member older code left: a decision on one is
+    # no decision on the other. A feature that reads no column, a child
+    # count or a rule that raised, is a line of its own.
+    # @rbs all: bool
+    # @rbs return: Array[Array[Feature]]
+    def grouped_features(all)
+      return features.keys.map { [_1] } if all
+
+      features.keys.group_by { census.holding([_1]) }.values.flat_map do |set|
+        groups = [] #: Array[Array[Feature]]
+        until set.empty?
+          head = first(set.map { [_1] }).fetch(0)
+          columns = read(head)
+          group, set = set.partition { _1 == head || read(_1).intersect?(columns) }
+          groups << group
+        end
+        groups
+      end
+    end
+
     # The pairs by the shapes that hold them, or each alone when all.
     # @rbs all: bool
     # @rbs return: Array[Array[Array[Feature]]]
     def grouped(all)
       pairs.keys.group_by { all ? _1 : census.holding(_1) }.values
+    end
+
+    private
+
+    # The item that stands for a group: a pair as Census#simplest has it,
+    # and a feature that says the most of the others: one of no order, as
+    # a pair has fewest, and of a column before the rule, which only says
+    # what today's code makes of the values the other lines name.
+    # @rbs group: Array[Array[Feature]]
+    # @rbs return: Array[Feature]
+    def first(group)
+      return census.simplest(group) unless group.fetch(0).size == 1
+
+      orders = census.table.orders
+      group.min_by do |item|
+        feature = item.fetch(0)
+        [orders.key?(feature.column) ? 1 : 0, feature.column == Feature::RULE ? 1 : 0, feature.to_a]
+      end || group.fetch(0)
+    end
+
+    # The columns of the table one feature reads (reads).
+    # @rbs feature: Feature
+    # @rbs return: Array[String]
+    def read(feature)
+      table = census.table
+      return Features::Rule.errors(feature.klass).filter_map { _1.split(":").first unless _1.start_with?(Features::Rule::RAISED) } if feature.column == Feature::RULE
+
+      table.reads.fetch(feature.column) { table.column(feature.column) ? [feature.column] : [] }
     end
   end
 end

@@ -43,3 +43,4 @@ members feature name empty # today's code must handle it: test/models/member_tes
 ## Consequences
 
 - `test/decided_test.rb` holds the file's grammar, the longest match, and a property: a gap without a drawn set of its lines has exactly the other lines, and its row lines show each of them. `test/cli_test.rb` runs the decided file on the library app, then after a test planted the member with an empty name, where its two lines are stale.
+- [0028](0028-gaps-reads-one-table-at-a-time.md) makes the features of the same rows and a common column one line, as pairs were, so a line that names an echo decides the line it echoes, and adds `TABLE *` and `TABLE.COLUMN *`, which decide a table or a column at once.

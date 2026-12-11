@@ -135,24 +135,16 @@ class RecorderTest < Minitest::Test
     out = out.force_encoding(Encoding::UTF_8)
     assert_equal [1, ""], [status.exitstatus, err]
     assert_equal <<~TEXT, out.lines.grep_v(/ row /).join
-      loans feature borrowed_at <=> returned_at after rows=1
-      loans feature member parent missing rows=1
-      loans feature member.plan n/a rows=1
-      loans feature member.status n/a rows=1
-      loans feature renewals <min rows=1
-      loans feature returned_at <=> created_at before rows=1
-      loans feature returned_at <=> updated_at before rows=1
-      loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans feature borrowed_at <=> returned_at after rows=1 echoes=2
+      loans feature member parent missing rows=1 echoes=2
+      loans feature renewals <min rows=1 echoes=1
       loans candidate pair lost true + returned_at set rows=1 echoes=3
       loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
-      members feature fines_cents >max rows=1
+      members feature fines_cents >max rows=1 echoes=1
       members feature name len 2+ [ascii] pad rows=1
-      members feature name len >20 [ascii] rows=1
-      members feature plan not listed rows=1
+      members feature name len >20 [ascii] rows=1 echoes=1
+      members feature plan not listed rows=1 echoes=1
       members feature preferences string rows=1
-      members feature rule fines_cents:less_than_or_equal_to rows=1
-      members feature rule name:too_long rows=1
-      members feature rule plan:inclusion rows=1
       members candidate pair deleted_at set + loans count 2+ rows=1 echoes=4
       members candidate pair loans count 1 + name empty rows=1 echoes=3
     TEXT

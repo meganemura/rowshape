@@ -10,6 +10,12 @@ module Rowshape
   # The reason is required: the person who reads the file a year on must
   # know whether the row was set aside as chance or waits on a data fix.
   # Decided reads text alone; which lines are gaps now is the caller's.
+  #
+  # A line may also decide a whole table, "members * # reason", or every
+  # line that reads one column of it, "members.nickname * # reason": the
+  # blunt answer of a team that will not test that table or column now.
+  # It decides the gap lines it reaches, and no difference of the code,
+  # which says the code changed and is decided line by line.
   class Decided < Data
     attr_reader path(): String
 
@@ -29,6 +35,10 @@ module Rowshape
     # The counts of a gap line, pasted with it.
     COUNTS: Regexp
 
+    # A line that decides a table, or a column of it: the table, then the
+    # column or nil.
+    WILDCARD: Regexp
+
     # @rbs path: String
     # @rbs return: Decided
     def self.read: (String path) -> Decided
@@ -45,12 +55,30 @@ module Rowshape
     # decides, and each line that decides none: the tests now make that
     # row, or the data no longer holds it, so the file must shrink. A line
     # decides the longest key it starts with, then the separator, so a
-    # listed value that holds " # " is named whole. A line +unknown+ says
-    # is of a table whose gaps are not known, one a file could not read,
-    # is neither: no one can say whether it is still a gap.
+    # listed value that holds " # " is named whole, or the key whose line
+    # it echoes, by +echoes+: the same rows hold both. A wildcard decides
+    # each gap line of its table, or each whose own features read its column,
+    # by +reads+, the "table.column" names of each gap line's columns; a
+    # key +reads+ does not name, a difference of the code, is no gap line.
+    # A line +unknown+ says is of a table whose gaps are not known, one a
+    # file could not read, is neither: no one can say whether it is still a
+    # gap.
     # @rbs keys: Array[String]
     # @rbs unknown: ^(String) -> bool
+    # @rbs echoes: Hash[String, String]
+    # @rbs reads: Hash[String, Array[String]]
     # @rbs return: [Set[String], Array[String]]
-    def judge: (Array[String] keys, ?unknown: ^(String) -> bool) -> [ Set[String], Array[String] ]
+    def judge: (Array[String] keys, ?unknown: ^(String) -> bool, ?echoes: Hash[String, String], ?reads: Hash[String, Array[String]]) -> [ Set[String], Array[String] ]
+
+    private
+
+    # Whether the line of +key+, which reads +columns+, is one a wildcard
+    # decides: a gap line of its table, and of its column where it names
+    # one.
+    # @rbs wildcard: MatchData
+    # @rbs key: String
+    # @rbs columns: Array[String]?
+    # @rbs return: bool
+    def reaches?: (MatchData wildcard, String key, Array[String]? columns) -> bool
   end
 end

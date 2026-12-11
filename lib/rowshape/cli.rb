@@ -20,7 +20,7 @@ module Rowshape
              rowshape merge FILE... --out FILE
              rowshape audit FILE
              rowshape rows FILE TABLE
-             rowshape gaps PROD_FILE TEST_FILE [--all] [--decided FILE]
+             rowshape gaps PROD_FILE TEST_FILE [TABLE...] [--summary] [--all] [--decided FILE]
              rowshape absent FILE TABLE [--min-expected N] [--all]
              rowshape results MODEL... [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]...
     TEXT
@@ -224,12 +224,18 @@ module Rowshape
     end
 
     # What production has that the tests do not make. Exits 1 when there
-    # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own. A table either file could not
-    # read is named first, and has no gap lines: its gaps are not known,
-    # so the command exits 1 for it too. Then a table either file holds as
-    # a sample: a sample misses the rare shapes, and the gaps that follow
-    # can miss them too, or name a shape the tests' sample missed.
+    # is anything, so a check can stop on it. --all prints each feature and
+    # each pair that echoes another on a line of its own. A table either
+    # file could not read is named first, and has no gap lines: its gaps
+    # are not known, so the command exits 1 for it too. Then a table either
+    # file holds as a sample: a sample misses the rare shapes, and the gaps
+    # that follow can miss them too, or name a shape the tests' sample
+    # missed.
+    #
+    # TABLE... prints the lines of the tables named alone, and exits by
+    # them alone, so a team takes a table at a time. --summary prints one
+    # line per table instead, the most rows first (summary): the first
+    # reading of a large app, where every line of every table is a wall.
     #
     # Files whose scans read other features, the rule, the children, or
     # the parents, are refused: a feature one side never read would be a
@@ -247,37 +253,103 @@ module Rowshape
     # and ends with how many it decided. A stale line exits 1, so the file
     # shrinks when the tests catch up or the data is fixed. An error or a
     # sample line cannot be decided: the gaps it stands for are not known.
+    # A line of a table not named is neither decided nor stale.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.gaps(args, out)
       all = !args.delete("--all").nil?
+      summary = !args.delete("--summary").nil?
       decided = value(args, "--decided")
-      prod_path, test_path = two(args)
+      raise Usage if args.size < 2 || args.any? { _1.start_with?("-") }
+
+      prod_path, test_path = args.fetch(0), args.fetch(1)
+      names = args.drop(2)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
       decided = decided&.then { Decided.read(_1) }
       what, ours, theirs = prod.scan.difference(test.scan, %i[columns rule children parents])
       raise Error, "scan differs: #{what} #{ours} in #{prod_path}, #{theirs} in #{test_path}" if what
 
+      known_names = prod.tables.keys | prod.unread.keys | test.unread.keys
+      missing = names.find { !known_names.include?(_1) }
+      raise Error, "no table #{missing} in #{prod_path}" if missing
+
+      named = ->(name) { names.empty? || names.include?(name) }
+      table_of = ->(line) { line[/\A[^ .]+/].to_s }
       files = [[prod_path, prod], [test_path, test]] #: Array[[String, ShapeFile]]
+      unread = [] #: Array[[String, String, String]]
+      samples = [] #: Array[[String, Integer, String]]
       files.each do |path, file|
-        file.unread.sort.each { |name, error| out.puts "#{name} error #{error} in #{path}: its rows were not read" }
+        file.unread.sort.each { |name, error| unread << [name, error, path] if named.call(name) }
+        file.tables.sort.each do |name, census|
+          sample = census.sample
+          samples << [name, sample, path] if sample && named.call(name)
+        end
       end
-      files.each do |path, file|
-        file.tables.sort.each { |name, census| out.puts "#{name} sample 1/#{census.sample} in #{path}: a shape few rows hold can be missing" if census.sample }
-      end
-      known = prod.tables.reject { |name, _| test.unread.key?(name) }.sort.map { |name, census| [census, test.tables[name] || Census.empty(census.table)] } #: Array[[Census, Census]]
+      unknown = prod.unread.keys | test.unread.keys
+      known = prod.tables.reject { |name, _| test.unread.key?(name) || !named.call(name) }.sort.map { |name, census| [census, test.tables[name] || Census.empty(census.table)] } #: Array[[Census, Census]]
       differences = known.flat_map { |ours, theirs| Comparison.differences(ours, theirs) }
       gaps = known.map { |ours, theirs| ours.gap(theirs, comparable: Comparison.comparable(ours, theirs)) }
-      unread = prod.unread.keys | test.unread.keys
-      chosen, stale = decided&.judge(differences + gaps.flat_map { _1.keys(all:) }, unknown: ->(line) { unread.include?(line[/\A[^ .]+/]) }) || [Set.new, []]
-      differences -= chosen.to_a
-      gaps = gaps.map { _1.without(chosen, all:) } unless chosen.empty?
-      differences.each { out.puts _1 }
-      gaps.each { |gap| gap.lines(all:, counts: !prod.scan.hidden?).each { out.puts _1 } }
-      stale.each { out.puts "stale #{_1}" }
+      chosen, stale = decided&.judge(differences + gaps.flat_map { _1.keys(all:) },
+        unknown: ->(line) { unknown.include?(table_of.call(line)) || !named.call(table_of.call(line)) },
+        echoes: gaps.map { _1.echoes(all:) }.reduce({}, :merge), reads: gaps.map { _1.reads(all:) }.reduce({}, :merge)) || [Set.new, []]
+      left = differences - chosen.to_a
+      kept = chosen.empty? ? gaps : gaps.map { _1.without(chosen, all:) }
+      if summary
+        summary(out, unread:, samples:, differences: left, gaps: kept, decided: decided && chosen, stale:, all:, counts: !prod.scan.hidden?)
+      else
+        unread.each { |name, error, path| out.puts "#{name} error #{error} in #{path}: its rows were not read" }
+        samples.each { |name, sample, path| out.puts "#{name} sample 1/#{sample} in #{path}: a shape few rows hold can be missing" }
+        left.each { out.puts _1 }
+        kept.each { |gap| gap.lines(all:, counts: !prod.scan.hidden?).each { out.puts _1 } }
+        stale.each { out.puts "stale #{_1}" }
+      end
       out.puts "#{chosen.size} decided" if decided
-      gaps.all?(&:empty?) && differences.empty? && unread.empty? && stale.empty? ? 0 : 1
+      kept.all?(&:empty?) && left.empty? && unread.empty? && stale.empty? ? 0 : 1
+    end
+
+    # One line per table that gaps would print a line of, as "<table>
+    # rows=N features=N pairs=N", with decided=N where a file decided, and
+    # stale=N, differences=N, and sample=1/N where there are any: rows is
+    # the rows of the shapes that hold any gap of the table, a lower bound
+    # as a count of a file is, and features and pairs the lines gaps
+    # prints. A table either file could not read is "<table> unread=Class"
+    # and comes first, as its error line does; then the tables by their
+    # rows, the most first, or by their lines where the file hid its
+    # counts.
+    # @rbs out: IO
+    # @rbs unread: Array[[String, String, String]]
+    # @rbs samples: Array[[String, Integer, String]]
+    # @rbs differences: Array[String]
+    # @rbs gaps: Array[Gap]
+    # @rbs decided: Set[String]?
+    # @rbs stale: Array[String]
+    # @rbs all: bool
+    # @rbs counts: bool
+    # @rbs return: void
+    def self.summary(out, unread:, samples:, differences:, gaps:, decided:, stale:, all:, counts:)
+      table_of = ->(line) { line[/\A[^ .]+/].to_s }
+      unread.map(&:first).uniq.each { |name| out.puts "#{name} unread=#{unread.find { _1.first == name }&.at(1)}" }
+      by_name = gaps.to_h { [_1.census.table.name, _1] }
+      names = (by_name.keys + differences.map(&table_of) + stale.map(&table_of) + samples.map(&:first) + (decided || []).map(&table_of)).uniq - unread.map(&:first)
+      lines = names.filter_map do |name|
+        gap = by_name[name]
+        features, pairs = gap ? [gap.singles(all).size, gap.groups(all).size] : [0, 0]
+        rows = gap ? gap.rows : 0
+        sample = samples.find { _1.first == name }
+        counted = {"stale" => stale.count { table_of.call(_1) == name }, "differences" => differences.count { table_of.call(_1) == name }}
+        mine = decided&.count { table_of.call(_1) == name }
+        # A table with nothing to read is left out, as gaps prints no line
+        # of it: on an app of many tables, most have none.
+        next if features + pairs + counted.values.sum + mine.to_i == 0 && !sample
+
+        fields = [("rows=#{rows}" if counts), "features=#{features}", "pairs=#{pairs}"]
+        fields << "decided=#{mine}" if mine
+        counted.each { |field, count| fields << "#{field}=#{count}" if count.positive? }
+        fields << "sample=1/#{sample[1]}" if sample
+        [[-(counts ? rows : features + pairs), name], "#{name} #{fields.compact.join(" ")}"]
+      end
+      lines.sort_by(&:first).each { out.puts _1.last }
     end
 
     # Pairs of common features no row holds together, one line per fact.

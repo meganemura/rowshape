@@ -266,7 +266,7 @@ module Loop
   def kinds(lines) = lines.group_by { |line| KINDS.find { _2.match?(line) }&.first || "difference" }.transform_values(&:size)
 
   # Where each line of the answer key is in a run of gaps: a feature or a
-  # pair it prints, a pair one it prints echoes, or nowhere.
+  # pair it prints, a feature or a pair one it prints echoes, or nowhere.
   def found(line, printed, echoes)
     shown = ->(key) { printed.any? { _1 == key || _1.start_with?("#{key} rows=") } }
     return "printed" if shown.(line)
@@ -275,16 +275,13 @@ module Loop
     "missing"
   end
 
-  # Each pair of gaps PROD TEST by the line that gaps prints for its rows.
+  # Each feature and pair of gaps PROD TEST that echoes another, by the
+  # line that gaps prints for its rows.
   def echoes(prod, test)
     prod, test = Rowshape.load(prod), Rowshape.load(test)
     prod.tables.each_with_object({}) do |(name, census), map|
       other = test.tables[name] or next
-      gap = census.gap(other)
-      gap.grouped(false).each do |group|
-        shown = gap.key(census.simplest(group))
-        group.each { map[gap.key(_1)] = shown }
-      end
+      map.merge!(census.gap(other).echoes)
     end
   end
 

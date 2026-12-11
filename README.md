@@ -31,14 +31,9 @@ members rows=6 shapes=6
 ```
 
 ```
-loans feature borrowed_at <=> returned_at after rows=1
-loans feature member parent missing rows=1
-loans feature member.plan n/a rows=1
-loans feature member.status n/a rows=1
-loans feature renewals <min rows=1
-loans feature returned_at <=> created_at before rows=1
-loans feature returned_at <=> updated_at before rows=1
-loans feature rule renewals:greater_than_or_equal_to rows=1
+loans feature borrowed_at <=> returned_at after rows=1 echoes=2
+loans feature member parent missing rows=1 echoes=2
+loans feature renewals <min rows=1 echoes=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
 loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"closed"}}
@@ -46,16 +41,12 @@ loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrow
 loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
 loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
 loans row rule=ok {"member_id":1,"title":"ああ","renewals":3,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":"missing"}
-members feature fines_cents >max rows=1
-members feature name empty rows=1
+members feature fines_cents >max rows=1 echoes=1
+members feature name empty rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
-members feature plan not listed rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule fines_cents:less_than_or_equal_to rows=1
-members feature rule name:blank rows=1
-members feature rule name:too_long rows=1
-members feature rule plan:inclusion rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
 members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
@@ -65,12 +56,42 @@ members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cent
 members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 ```
 
-- A `feature` line is certain: production holds a class of a column, an order of two times, or a parent that no row of the tests holds. Here, a loan returned before it was borrowed, and so before the row was created, and a loan whose member is gone: `member parent missing`, which `member.plan n/a` and `member.status n/a` say again of the member's columns. The `rule` features say what today's validations reject in those rows.
+- A `feature` line is certain: production holds a class of a column, an order of two times, or a parent that no row of the tests holds. Here, a loan returned before it was borrowed, a loan whose member is gone, and a member whose name is empty.
+- The features that the same rows hold and that read a column in common are one line. `echoes=2` says that two more features name the same rows and the same column: here, the returned time's orders with the times the row was created and updated, behind `borrowed_at <=> returned_at after`, and `member.plan n/a` and `member.status n/a`, which say again of the member's columns that the member is gone. The `rule` feature is an echo of the class it judges: `name empty` stands for `rule name:blank`, what today's validations reject in that row. The line names a feature that reads no order where one does, and a class before the rule, so it names the class itself. Features of two columns that one row happens to hold stay two lines, because they are two things to decide.
 - A `candidate pair` line names two features that both files hold, but only production holds together. Here, a lost loan that was also returned, and a loan still out to a closed member, which today's code never leaves: it closes a member only when no loan of theirs is out. A pair is a candidate, not a certainty: a column the tests fill at random on each run (a code, a token) makes pairs come and go.
-- The pairs that the same rows hold are one line. `echoes=3` says that three more pairs name the same rows: here, the orders of the returned time with the other times of the lost loan. The line names the pair that reads the fewest orders, because an order with a `nil` time only repeats the `nil`. `gaps --all` prints each pair on a line of its own.
+- The pairs that the same rows hold are one line. `echoes=3` says that three more pairs name the same rows: here, the orders of the returned time with the other times of the lost loan. The line names the pair that reads the fewest orders, because an order with a `nil` time only repeats the `nil`. `gaps --all` prints each feature and each pair on a line of its own.
 - A `row` line is the smallest row of one shape. The shapes are chosen greedily, a shape that alone holds a feature or a pair first, so that a few rows show every gap. Features and pairs that the same shapes hold count once, so the orders that repeat a `nil` time add no row. Its times keep every order of the shape. `rule=` is what today's validations say about the row: `ok`, or each `attribute:error` they report. `children=` is the class of each child count of the shape: a test makes that many children beside the row. `parents=` is the parent the row needs through each `belongs_to`, the least value of each of the parent's state columns, or why the row has none (`"missing"`): a test plants the parent first.
 
 `gaps` prints nothing and exits 0 when the tests hold every feature and pair. It exits 1 when there is a gap, so a CI job can run it. It refuses two files whose scans read other features, `scan differs: rule true in prod.json, false in test.json` for a scan of the tests with `--no-rule`, because a feature one side never read would be a gap by the switch alone. Scan both sides with the same switches.
+
+### One table at a time
+
+On an app of many tables, the first reading of `gaps` is hundreds of lines. `--summary` prints one line per table instead, the table whose gaps the most rows hold first:
+
+```
+$ rowshape gaps prod.json test.json --summary
+members rows=6 features=6 pairs=1
+loans rows=5 features=3 pairs=2
+```
+
+- `rows=` is the rows of production that hold any feature or pair of the table's gaps, a lower bound as each count of a file is. Where the file hides its counts, there is no `rows=`, and the most lines come first.
+- `features=` and `pairs=` count the lines `gaps` prints for the table, and with `--all` each feature and each pair.
+- A table either file could not read comes first, as `visits unread=Rowshape::Error`. A table with a difference of the declarations (see "Files of two versions of the code") adds `differences=`, and a sampled table `sample=1/N`. With `--decided`, each table adds `decided=`, and `stale=` where it has a stale line (see "Decided gaps").
+
+Then name the tables to read, one or a few at a time. `gaps PROD_FILE TEST_FILE TABLE...` prints the lines of those tables alone, the row lines chosen for them, and exits as `gaps` does on them alone:
+
+```
+$ rowshape gaps prod.json test.json members | grep -v ' row '
+members feature fines_cents >max rows=1 echoes=1
+members feature name empty rows=1 echoes=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
+members feature preferences string rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+```
+
+A table with no line is no line of the summary either. A name that is no table of production's file is refused, `no table visits in prod.json`, because a typo would read as a table with no gap. [docs/decisions/0028-gaps-reads-one-table-at-a-time.md](docs/decisions/0028-gaps-reads-one-table-at-a-time.md) records how the feature lines were grouped on a large app, and what was refused.
 
 ## Use the shapes in a test
 
@@ -446,30 +467,22 @@ The library app's suite, `test/fixtures/library/suite/`, makes members and loans
 
 ```
 $ rowshape gaps tmp/prod.json tmp/test.json | grep -v ' row '
-loans feature borrowed_at <=> returned_at after rows=1
-loans feature member parent missing rows=1
-loans feature member.plan n/a rows=1
-loans feature member.status n/a rows=1
-loans feature renewals <min rows=1
-loans feature returned_at <=> created_at before rows=1
-loans feature returned_at <=> updated_at before rows=1
-loans feature rule renewals:greater_than_or_equal_to rows=1
+loans feature borrowed_at <=> returned_at after rows=1 echoes=2
+loans feature member parent missing rows=1 echoes=2
+loans feature renewals <min rows=1 echoes=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
-members feature fines_cents >max rows=1
+members feature fines_cents >max rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
-members feature plan not listed rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule fines_cents:less_than_or_equal_to rows=1
-members feature rule name:too_long rows=1
-members feature rule plan:inclusion rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=4
-members candidate pair loans count 1 + name empty rows=1 echoes=1
+members candidate pair loans count 1 + name empty rows=1 echoes=3
 ```
 
-- `members feature name empty` and `rule name:blank` are gone: a test planted that member, and the recorder read it before it rolled back.
-- `loans count 1 + name empty` is new: production's member with an empty name has a loan, and the test planted the member alone. The row line of the first example says `children={"loans":"1"}`: plant the loan too.
+- `members feature name empty`, and the rule `name:blank` it stands for, are gone: a test planted that member, and the recorder read it before it rolled back.
+- `loans count 1 + name empty` is new: production's member with an empty name has a loan and preferences of two keys, and the test planted the member alone. Its echoes are the same member's rule and preferences. The row line of the first example says `children={"loans":"1"}`: plant the loan too.
 - `deleted_at set + loans count 2+` has one echo fewer: a test made a member with two loans out and no preferences, which the seeds do not.
 
 A row is counted again by each test that reads its table, and the seeds and fixtures by every test that writes theirs, so the counts of a recorded file are not counts of rows. A shape is there, or it is not, and that is all `gaps` asks of the tests' side. For the same reason, run `absent`, which weighs each pair by the rows that hold its features, on a file scanned from a database, not on a recorded one.
@@ -509,57 +522,77 @@ Most lines of `gaps` are decided once and stay: a row reported as a data fix sta
 # rowshape gaps prints it without rows= and echoes=, then " # " and why.
 
 loans feature borrowed_at <=> returned_at after # should not exist: reported as a data fix, with a check that returned_at >= borrowed_at
-loans feature returned_at <=> created_at before # should not exist: the loan returned before it was borrowed
-loans feature returned_at <=> updated_at before # should not exist: the loan returned before it was borrowed
 loans feature member parent missing # should not exist: reported as a data fix, with the foreign key loans lack
-loans feature member.plan n/a # should not exist: the loan whose member is missing
-loans feature member.status n/a # should not exist: the loan whose member is missing
 loans candidate pair member.status =closed + returned_at nil # should not exist: a loan out to a closed member, reported as a data fix
 members feature name empty # today's code must handle it: test/models/member_test.rb plants it
-members feature rule name:blank # today's code must handle it: the member with an empty name
 ```
 
 ```
 $ rowshape gaps prod.json test.json --decided decided.txt
-loans feature renewals <min rows=1
-loans feature rule renewals:greater_than_or_equal_to rows=1
+loans feature renewals <min rows=1 echoes=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
 loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
 loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
-members feature fines_cents >max rows=1
+members feature fines_cents >max rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
-members feature plan not listed rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule fines_cents:less_than_or_equal_to rows=1
-members feature rule name:too_long rows=1
-members feature rule plan:inclusion rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
 members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
 members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
 members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
 members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
-9 decided
+4 decided
 ```
 
 - The decided lines are left out, and the row lines are chosen again for what is left: 7 of the first example's 11, because no other line needed the rows of the data fixes. The last line counts the lines the file decided.
-- The line of a candidate pair stands for the pairs that echo it, so they go with it. With `--all` each pair is a line of its own, and is decided on its own.
+- A line stands for the features or pairs that echo it, so they go with it: `member parent missing` decides `member.plan n/a` and `member.status n/a` too. A line that names an echo, as `gaps --all` prints it, decides the line it echoes, so a file written when each feature was a line of its own decides the same gaps. With `--all` each feature and each pair is a line of its own, and is decided on its own.
 - A difference line of two versions of the code (see below) is decided as a gap is. An error line and a sample line cannot be decided, because the gaps they stand for are not known.
 - `gaps --decided` exits 0 when nothing is left but the count, so a build can run it.
 
 A line that decides no gap is stale: the tests now make the row, or the data no longer holds it. `gaps` prints it as written, after `stale`, and exits 1, so the file shrinks. After a test planted the member with an empty name, and the recorder recorded the suite again:
 
 ```
-$ rowshape gaps prod.json test.json --decided decided.txt | tail -3
+$ rowshape gaps tmp/prod.json tmp/test.json --decided decided.txt | tail -2
 stale members feature name empty # today's code must handle it: test/models/member_test.rb plants it
-stale members feature rule name:blank # today's code must handle it: the member with an empty name
-7 decided
+3 decided
 ```
 
 A line with no reason is refused with its number, `decided.txt:4: no reason: write the gap, then " # " and why it is decided`, and so are a gap decided twice and a line pasted with its counts, which move with every scan. A line of a table either file could not read is neither decided nor stale. The usual reasons are the agent skill's three verdicts: today's code must handle the row (name the test that plants it), the row should not exist (name where it was reported), and chance (name the column).
 
 The file names features by their classes, so it holds no value the shape file may not hold: listed values and JSON keys, and nothing else from the database. Keep it where the shape file may live: in the app's repository when the owner of the data lets the shape file be committed, and beside the shape file when not. [docs/decisions/0020-decided-gaps-stay-decided.md](docs/decisions/0020-decided-gaps-stay-decided.md) records why a line has no counts and why a stale line fails.
+
+### A table or a column at once
+
+A team that does not test a table, or a column, now can decide it whole: `TABLE *` decides every gap line of the table, and `TABLE.COLUMN *` every line whose own features read the column. A feature reads its column, an order its two times, a parent's features the key that finds the parent, and the rule the attributes its errors name. A child count reads none. A file of the library app, `wild.txt`:
+
+```
+loans * # not tested now: the loans screen is being rewritten
+members.name * # not tested now: names come from the sign-up form
+members.nickname * # not tested now
+```
+
+```
+$ rowshape gaps prod.json test.json --decided wild.txt | grep -v ' row '
+members feature fines_cents >max rows=1 echoes=1
+members feature plan not listed rows=1 echoes=1
+members feature preferences string rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+stale members.nickname * # not tested now
+8 decided
+$ rowshape gaps prod.json test.json --decided wild.txt --summary
+members rows=3 features=3 pairs=1 decided=3 stale=1
+loans rows=0 features=0 pairs=0 decided=5
+8 decided
+```
+
+- A wildcard is the blunt tool. It decides the lines it reaches now and every line of that table or column the next scan finds, which no one has read. Decide a line at a time where you can, and keep a wildcard for what the team chose not to test, with the reason.
+- The count is of the lines decided, so `loans *` counts 5.
+- The pair of the discarded member stays: one of its echoes reads the name, and the pair it prints reads none. A column's wildcard decides what the line names, not what its echoes name.
+- A wildcard decides no difference of the declarations, because a difference is the code, not the data. `members.nickname *` reaches no line here, so it is stale, as a line is.
+- A wildcard needs a reason, as a line does.
 
 ## Files of two versions of the code
 
@@ -574,12 +607,10 @@ members.plan listed +gold only in TEST
 members.fines_cents max 5000 in PROD, 9000 in TEST
 members column nickname only in TEST
 ...
-members feature name empty rows=1
+members feature name empty rows=1 echoes=1
 members feature name len 2+ [ascii] pad rows=1
-members feature name len >20 [ascii] rows=1
+members feature name len >20 [ascii] rows=1 echoes=1
 members feature preferences string rows=1
-members feature rule name:blank rows=1
-members feature rule name:too_long rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
 members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
@@ -769,7 +800,7 @@ usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule]
        rowshape merge FILE... --out FILE
        rowshape audit FILE
        rowshape rows FILE TABLE
-       rowshape gaps PROD_FILE TEST_FILE [--all] [--decided FILE]
+       rowshape gaps PROD_FILE TEST_FILE [TABLE...] [--summary] [--all] [--decided FILE]
        rowshape absent FILE TABLE [--min-expected N] [--all]
        rowshape results MODEL... [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]...
 ```
@@ -878,11 +909,11 @@ members rows=2 shapes=2 sample=1/2
 $ rowshape gaps prod-sample.json test.json
 loans sample 1/2 in prod-sample.json: a shape few rows hold can be missing
 members sample 1/2 in prod-sample.json: a shape few rows hold can be missing
-loans feature borrowed_at <=> returned_at after rows=1
+loans feature borrowed_at <=> returned_at after rows=1 echoes=2
 ...
 ```
 
-A sample is for a first look at a table too large to read soon: its common shapes, and how long the whole scan will take. It is the wrong tool for what rowshape is for. The rows an older version left are most often few, and a shape that k rows hold is missing from a sample of 1 in N with a chance of about e^(-k/N): a shape of one row is missing from a sample of 1 in 100 99 times in 100. Above, the sample kept 5 of the 13 rows, and `gaps` printed 12 of the 21 feature and pair lines of the whole copy's: no padded name, no unlisted plan, and no lost loan that was returned. On the library copy of 800,000 rows that `bench/scan.rb` reads, a sample of 1 in 100 took 3.3 seconds where the whole scan took 28.9, and held 336 of its 1,017 shapes. A sample on the tests' side makes `gaps` name shapes the tests do make. Read every row, in parts and merged if need be, before you decide that production holds no row of a shape ([docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md](docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md)).
+A sample is for a first look at a table too large to read soon: its common shapes, and how long the whole scan will take. It is the wrong tool for what rowshape is for. The rows an older version left are most often few, and a shape that k rows hold is missing from a sample of 1 in N with a chance of about e^(-k/N): a shape of one row is missing from a sample of 1 in 100 99 times in 100. Above, the sample kept 5 of the 13 rows, and `gaps` printed 5 of the 12 feature and pair lines of the whole copy's: no padded name, no unlisted plan, and no lost loan that was returned. On the library copy of 800,000 rows that `bench/scan.rb` reads, a sample of 1 in 100 took 3.3 seconds where the whole scan took 28.9, and held 336 of its 1,017 shapes. A sample on the tests' side makes `gaps` name shapes the tests do make. Read every row, in parts and merged if need be, before you decide that production holds no row of a shape ([docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md](docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md)).
 
 ## Ruby
 
@@ -909,12 +940,13 @@ members.smallest_rows                  # {shape => row} for the cover
 members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)       # every absent pair, with the count it would have
 members.absent_lines(min_expected: 5)       # one line per set of rows, as absent prints them; all: true gives each pair a line
-(members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
+(members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each feature and each pair a line
 tests = Rowshape.load("test.json").table("members")
 Rowshape::Comparison.differences(members, tests)                                    # the difference lines of two versions of the code
 members.gap(tests, comparable: Rowshape::Comparison.comparable(members, tests)).lines   # the gaps where both sides mean the same values, as gaps prints them
 gap = members - tests
-decided, stale = Rowshape::Decided.read("decided.txt").judge(gap.keys)   # the lines the file decides, and the file's lines that decide none
+gap.rows                               # the rows of production that hold any line of the gap, as gaps --summary prints them
+decided, stale = Rowshape::Decided.read("decided.txt").judge(gap.keys, echoes: gap.echoes, reads: gap.reads)   # the lines the file decides, by an echo or a wildcard too, and the file's lines that decide none
 gap.without(decided).lines                                              # the gap lines left, with the row lines chosen again
 
 require "rowshape/recorder"

@@ -56,14 +56,9 @@ class CLITest < Minitest::Test
     out, err, status = rowshape("gaps", prod, now)
     assert_equal [1, ""], [status, err]
     assert_equal <<~'TEXT', out
-      loans feature borrowed_at <=> returned_at after rows=1
-      loans feature member parent missing rows=1
-      loans feature member.plan n/a rows=1
-      loans feature member.status n/a rows=1
-      loans feature renewals <min rows=1
-      loans feature returned_at <=> created_at before rows=1
-      loans feature returned_at <=> updated_at before rows=1
-      loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans feature borrowed_at <=> returned_at after rows=1 echoes=2
+      loans feature member parent missing rows=1 echoes=2
+      loans feature renewals <min rows=1 echoes=1
       loans candidate pair lost true + returned_at set rows=1 echoes=3
       loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
       loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"closed"}}
@@ -71,16 +66,12 @@ class CLITest < Minitest::Test
       loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
       loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
       loans row rule=ok {"member_id":1,"title":"ああ","renewals":3,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":"missing"}
-      members feature fines_cents >max rows=1
-      members feature name empty rows=1
+      members feature fines_cents >max rows=1 echoes=1
+      members feature name empty rows=1 echoes=1
       members feature name len 2+ [ascii] pad rows=1
-      members feature name len >20 [ascii] rows=1
-      members feature plan not listed rows=1
+      members feature name len >20 [ascii] rows=1 echoes=1
+      members feature plan not listed rows=1 echoes=1
       members feature preferences string rows=1
-      members feature rule fines_cents:less_than_or_equal_to rows=1
-      members feature rule name:blank rows=1
-      members feature rule name:too_long rows=1
-      members feature rule plan:inclusion rows=1
       members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
       members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
       members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
@@ -92,6 +83,17 @@ class CLITest < Minitest::Test
 
     out, err, status = rowshape("gaps", prod, now, "--all")
     assert_equal [1, ""], [status, err]
+    # --all prints each feature an echo stood for, and each pair.
+    assert_equal <<~TEXT, out.lines.grep(/\Aloans feature /).join
+      loans feature borrowed_at <=> returned_at after rows=1
+      loans feature member parent missing rows=1
+      loans feature member.plan n/a rows=1
+      loans feature member.status n/a rows=1
+      loans feature renewals <min rows=1
+      loans feature returned_at <=> created_at before rows=1
+      loans feature returned_at <=> updated_at before rows=1
+      loans feature rule renewals:greater_than_or_equal_to rows=1
+    TEXT
     assert_equal <<~TEXT, out.lines.grep(/ candidate /).join
       loans candidate pair borrowed_at <=> returned_at before + lost true rows=1
       loans candidate pair borrowed_at <=> returned_at n/a + member.status =closed rows=1
@@ -196,8 +198,10 @@ class CLITest < Minitest::Test
     now, = scan("now.json", @now)
     out, err, status = rowshape("gaps", path, now)
     assert_equal [1, ""], [status, err]
-    assert_equal ["loans feature borrowed_at <=> returned_at after", "members candidate pair deleted_at set + loans count 2+ echoes=5"], out.lines(chomp: true).grep_v(/ row /).values_at(0, -1)
+    assert_equal ["loans feature borrowed_at <=> returned_at after echoes=2", "members candidate pair deleted_at set + loans count 2+ echoes=5"], out.lines(chomp: true).grep_v(/ row /).values_at(0, -1)
     refute_includes out, "rows="
+    # With no counts, the tables with the most lines come first.
+    assert_equal ["members features=6 pairs=1\nloans features=3 pairs=2\n", "", 1], rowshape("gaps", path, now, "--summary")
     # The counts of the tests' side are never printed, so it may hide them.
     prod, = scan("prod.json", @prod)
     assert_equal [0, ""], rowshape("gaps", prod, path).values_at(2, 1)
@@ -243,19 +247,15 @@ class CLITest < Minitest::Test
     out, err, status = rowshape("gaps", prod, now, "--decided", decided)
     assert_equal [1, ""], [status, err]
     assert_equal <<~TEXT, out.lines.grep_v(/ row /).join
-      loans feature renewals <min rows=1
-      loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans feature renewals <min rows=1 echoes=1
       loans candidate pair lost true + returned_at set rows=1 echoes=3
-      members feature fines_cents >max rows=1
+      members feature fines_cents >max rows=1 echoes=1
       members feature name len 2+ [ascii] pad rows=1
-      members feature name len >20 [ascii] rows=1
-      members feature plan not listed rows=1
+      members feature name len >20 [ascii] rows=1 echoes=1
+      members feature plan not listed rows=1 echoes=1
       members feature preferences string rows=1
-      members feature rule fines_cents:less_than_or_equal_to rows=1
-      members feature rule name:too_long rows=1
-      members feature rule plan:inclusion rows=1
       members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
-      9 decided
+      4 decided
     TEXT
     assert_equal [2, 5], %w[loans members].map { |table| out.lines.grep(/\A#{table} row /).size }
 
@@ -268,18 +268,63 @@ class CLITest < Minitest::Test
     assert_equal <<~TEXT, out.lines.grep(/\A(stale|\d+ decided)/).join
       stale members feature name empty # today's code must handle it: a test plants it
       stale members feature rule name:blank # today's code must handle it: the member with an empty name
-      7 decided
+      3 decided
     TEXT
 
     every = File.join(@dir, "every.txt")
     File.write(every, rowshape("gaps", prod, now).first.lines.grep_v(/ row /).map { "#{_1.chomp.sub(/ rows=\d+( echoes=\d+)?\z/, "")} # chance\n" }.join)
-    assert_equal ["21 decided\n", "", 0], rowshape("gaps", prod, now, "--decided", every)
+    assert_equal ["12 decided\n", "", 0], rowshape("gaps", prod, now, "--decided", every)
     File.write(every, "members feature name empty rows=1 # chance\n")
     assert_equal ["", "#{every}:1: leave out rows= and echoes=, which move with every scan: members feature name empty rows=1 # chance\n", 1], rowshape("gaps", prod, now, "--decided", every)
     File.write(every, "members feature name empty\n")
     assert_equal ["", "#{every}:1: no reason: write the gap, then \" # \" and why it is decided\n", 1], rowshape("gaps", prod, now, "--decided", every)
     assert_equal ["", "no file #{File.join(@dir, "none.txt")}\n", 1], rowshape("gaps", prod, now, "--decided", File.join(@dir, "none.txt"))
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("gaps", prod, now, "--decided")
+  end
+
+  # The first reading of a large app: one line per table, the most rows
+  # first, then the lines of one table at a time. A wildcard decides a
+  # table, or each line whose own features read a column, and is stale
+  # where it reaches no line. The pair of the discarded member stays: one
+  # of its echoes reads the name, and it reads none.
+  def test_gaps_summary_names_each_table_and_gaps_of_tables_prints_theirs_alone
+    prod, = scan("prod.json", @prod)
+    now, = scan("now.json", @now)
+    assert_equal [<<~TEXT, "", 1], rowshape("gaps", prod, now, "--summary")
+      members rows=6 features=6 pairs=1
+      loans rows=5 features=3 pairs=2
+    TEXT
+    assert_equal ["members rows=6 features=10 pairs=6\nloans rows=5 features=8 pairs=15\n", "", 1], rowshape("gaps", prod, now, "--summary", "--all")
+    # A table with no line is no line of the summary either.
+    assert_equal ["", "", 0], rowshape("gaps", prod, prod, "--summary")
+    out, err, status = rowshape("gaps", prod, now, "members")
+    assert_equal [1, ""], [status, err]
+    assert_equal rowshape("gaps", prod, now).first.lines.grep(/\Amembers /).join, out
+    assert_equal ["", "no table visits in #{prod}\n", 1], rowshape("gaps", prod, now, "visits")
+
+    decided = File.join(@dir, "decided.txt")
+    File.write(decided, <<~TEXT)
+      loans * # not tested now: the loans screen is being rewritten
+      members.name * # not tested now: names come from the sign-up form
+      members.nickname * # not tested now
+    TEXT
+    out, err, status = rowshape("gaps", prod, now, "--decided", decided)
+    assert_equal [1, ""], [status, err]
+    assert_equal <<~TEXT, out.lines.grep_v(/ row /).join
+      members feature fines_cents >max rows=1 echoes=1
+      members feature plan not listed rows=1 echoes=1
+      members feature preferences string rows=1
+      members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+      stale members.nickname * # not tested now
+      8 decided
+    TEXT
+    assert_equal [<<~TEXT, "", 1], rowshape("gaps", prod, now, "--decided", decided, "--summary")
+      members rows=3 features=3 pairs=1 decided=3 stale=1
+      loans rows=0 features=0 pairs=0 decided=5
+      8 decided
+    TEXT
+    # A line of a table not named is neither decided nor stale.
+    assert_equal ["5 decided\n", "", 0], rowshape("gaps", prod, now, "loans", "--decided", decided)
   end
 
   def test_scan_leaves_out_what_except_names
@@ -350,22 +395,15 @@ class CLITest < Minitest::Test
       members.plan listed +gold only in TEST
       members.fines_cents max 5000 in PROD, 9000 in TEST
       members column nickname only in TEST
-      loans feature borrowed_at <=> returned_at after rows=1
-      loans feature member parent missing rows=1
-      loans feature member.plan n/a rows=1
-      loans feature member.status n/a rows=1
-      loans feature renewals <min rows=1
-      loans feature returned_at <=> created_at before rows=1
-      loans feature returned_at <=> updated_at before rows=1
-      loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans feature borrowed_at <=> returned_at after rows=1 echoes=2
+      loans feature member parent missing rows=1 echoes=2
+      loans feature renewals <min rows=1 echoes=1
       loans candidate pair lost true + returned_at set rows=1 echoes=3
       loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
-      members feature name empty rows=1
+      members feature name empty rows=1 echoes=1
       members feature name len 2+ [ascii] pad rows=1
-      members feature name len >20 [ascii] rows=1
+      members feature name len >20 [ascii] rows=1 echoes=1
       members feature preferences string rows=1
-      members feature rule name:blank rows=1
-      members feature rule name:too_long rows=1
       members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
     TEXT
 
@@ -377,7 +415,7 @@ class CLITest < Minitest::Test
     assert_equal <<~TEXT, out.lines.grep(/\A(members\.|members column|\d+ decided)/).join
       members.plan listed +gold only in TEST
       members.fines_cents max 5000 in PROD, 9000 in TEST
-      10 decided
+      5 decided
     TEXT
   end
 
