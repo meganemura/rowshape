@@ -1,0 +1,66 @@
+# The billing stand-in
+
+No copy of a real production database can come to the machines rowshape is built on, so this folder holds a stand-in for one: an invented subscription-billing service with the awkward parts a ten-year-old Rails database has, at a size where time matters, on Postgres. The gem does not ship it, and nothing in it is large: `generate.rb` writes the database from a scale and a seed. It is the eighth instrument of `bench/`, and it reruns the whole loop of `skills/rowshape/SKILL.md` on that database.
+
+- `app/billing.rb` holds today's models and the schema, plain ActiveRecord with no Rails. `app/stricter.rb` is a second version of three models and of the schema, the head side of `verdicts` and `compare`.
+- `config/environment.rb` is what `rowshape` loads in this folder: today's code on the database `BILLING_DATABASE` names, on the Postgres server `ROWSHAPE_DATABASE_URL` names. `stricter/config/environment.rb` loads the stricter code. `BILLING_SCHEMA` names each side's test database, whose schema `verdicts` reads.
+- `generate.rb` writes the copy of production: every row by `INSERT ... SELECT` over `generate_series`, each choice a hash of the row's number and the seed, so a scale and a seed give the same database on every machine. The database's comment records the scale, the seed, and a digest of the code, so a copy written by other code is written again.
+- `answer_key.rb` holds each kind of row the generator plants, the query that counts it in the copy, and the lines of `gaps` or `compare` that should show it.
+- `test/` is the service's own suite of 56 Minitest tests, which build rows through the models with small factory helpers (`test/factories.rb`) and roll them back. `test/test_helper.rb` adds the recorder's lines from the skill.
+
+```sh
+ROWSHAPE_DATABASE_URL=postgres://postgres@127.0.0.1:5432 bundle exec ruby bench/billing/generate.rb --database billing_copy --scale 1
+```
+
+## The parts, by construction
+
+| Part | Where |
+| --- | --- |
+| Tenants | every table but `tenants`, `plan_tiers`, and `subscription_events` carries `tenant_id` |
+| A soft delete and an enum state | `accounts.deleted_at` behind `Account`'s default scope, `accounts.state` |
+| An encrypted and normalized column | `users.email`, `encrypts` deterministic and `normalizes`; `users.name` normalized |
+| A table of several classes | `plans`: `FlatPlan`, `MeteredPlan`, `TieredPlan` |
+| A state machine and several times | `subscriptions`: five states, `started_at`, `trial_ends_at`, `current_period_start`, `current_period_end`, `canceled_at`, `ended_at` |
+| Ten million rows | `line_items`, about 9.5 a row of `invoices` at `--scale 1` |
+| A polymorphic parent | `payments.source`: `Card` or `BankTransfer`; `notes.notable` |
+| A key of two columns | `memberships` (`account_id`, `user_id`) |
+| A uuid key | `api_tokens` |
+| A table with no model | `legacy_charges` |
+| A JSON column whose keys each tenant names | `accounts.settings`: `invoice_footer` and `<tenant slug>.cost_center` |
+| An integer enum | `users.role`, `line_items.kind` |
+| A `serialize`d column | `plans.features`, a JSON coder |
+| A model whose table the copy lacks | `Dispute`: the copy was restored from a backup older than `disputes` |
+| Default scopes | `Account` (not discarded), `Product` (active) |
+| A custom validator that puts a value in its message | `InvoiceNumberValidator`: `"INV-12 is not a number of the form ..."` |
+| A validator that raises on old rows | `Subscription`'s period check, `current_period_end < current_period_start` on rows with no period |
+| A uniqueness validator with a scope and no index | `Invoice` `number` scoped to `tenant_id`; `Coupon` `code` has one |
+
+## The answer key
+
+What `generate.rb` planted at `--scale 1 --seed 1`, counted afterwards by the queries of `answer_key.rb`:
+
+| Kind | Table | Rows |
+| --- | --- | ---: |
+| rows from before a NOT NULL | invoices | 61550 |
+| rows from before a validation | subscriptions | 326 |
+| rows from before an enum value was removed | line_items | 20140 |
+| orphans after a hard delete | line_items | 5101 |
+| orphans after a hard delete | payments | 446 |
+| active subscriptions of closed accounts | subscriptions | 443 |
+| invoices paid before issued | invoices | 898 |
+| zero-item invoices | invoices | 5312 |
+| duplicate unique rows | invoices | 898 |
+| padded strings | users | 263 |
+| empty strings | accounts | 95 |
+| numbers out of today's bounds | coupons | 64 |
+| numbers out of today's bounds | line_items | 2889 |
+| a removed STI class | plans | 4 |
+| an unknown polymorphic type | payments | 459 |
+| JSON of another type | accounts | 209 |
+| a validator that raises on old rows | subscriptions | 9908 |
+| a value in a validator's message | invoices | 21554 |
+| rare: a period that ends before it starts | line_items | 1 |
+| rare: a unit price below zero | line_items | 2 |
+| rare: a description longer than today's bound | line_items | 4 |
+
+The copy at `--scale 1` holds 9,969,106 line items, 1,049,471 invoices, 913,965 payments, and about 14.2 million rows in all, in 2.2 GB. `generate.rb` wrote it in 76 seconds.
