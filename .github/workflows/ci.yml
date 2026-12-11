@@ -95,6 +95,37 @@ jobs:
       - run: bundle exec ruby bench/drivers.rb
         if: ${{ !cancelled() }}
 
+  # MariaDB speaks MySQL's protocol, and the mysql2 driver reads it, so
+  # the tests take it as MySQL. The image is the newest LTS.
+  mariadb:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:12.3.4
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: "1"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 60
+    env:
+      ROWSHAPE_DATABASE: mysql
+      ROWSHAPE_DATABASE_URL: mysql2://root@127.0.0.1:3306
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - run: bundle exec bin/test
+      - run: bundle exec ruby bench/drivers.rb
+        if: ${{ !cancelled() }}
+
   # The generated signatures match the comments in lib/, and lib/ checks
   # against them.
   types:
