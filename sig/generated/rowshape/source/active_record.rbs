@@ -73,6 +73,10 @@ module Rowshape
         # @rbs return: untyped
         def record: () -> untyped
 
+        # The record, or nil where none was built.
+        # @rbs return: untyped
+        def built: () -> untyped
+
         private
 
         # @rbs return: void
@@ -336,6 +340,22 @@ module Rowshape
       # @rbs &block: (Array[Row], Array[untyped], Integer) -> void
       # @rbs return: void
       def self.each_batch: (untyped model, records: bool, ?size: Integer, ?after: Array[untyped]?, ?part: Part) { (Array[Row], Array[untyped], Integer) -> void } -> void
+
+      # Loads each record's parent through each belongs_to for the batch at
+      # once, one query per association, as an includes of the app's would.
+      # A Rails app requires every belongs_to, so each row's validations ask
+      # for each parent, and a validator can read one: the rule sent a query
+      # for each parent of each row, which on a Postgres copy was nine
+      # tenths of the scan of a table with two parents. The record holds the
+      # parent its reader gives, through the association's scope and the
+      # parent's default scope, so a verdict is the one the row's own reads
+      # give. A parent that cannot be loaded for the batch, such as a row of
+      # a class the code no longer has, is left for each record to read as
+      # the app does, and so is a polymorphic one whose type names no model.
+      # @rbs model: untyped
+      # @rbs batch: Array[Row]
+      # @rbs return: void
+      def self.with_parents: (untyped model, Array[Row] batch) -> void
 
       # The columns of +model+'s primary key, which a scan pages by. A table
       # with none is refused: paging by any other column can skip a row or

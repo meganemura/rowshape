@@ -25,6 +25,14 @@ module ActiveRecord
   class SubclassNotFound < StandardError
   end
 
+  # The rule loads the parents of a batch's records with it.
+  module Associations
+    class Preloader
+      def initialize: (records: Array[untyped], associations: untyped) -> void
+      def call: () -> untyped
+    end
+  end
+
   module Validations
     # The validator rowshape keeps from querying while it reads the rule.
     class UniquenessValidator

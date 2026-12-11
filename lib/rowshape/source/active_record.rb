@@ -81,6 +81,10 @@ module Rowshape
           @record
         end
 
+        # The record, or nil where none was built.
+        # @rbs return: untyped
+        def built = @record
+
         private
 
         # @rbs return: void
@@ -502,11 +506,39 @@ module Rowshape
 
             tip = rows.fetch(-1).values_at(*key)
             kept = part.sample ? rows.select { part.sampled?(_1.values_at(*key)) } : rows
-            block.call(kept.map { Row.new(model, _1, records) }, tip, rows.size)
+            batch = kept.map { Row.new(model, _1, records) }
+            with_parents(model, batch) if records
+            block.call(batch, tip, rows.size)
             break if rows.size < size
 
             last = tip
           end
+        end
+      end
+
+      # Loads each record's parent through each belongs_to for the batch at
+      # once, one query per association, as an includes of the app's would.
+      # A Rails app requires every belongs_to, so each row's validations ask
+      # for each parent, and a validator can read one: the rule sent a query
+      # for each parent of each row, which on a Postgres copy was nine
+      # tenths of the scan of a table with two parents. The record holds the
+      # parent its reader gives, through the association's scope and the
+      # parent's default scope, so a verdict is the one the row's own reads
+      # give. A parent that cannot be loaded for the batch, such as a row of
+      # a class the code no longer has, is left for each record to read as
+      # the app does, and so is a polymorphic one whose type names no model.
+      # @rbs model: untyped
+      # @rbs batch: Array[Row]
+      # @rbs return: void
+      def self.with_parents(model, batch)
+        records = batch.filter_map(&:built)
+        return if records.empty?
+
+        model.reflect_on_all_associations(:belongs_to).each do |reflection|
+          owners = reflection.polymorphic? ? records.select { model_named(model, _1[reflection.foreign_type]) } : records
+          ::ActiveRecord::Associations::Preloader.new(records: owners, associations: reflection.name).call
+        rescue StandardError
+          nil
         end
       end
 
