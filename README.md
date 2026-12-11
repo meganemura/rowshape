@@ -256,7 +256,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
-                           [--from KEY] [--to KEY] [--batch N]
+                           [--from KEY] [--to KEY] [--sample N] [--batch N]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -311,6 +311,24 @@ members rows=6 shapes=6
 Here `prod.json` is the file of one scan of the copy, byte for byte. A count in a file is a lower bound, because a count under 5 is written as 1, and a merge adds the counts the files hold. So a merged count never says that more rows hold a shape than do, and never passes the count one scan writes. It is that count wherever no part holds the shape 2 to 4 times ([docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md](docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md)).
 
 Files that describe a table differently, read by other code, with other `--keys`, or with other children counted, do not add up, and `merge` refuses them: `members differs: column preferences keys false in prod-1.json, true in keyed.json`. A file says nothing of the range it read, so keep the ranges laid end to end: two files of overlapping ranges count the rows they share twice.
+
+### A sample, and when it is the wrong tool
+
+`--sample N` reads 1 row in N, chosen by a digest of its key, so every range, every resumed scan, and every database take the same rows, and the sampled parts of a table merge. The scan drops the other rows as it reads each page, before it works out their classes or runs their validations. The file says `"sample": N` first on each such table, `scan` and `merge` print `sample=1/N`, and `gaps` names each sampled table of either file before anything else:
+
+```
+$ rowshape scan Member Loan --sample 2 --out prod-sample.json
+wrote prod-sample.json
+loans rows=2 shapes=2 sample=1/2
+members rows=2 shapes=2 sample=1/2
+$ rowshape gaps prod-sample.json test.json
+loans sample 1/2 in prod-sample.json: a shape few rows hold can be missing
+members sample 1/2 in prod-sample.json: a shape few rows hold can be missing
+loans feature borrowed_at <=> returned_at after rows=1
+...
+```
+
+A sample is for a first look at a table too large to read soon: its common shapes, and how long the whole scan will take. It is the wrong tool for what rowshape is for. The rows an older version left are most often few, and a shape that k rows hold is missing from a sample of 1 in N with a chance of about e^(-k/N): a shape of one row is missing from a sample of 1 in 100 99 times in 100. Above, the sample kept 4 of the 11 rows, and `gaps` printed 9 of the 16 feature and pair lines of the whole copy's: no padded name, no unlisted plan, and no lost loan that was returned. A sample on the tests' side makes `gaps` name shapes the tests do make. Read every row, in parts and merged if need be, before you decide that production holds no row of a shape ([docs/decisions/0008-a-sample-is-chosen-by-key-and-named-first.md](docs/decisions/0008-a-sample-is-chosen-by-key-and-named-first.md)).
 
 ## Ruby
 

@@ -376,7 +376,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 
 ```
 usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
-                           [--from KEY] [--to KEY] [--batch N]
+                           [--from KEY] [--to KEY] [--sample N] [--batch N]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -477,6 +477,37 @@ members rows=6 shapes=6
 ファイルは自分が読んだ範囲を記録しません。
 範囲は端をつないでください。
 重なった範囲の 2 つのファイルは、重なった行を 2 回数えます。
+
+### 抜き出しと、それが向かないとき
+
+`--sample N` は、N 行に 1 行を、キーのダイジェストで選んで読みます。
+そのため、どの範囲でも、再開したスキャンでも、どのデータベースでも、同じ行を選びます。
+抜き出したテーブルの部分どうしも合わせられます。
+スキャンは、ページを読むたびにほかの行を捨て、その分類を求めることも、バリデーションを走らせることもしません。
+ファイルは、そうしたテーブルの最初に `"sample": N` と書きます。
+`scan` と `merge` は `sample=1/N` と出し、`gaps` は、どちらかのファイルで抜き出したテーブルを、何よりも先に挙げます。
+
+```
+$ rowshape scan Member Loan --sample 2 --out prod-sample.json
+wrote prod-sample.json
+loans rows=2 shapes=2 sample=1/2
+members rows=2 shapes=2 sample=1/2
+$ rowshape gaps prod-sample.json test.json
+loans sample 1/2 in prod-sample.json: a shape few rows hold can be missing
+members sample 1/2 in prod-sample.json: a shape few rows hold can be missing
+loans feature borrowed_at <=> returned_at after rows=1
+...
+```
+
+抜き出しは、すぐには読み切れないほど大きなテーブルを最初に眺めるためのものです。
+よくある形と、すべてを読むのにかかる時間がわかります。
+rowshape の本来の目的には向きません。
+古い版が残した行はたいてい少なく、k 行が持つ形は、N 行に 1 行の抜き出しから、おおよそ e^(-k/N) の割合で漏れます。
+1 行だけの形は、100 行に 1 行の抜き出しなら、100 回に 99 回は漏れます。
+上の例では、抜き出しは 11 行のうち 4 行を残し、`gaps` はコピー全体の特徴とペアの 16 行のうち 9 行だけを出しました。
+空白の付いた名前も、一覧にないプランも、紛失したのに返却された貸し出しも出ていません。
+テスト側を抜き出すと、`gaps` は、テストが作っている形まで挙げます。
+本番にある形の行がないと決める前に、必要なら部分に分けて合わせ、すべての行を読んでください([docs/decisions/0008-a-sample-is-chosen-by-key-and-named-first.md](docs/decisions/0008-a-sample-is-chosen-by-key-and-named-first.md))。
 
 ## Ruby から使う
 

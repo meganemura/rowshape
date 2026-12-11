@@ -57,7 +57,10 @@ module Rowshape
 
     # What production has that the tests do not make. Exits 1 when there
     # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own.
+    # echoes another on a line of its own. A table either file holds as a
+    # sample is named first: a sample misses the rare shapes, and the gaps
+    # that follow can miss them too, or name a shape the tests' sample
+    # missed.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer

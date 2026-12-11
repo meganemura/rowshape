@@ -44,6 +44,20 @@ class ScanCLITest < Minitest::Test
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Member", "--from", "--out", path("x.json"))
   end
 
+  # A sample is named on its tables when it is written, and gaps names it
+  # before anything else.
+  def test_a_sample_is_named_before_the_gaps
+    out, err, status = rowshape("scan", "Member", "Loan", "--sample", "2", "--out", path("sample.json"))
+    assert_equal ["wrote #{path("sample.json")}\nloans rows=2 shapes=2 sample=1/2\nmembers rows=2 shapes=2 sample=1/2\n", "", 0], [out, err, status]
+    rowshape("scan", "Member", "Loan", "--out", path("whole.json"))
+    assert_equal [<<~TEXT, "", 0], rowshape("gaps", path("sample.json"), path("whole.json"))
+      loans sample 1/2 in #{path("sample.json")}: a shape few rows hold can be missing
+      members sample 1/2 in #{path("sample.json")}: a shape few rows hold can be missing
+    TEXT
+    out, err, status = rowshape("gaps", path("whole.json"), path("sample.json"))
+    assert_equal ["loans sample 1/2 in #{path("sample.json")}: a shape few rows hold can be missing", "", 1], [out.lines(chomp: true).first, err, status]
+  end
+
   # Two ranges of the copy, merged, are the file of one scan of it: the
   # library's shapes are each one row, which no part bands.
   def test_merge_adds_up_the_files_of_parts_of_a_copy

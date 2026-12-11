@@ -2,27 +2,48 @@
 
 module Rowshape
   # The rows of a table that one scan reads: those whose key is at least
-  # +from+ and below +to+, either end open when nil. The end is left out,
-  # so ranges laid end to end, [a, b) then [b, c), read every row of
-  # [a, c) once, and their files merge into the file of one scan. A key of
+  # +from+ and below +to+, either end open when nil, and of those, with
+  # +sample+, one row in that many, chosen by key. The end is left out, so
+  # ranges laid end to end, [a, b) then [b, c), read every row of [a, c)
+  # once, and their files merge into the file of one scan. A key of
   # several columns is bounded by its first.
   class Part < Data
     attr_reader from(): untyped
 
     attr_reader to(): untyped
 
-    def self.new: (untyped from, untyped to) -> instance
-                | (from: untyped, to: untyped) -> instance
+    attr_reader sample(): Integer?
 
-    def self.members: () -> [ :from, :to ]
+    def self.new: (untyped from, untyped to, Integer? sample) -> instance
+                | (from: untyped, to: untyped, sample: Integer?) -> instance
 
-    def members: () -> [ :from, :to ]
+    def self.members: () -> [ :from, :to, :sample ]
+
+    def members: () -> [ :from, :to, :sample ]
   end
 
   class Part
+    # A sample of 1 in 1 is every row, which a file says by naming no
+    # sample, so it is refused rather than written as one.
+    # @rbs from: untyped
+    # @rbs to: untyped
+    # @rbs sample: Integer?
+    # @rbs return: void
+    def initialize: (?from: untyped, ?to: untyped, ?sample: Integer?) -> void
+
     WHOLE: Part
 
     # @rbs return: bool
-    def whole?: () -> bool
+    def ranged?: () -> bool
+
+    # Whether the row whose key holds +values+ is in the sample. The choice
+    # reads the key alone, not the place of the row in a page, so a range,
+    # a resumed scan, and every database choose the same rows, and the
+    # sampled parts of a table merge into the sample of the whole. It is a
+    # digest of the key, not the key modulo N, which takes the same place
+    # in every run of N rows that a job wrote together.
+    # @rbs values: Array[untyped]
+    # @rbs return: bool
+    def sampled?: (Array[untyped] values) -> bool
   end
 end

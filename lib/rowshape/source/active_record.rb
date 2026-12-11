@@ -134,7 +134,9 @@ module Rowshape
       # true. It reads the table without its default scope, and pages by the
       # last key it read, so each query starts where the last one stopped:
       # after +after+, the key of a row read before, when given. The block
-      # takes the rows, the key of the last, and how many rows the page held.
+      # takes the rows of the page that are in +part+'s sample, the key of
+      # the last row of the page, and how many rows the page held. A row
+      # left out of the sample is never built, so its record never is.
       # @rbs model: untyped
       # @rbs records: bool
       # @rbs size: Integer
@@ -153,7 +155,8 @@ module Rowshape
             break if rows.empty?
 
             tip = rows.fetch(-1).values_at(*key)
-            block.call(rows.map { Row.new(model, _1, records) }, tip, rows.size)
+            kept = part.sample ? rows.select { part.sampled?(_1.values_at(*key)) } : rows
+            block.call(kept.map { Row.new(model, _1, records) }, tip, rows.size)
             break if rows.size < size
 
             last = tip
@@ -183,7 +186,7 @@ module Rowshape
       # @rbs part: Part
       # @rbs return: untyped
       def self.within(relation, model, key, part)
-        return relation if part.whole?
+        return relation unless part.ranged?
 
         [part.from, part.to].each do |bound|
           next if bound.nil? || bound.is_a?(Integer) || model.columns_hash.fetch(key).type != :integer

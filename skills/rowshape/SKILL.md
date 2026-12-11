@@ -97,6 +97,8 @@ members rows=6 shapes=6
 
 On the library app that is the file of one scan, byte for byte. A merged count is a lower bound, as every count in a file is, and never above the count one scan writes. `merge` refuses files that describe a table differently, such as one scanned with `--keys` and one without, and names the table, what differs, and both files. Overlapping ranges count the rows they share twice.
 
+`--sample N` reads 1 row in N, chosen by key. Use it only for a first look at a table too large to read soon, or to time a whole scan. A sample misses the few rows an older version left, which are what you scan for: on the library app, a sample of 1 in 2 printed 9 of the 16 feature and pair lines of `gaps`. `gaps` names each sampled table on its first lines, `members sample 1/2 in tmp/prod-sample.json: a shape few rows hold can be missing`. Never decide from a sample that production holds no row of a shape, and never scan the tests' side as a sample.
+
 ### 2. Scan what the tests make
 
 Scan a database that today's code filled, the same way, with the same models. Fill it the way the tests make their rows. When the tests load fixtures, load them into a scratch database:

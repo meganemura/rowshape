@@ -6,7 +6,9 @@ require "json"
 module Rowshape
   # The one thing that leaves the production copy: for each table, its
   # columns as the code declares them, the associations whose children it
-  # counts, and how many rows have each shape.
+  # counts, and how many rows have each shape. A table the scan sampled
+  # says so first, as "sample": N for 1 row in N, and a table it read
+  # whole says nothing, so a file of whole tables is as it was.
   # It holds no value of a row except the values a column's code lists.
   ShapeFile = Data.define(
     :tables #: Hash[String, Census]
@@ -33,7 +35,7 @@ module Rowshape
         counts = entry.fetch("shapes").to_h do |shape|
           [Shape.new(features: shape.fetch("features").map { |column, klass| Feature.new(column: String(column), klass: String(klass)) }), Integer(shape.fetch("count"))]
         end
-        [String(name), Census.new(table:, counts:)]
+        [String(name), Census.new(table:, counts:, sample: entry["sample"]&.then { Integer(_1) })]
       end
       new(tables:)
     rescue JSON::ParserError, KeyError, TypeError, ArgumentError, NoMethodError => e
@@ -66,7 +68,8 @@ module Rowshape
           "        #{JSON.generate({count: count < FLOOR ? 1 : count, features: shape.key})}"
         end
         children = JSON.generate(census.table.children)
-        "    #{JSON.generate(name)}: {\n      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"shapes\": #{list(shapes, 6)}\n    }"
+        sample = "      \"sample\": #{census.sample},\n" if census.sample
+        "    #{JSON.generate(name)}: {\n#{sample}      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"shapes\": #{list(shapes, 6)}\n    }"
       end
       "{\n  \"version\": #{VERSION},\n  \"tables\": #{entries.empty? ? "{}" : "{\n#{entries.join(",\n")}\n  }"}\n}\n"
     end

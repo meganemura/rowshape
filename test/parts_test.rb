@@ -67,11 +67,13 @@ class PartsTest < Minitest::Test
   def floor(count) = count < Rowshape::ShapeFile::FLOOR ? 1 : count
 
   # Members of the copy's shapes, drawn, planted, and scanned in ranges
-  # laid end to end. Added in memory, the ranges' counts are the counts of
-  # one scan. Through files, which write a count under 5 as 1, a merged
-  # count is the floor of the sum of the parts' floors: never above what
-  # one scan writes, and the same wherever no part holds a shape 2 to 4
-  # times, where the merged file is one scan's file byte for byte.
+  # laid end to end, whole or as a sample. Added in memory, the ranges'
+  # counts are the counts of one scan. Through files, which write a count
+  # under 5 as 1, a merged count is the floor of the sum of the parts'
+  # floors: never above what one scan writes, and the same wherever no
+  # part holds a shape 2 to 4 times, where the merged file is one scan's
+  # file byte for byte. A sample holds no shape the table does not, and
+  # no more rows of one.
   def test_ranges_merged_give_the_file_of_one_scan_but_for_banded_counts
     Library.legacy!
     copy = Rowshape.scan([Member], children: false).table("members")
@@ -86,9 +88,12 @@ class PartsTest < Minitest::Test
           end
           ids = Member.order(:id).pluck(:id)
           cuts = tc.draw(arrays(one_of(sampled_from([0] + starts), sampled_from([0] + ids)), max_size: 4)).uniq.sort
-          whole = Rowshape.scan([Member], children: false)
-          parts = ([nil] + cuts).zip(cuts + [nil]).map { |from, to| Rowshape.scan([Member], children: false, from:, to:) }
+          sample = tc.draw(sampled_from([nil, 2, 3]))
+          whole = Rowshape.scan([Member], children: false, sample:)
+          parts = ([nil] + cuts).zip(cuts + [nil]).map { |from, to| Rowshape.scan([Member], children: false, from:, to:, sample:) }
           assert_equal whole.table("members"), parts.map { _1.table("members") }.reduce(:+)
+          every = Rowshape.scan([Member], children: false).table("members").counts
+          whole.table("members").counts.each { |shape, count| assert_operator count, :<=, every.fetch(shape) }
 
           paths = parts.each_with_index.map { |part, at| File.join(dir, "#{at}.json").tap { part.write(_1) } }
           merged = Rowshape.merge(paths)
@@ -106,12 +111,31 @@ class PartsTest < Minitest::Test
     end
   end
 
+  # A sample takes a row by a digest of its key, so it takes the same rows
+  # on every run, in every range, and on every database.
+  def test_a_sample_takes_rows_by_their_key
+    assert_equal [2, 4, 7, 9, 10, 11, 12], (1..12).select { Rowshape::Part.new(sample: 2).sampled?([_1]) }
+    assert_equal [6, 8, 9, 10, 12], (1..12).select { Rowshape::Part.new(sample: 3).sampled?([_1]) }
+    file = Rowshape.scan([Member, Card], sample: 2)
+    assert_equal [2, 2, 2], [file.table("members").rows, file.table("cards").rows, file.table("cards").sample]
+    assert_equal "a sample is 1 row in 2 or more, not in 1", assert_raises(Rowshape::Error) { Rowshape.scan([Member], sample: 1) }.message
+  end
+
+  def test_a_file_says_first_which_tables_it_holds_a_sample_of
+    file = Rowshape.scan([Member, Loan], sample: 2)
+    assert_equal [2, 2], Rowshape::ShapeFile.parse(file.to_json).tables.values.map(&:sample)
+    assert_equal [%(    "loans": {), %(      "sample": 2,), %(      "columns": [)], file.to_json.lines(chomp: true)[3, 3]
+    assert_nil Rowshape::ShapeFile.parse(Rowshape.scan([Loan]).to_json).table("loans").sample
+  end
+
   def test_files_that_describe_a_table_differently_are_refused
     Dir.mktmpdir("rowshape") do |dir|
       write = ->(name, file) { File.join(dir, name).tap { file.write(_1) } }
       plain = write.("plain.json", Rowshape.scan([Member]))
       keyed = write.("keyed.json", Rowshape.scan([Member], keys: ["members.preferences"]))
       alone = write.("alone.json", Rowshape.scan([Member], children: false))
+      sampled = write.("sampled.json", Rowshape.scan([Member], sample: 2))
+      assert_equal "members differs: sample none in #{plain}, 1/2 in #{sampled}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, sampled]) }.message
       assert_equal "members differs: column preferences keys false in #{plain}, true in #{keyed}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, keyed]) }.message
       assert_equal "members differs: children loans in #{plain}, none in #{alone}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, alone]) }.message
       old = File.join(dir, "old.json").tap { File.write(_1, %({"version":1,"tables":{}})) }

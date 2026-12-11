@@ -11,7 +11,7 @@ module Rowshape
   module CLI
     USAGE = <<~TEXT #: String
       usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
-                           [--from KEY] [--to KEY] [--batch N]
+                           [--from KEY] [--to KEY] [--sample N] [--batch N]
              rowshape merge FILE... --out FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -56,8 +56,9 @@ module Rowshape
       keys = keys(args)
       path = value(args, "--out") or raise Usage
       from, to = %w[--from --to].map { |flag| value(args, flag)&.then { Integer(_1, 10, exception: false) || _1 } }
+      sample = count(args, "--sample")
       batch = count(args, "--batch") || Source::ActiveRecord::BATCH
-      file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, batch:)
+      file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:)
       wrote(file, path, out)
     end
 
@@ -81,7 +82,7 @@ module Rowshape
     def self.wrote(file, path, out)
       file.write(path)
       out.puts "wrote #{path}"
-      file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
+      file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}#{" sample=1/#{census.sample}" if census.sample}" }
       0
     end
 
@@ -123,7 +124,10 @@ module Rowshape
 
     # What production has that the tests do not make. Exits 1 when there
     # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own.
+    # echoes another on a line of its own. A table either file holds as a
+    # sample is named first: a sample misses the rare shapes, and the gaps
+    # that follow can miss them too, or name a shape the tests' sample
+    # missed.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -131,6 +135,10 @@ module Rowshape
       all = !args.delete("--all").nil?
       prod_path, test_path = two(args)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
+      files = [[prod_path, prod], [test_path, test]] #: Array[[String, ShapeFile]]
+      files.each do |path, file|
+        file.tables.sort.each { |name, census| out.puts "#{name} sample 1/#{census.sample} in #{path}: a shape few rows hold can be missing" if census.sample }
+      end
       gaps = prod.tables.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
       gaps.each { |gap| gap.lines(all:).each { out.puts _1 } }
       gaps.all?(&:empty?) ? 0 : 1

@@ -39,8 +39,9 @@ module Rowshape
   # with 0 as the table's scan begins, then after each batch.
   #
   # from and to bound the rows read by key, from included and to left
-  # out (Part), so a table read in ranges and merged gives the file of one
-  # scan. batch is the rows each query reads.
+  # out, so a table read in ranges and merged gives the file of one scan.
+  # sample reads 1 row in that many, chosen by key (Part), and the file
+  # says so on each table. batch is the rows each query reads.
   #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
@@ -52,10 +53,11 @@ module Rowshape
   # @rbs progress: (^(String, Integer) -> void)?
   # @rbs from: untyped
   # @rbs to: untyped
+  # @rbs sample: Integer?
   # @rbs batch: Integer
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true, keys: [], children: true, progress: nil, from: nil, to: nil, batch: Source::ActiveRecord::BATCH)
-    part = Part.new(from:, to:)
+  def self.scan(models, rule: true, keys: [], children: true, progress: nil, from: nil, to: nil, sample: nil, batch: Source::ActiveRecord::BATCH)
+    part = Part.new(from:, to:, sample:)
     tables = tables(models, keys:, children:).to_h do |model, table|
       functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
       names = functions.flat_map(&:names)
@@ -63,11 +65,13 @@ module Rowshape
       read = 0
       progress&.call(table.name, read)
       Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:) do |rows, _, size|
-        results = functions.map { _1.classes(rows) }
-        rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+        unless rows.empty?
+          results = functions.map { _1.classes(rows) }
+          rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+        end
         progress&.call(table.name, read += size)
       end
-      [table.name, Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] })]
+      [table.name, Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample:)]
     end
     ShapeFile.new(tables:)
   end
