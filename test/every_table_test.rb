@@ -96,11 +96,29 @@ class EveryTableTest < Minitest::Test
   def test_a_table_with_no_model_is_read_as_the_database_declares_it
     fines = Rowshape.scan([], tables: ["legacy_fines"]).table("legacy_fines")
     assert_equal [%w[member_id reference], %w[cents integer], %w[reason string]], fines.table.columns.map { [_1.name, _1.kind.to_s] }
-    assert_equal [], fines.table.children
+    assert_equal [[], []], [fines.table.children, fines.table.parents]
     assert_equal [%w[member_id set], %w[cents 2+], ["reason", "len 2+ [ascii]"]], fines.counts.keys.min_by(&:key).key
     items = Rowshape.scan([], tables: ["items"]).table("items")
     assert_equal [:string, nil], [items.table.column("type").kind, items.table.column("type").listed]
     assert_equal 5, items.rows
+  end
+
+  # A reply to a review, in a copy that lacks the reviews table. A reply
+  # read with every parent missing would be a shape that no row has, on
+  # every row, so the replies are not read, and named with the error that
+  # reading the parent's table raised.
+  class Reply < ActiveRecord::Base
+    belongs_to :review
+  end
+
+  def test_a_table_whose_parent_cannot_be_read_is_named_with_the_error
+    ActiveRecord::Schema.define { create_table(:replies, force: true) { _1.references :review } }
+    Reply.reset_column_information
+    Rowshape.plant(Reply, {"review_id" => 1})
+    file = Rowshape.scan([Reply, Member], failed:)
+    assert_equal [[["replies", ActiveRecord::StatementInvalid]], {"replies" => "ActiveRecord::StatementInvalid"}], [failed_tables, file.unread]
+    assert_equal Rowshape.scan([Member]).tables, file.tables
+    assert_equal 1, Rowshape.scan([Reply], parents: false).table("replies").rows
   end
 
   # A table is read once, by the first model of it.

@@ -18,8 +18,13 @@ Two changes were made side by side from one commit. One reads what a row's paren
 
 **An encrypted column of a parent is never a state.** The other change made an encrypted attribute the kind `other`, there or not, so its class needs no key. A parent's state is a listed column, and an encrypted column is no listed column, even where the code lists its values, such as a card's kind. Named with `--parents`, it is `nil` or `set`, as in the parent's own scan.
 
+**A table with no model has no parents.** `--table` reads a table through a model the scan makes, which declares no association. A column whose name ends in `_id` is a reference, and what it names is not known: guessing a parent table from the name was refused, as finding a model by the table's name was (`0013-a-table-that-cannot-be-read-is-named-and-the-scan-goes-on.md`). The table's `parents` is empty, and its references are `nil` or `set`.
+
+**A table whose parent's table cannot be read is named with that error.** A loan's scan reads its member's table, for the parent's state columns and for each batch's parents. When the copy lacks that table, as one restored from an older backup lacks `reviews`, the error is the parent's, and the child table is an `error` table with the class of that error, `ActiveRecord::StatementInvalid`, as the parent's own table is. Reading the child with its parent `missing` on every row was refused: the copy lacks the table, not the rows the keys name, so every row would show a gap that production does not have, and a test would plant it. Reading the child without that parent was refused too: its file would name other parents than the file of a copy that has the table, and `merge` would refuse the two. `--no-parents` reads the child as before.
+
 ## Consequences
 
 - `test/parts_test.rb` holds the merge property with parents on: loans of a member who is active, closed and discarded, or gone, scanned in ranges and samples, merge into the file of one scan wherever no count is banded. It holds the refusals too.
 - `test/catalog_test.rb` holds a hold's parents: a card by its number, an item of each class and of none, and a card's encrypted kind named. It plants the hold of an item of a class the code lacks after its parents, and holds that a foreign key of several columns is not followed.
+- `test/every_table_test.rb` holds that a `--table` table has no parents, and that a reply whose reviews table the copy lacks is an `error` table, `ActiveRecord::StatementInvalid`, read with `--no-parents`.
 - `test/resume_test.rb` holds the refusal of a place of other parents, and its property stops and resumes scans of loans, cards, and holds, each with its parents.

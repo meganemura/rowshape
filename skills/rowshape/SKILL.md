@@ -46,7 +46,7 @@ bundle install
 
 ### 1. Scan the copy
 
-Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in key order, and refuses to write. Name the model of every table whose rows you care about, or read every model of the app with `--all`. `--table NAME` reads a table no model reads, such as one older code wrote, as the database declares its columns, with no rule and no children.
+Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in key order, and refuses to write. Name the model of every table whose rows you care about, or read every model of the app with `--all`. `--table NAME` reads a table no model reads, such as one older code wrote, as the database declares its columns, with no rule, no children, and no parents.
 
 Write the shape files under `tmp/`, which git ignores in a Rails app, until a person has read them (see "What the shape file holds"):
 
@@ -82,7 +82,7 @@ reviews error ActiveRecord::StatementInvalid
 visits error Rowshape::Error
 ```
 
-Report each `error` line to the person: a model whose table the copy lacks is code newer than the copy, or a model nothing uses, and a table with no primary key cannot be scanned. `gaps` names a table either file could not read before anything else, prints no gap of it, and exits 1.
+Report each `error` line to the person: a model whose table the copy lacks is code newer than the copy, or a model nothing uses, and a table with no primary key cannot be scanned. A table whose parent's table the copy lacks is an `error` line too, with the parent's error, and is no table of missing parents. `gaps` names a table either file could not read before anything else, prints no gap of it, and exits 1.
 
 The scan runs every validation on every row to give its `rule` feature, the ones that query included. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
 
@@ -428,4 +428,4 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 - What an encrypted or a serialized column holds. An attribute the model `encrypts` is `nil` or `set`, and its class needs no key; without the app's keys, the rule of each row that holds one is `raised ActiveRecord::Encryption::Errors::Configuration`. A `serialize`d or `store` column is the class of the text its coder wrote. A row built from a shape holds `0` or text such as `aa` there, which the model cannot read back, so set such an attribute through the model where the test reads it.
 - Rows across tables, beyond how many children a row has through each `has_many` and `has_one`, and what its parent is through each `belongs_to`: missing or not, and the parent's state columns. What the children hold, the parent's other columns, a grandparent, and the children of a `through:` or polymorphic (`as:`) association are not read. Name a parent column the code reads as a state with `--parents TABLE.ASSOCIATION.COLUMN`.
 - Three features at once. The cover holds every pair; draw from `census.counts.keys` for a bug that needs three.
-- The rule and the children of a table with no model, which `--table` reads as the database declares its columns; a table with no primary key, which no scan reads; a column of a kind it does not know (a float, a binary: only `nil` or `set`); and rows the scan was not pointed at.
+- The rule, the children, and the parents of a table with no model, which `--table` reads as the database declares its columns; a table with no primary key, which no scan reads; a column of a kind it does not know (a float, a binary: only `nil` or `set`); and rows the scan was not pointed at.
