@@ -712,8 +712,9 @@ module Rowshape
       # document JSON.parse gives, written as JSON text.
       # @rbs column: untyped
       # @rbs value: untyped
+      # @rbs json: bool
       # @rbs return: untyped
-      def self.stored: (untyped column, untyped value) -> untyped
+      def self.stored: (untyped column, untyped value, json: bool) -> untyped
 
       # A planted row has no place in production. Without Rails there is
       # no environment to ask, and the caller is a test.
@@ -730,8 +731,19 @@ module Rowshape
       # @rbs column: untyped
       # @rbs name: String
       # @rbs references: Array[String]
+      # @rbs json: bool
       # @rbs return: Symbol
-      def self.kind: (untyped column, String name, Array[String] references) -> Symbol
+      def self.kind: (untyped column, String name, Array[String] references, json: bool) -> Symbol
+
+      # Whether +column+ holds JSON as the code reads it: a json or jsonb
+      # column, or a text column the model declares json. MariaDB keeps a
+      # JSON column as LONGTEXT with a check, which its driver and the
+      # schema call text, so an app there declares the attribute json, and
+      # the code reads the column as JSON.
+      # @rbs model: untyped
+      # @rbs column: untyped
+      # @rbs return: bool
+      def self.json?: (untyped model, untyped column) -> bool
 
       # The tightest bounds the numericality validators state as numbers. A
       # bound given as a method or a lambda is left out: it is not a fact

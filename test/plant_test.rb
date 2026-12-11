@@ -173,6 +173,23 @@ class PlantTest < Minitest::Test
     assert_equal "notices has no column title", error.message
   end
 
+  # MariaDB keeps a JSON column as text with a check, which its driver and
+  # the schema call text, and an app there declares the attribute json. The
+  # code reads such a column as JSON, so the scan does, and a plant writes
+  # a document as JSON text, which the check takes.
+  class Memo < ActiveRecord::Base
+    attribute :body, ActiveRecord::Type::Json.new
+  end
+
+  def test_a_text_column_the_model_declares_json_is_read_and_planted_as_json
+    ActiveRecord::Schema.define { create_table(:memos, force: true) { _1.text :body } }
+    Memo.reset_column_information
+    assert_equal :json, Rowshape::Source::ActiveRecord.table(Memo).column("body").kind
+    memo = Rowshape.plant(Memo, {"body" => {"a" => [1]}})
+    assert_equal [%({"a":[1]}), {"a" => [1]}], [stored(Memo, memo.id).fetch("body"), memo.body]
+    assert_equal ["object 1"], Rowshape.scan([Memo]).table("memos").counts.keys.map { _1.to_h.fetch("body") }
+  end
+
   def test_it_refuses_to_run_in_production
     Object.const_set(:Rails, Module.new { def self.env = ActiveSupport::StringInquirer.new("production") })
     error = assert_raises(Rowshape::InProduction) { Rowshape.plant(Notice, {"copies" => 1}) }

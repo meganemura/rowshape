@@ -11,6 +11,9 @@ class Member < ActiveRecord::Base
   has_many :loans
   enum :plan, {basic: "basic", plus: "plus"}, validate: true
   enum :status, {active: "active", closed: "closed"}, validate: true
+  # MariaDB keeps a JSON column as text with a check, and an app there
+  # declares the attribute json; elsewhere the column is json already.
+  attribute :preferences, ActiveRecord::Type::Json.new
   validates :name, presence: true, length: {maximum: 20}
   validates :fines_cents, numericality: {only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 5000}
   # The error's type is its message, which holds the name.

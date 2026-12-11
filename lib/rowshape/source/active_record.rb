@@ -1136,7 +1136,7 @@ module Rowshape
         columns = model.columns_hash
         fields = row.map do |name, value|
           column = columns[name.to_s] or raise Error, "#{model.table_name} has no column #{name}"
-          [table[column.name], stored(column, value)] #: [untyped, untyped]
+          [table[column.name], stored(column, value, json: json?(model, column))] #: [untyped, untyped]
         end
         primary_key = model.primary_key
         given = row.transform_keys(&:to_s)
@@ -1192,15 +1192,16 @@ module Rowshape
       # document JSON.parse gives, written as JSON text.
       # @rbs column: untyped
       # @rbs value: untyped
+      # @rbs json: bool
       # @rbs return: untyped
-      def self.stored(column, value)
+      def self.stored(column, value, json:)
         type = column.type
         if TIMES.include?(type)
           time = Kinds::Moment.at(value)
           return value unless time
 
           type == :date ? time.to_date : time
-        elsif %i[json jsonb].include?(type) && !value.nil? && !value.is_a?(::String)
+        elsif json && !value.nil? && !value.is_a?(::String)
           JSON.generate(value)
         else
           value
@@ -1222,7 +1223,7 @@ module Rowshape
       def self.column(model, column, references, keys)
         name = column.name.to_s
         validators = model.validators_on(name)
-        kind = encrypted?(model, name) ? :other : kind(column, name, references)
+        kind = encrypted?(model, name) ? :other : kind(column, name, references, json: json?(model, column))
         min, max = kind == :integer ? bounds(validators) : [nil, nil]
         Column.new(
           name:, kind:, min:, max:,
@@ -1235,8 +1236,9 @@ module Rowshape
       # @rbs column: untyped
       # @rbs name: String
       # @rbs references: Array[String]
+      # @rbs json: bool
       # @rbs return: Symbol
-      def self.kind(column, name, references)
+      def self.kind(column, name, references, json:)
         type = column.type
         # A Postgres array names the type of its items, and its value is
         # the text {1,2}, which read as one integer is never one.
@@ -1244,10 +1246,24 @@ module Rowshape
         return :reference if references.include?(name) || name.end_with?("_id")
         return :time if TIMES.include?(type)
         return type if %i[boolean integer].include?(type)
+        return :json if json
         return :string if %i[string text].include?(type)
-        return :json if %i[json jsonb].include?(type)
 
         :other
+      end
+
+      # Whether +column+ holds JSON as the code reads it: a json or jsonb
+      # column, or a text column the model declares json. MariaDB keeps a
+      # JSON column as LONGTEXT with a check, which its driver and the
+      # schema call text, so an app there declares the attribute json, and
+      # the code reads the column as JSON.
+      # @rbs model: untyped
+      # @rbs column: untyped
+      # @rbs return: bool
+      def self.json?(model, column)
+        return true if %i[json jsonb].include?(column.type)
+
+        %i[string text].include?(column.type) && model.type_for_attribute(column.name.to_s).type == :json
       end
 
       # The tightest bounds the numericality validators state as numbers. A
