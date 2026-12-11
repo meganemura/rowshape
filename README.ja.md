@@ -1553,7 +1553,7 @@ Ruby 3.3 以上で動き、実行時の依存はありません。
 スキャンはアプリ自身の ActiveRecord を使います。
 `require "rowshape/hegel"` には、テストのバンドルに `hegeltest` が要ります。
 
-スキャンと `Rowshape.plant` は、ActiveRecord 8.1 で SQLite、Postgres 16、MySQL 8.4 の上でテストしています。
+スキャンと `Rowshape.plant` は、ActiveRecord 8.1 で SQLite、Postgres 16、MySQL 8.4、MariaDB 12.3 の上でテストしています。
 同じ行からは、どのデータベースでも同じシェイプファイルができます（[docs/decisions/0005-the-same-shapes-on-every-database.md](docs/decisions/0005-the-same-shapes-on-every-database.md)）。
 
 ## エージェント向けのスキル
