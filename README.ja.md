@@ -5,7 +5,7 @@ rowshape は、本番のデータベースにはあってテストでは作ら�
 本物の値はデータベースの外に一切出さずに、そうした行の形をテストに渡します。
 
 本番のコピーの各行を、**形** として読みます。
-形とは、列ごとの値の分類(`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など)、時刻の組ごとの前後(`borrowed_at <=> returned_at after`)、`has_many` と `has_one` ごとの子の数(`loans count 2+`)です。
+形とは、列ごとの値の分類(`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など)、時刻の組ごとの前後(`borrowed_at <=> returned_at after`)、`has_many` と `has_one` ごとの子の数(`loans count 2+`)、`belongs_to` ごとの親(`member parent missing`、`member.status =closed`)です。
 値そのものは含みません。
 rowshape は形ごとの件数をシェイプファイルに残し、そのファイルからテストに次のものを渡します。
 
@@ -26,26 +26,32 @@ bundle exec rowshape gaps prod.json test.json
 ```
 
 次の出力は、`test/fixtures/library` で実際に走らせたものです。
-これは架空の図書館アプリで、会員(名前、プラン、延滞料、設定)と貸し出し(書名、延長回数、紛失、貸出日時、返却日時)を持ちます。
+これは架空の図書館アプリで、会員(名前、プラン、状態、延滞料、設定、論理削除した日時)と貸し出し(書名、延長回数、紛失、貸出日時、返却日時)を持ちます。
 このアプリの `config/environment.rb` は、`DATABASE_URL` の代わりに `LIBRARY_DATABASE` からデータベースのパスを読みます。
-本番のコピーでは、11 行のうち 9 行が、今のコードでは作られない形で古いコードに残されています。
+本番のコピーでは、13 行のうち 11 行が、今のコードでは作られない形で古いコードに残されています。
 
 ```
 wrote prod.json
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
 ```
 loans feature borrowed_at <=> returned_at after rows=1
+loans feature member parent missing rows=1
+loans feature member.plan n/a rows=1
+loans feature member.status n/a rows=1
 loans feature renewals <min rows=1
 loans feature returned_at <=> created_at before rows=1
 loans feature returned_at <=> updated_at before rows=1
 loans feature rule renewals:greater_than_or_equal_to rows=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
-loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
-loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
-loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
+loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"closed"}}
+loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"} parents={"member":{"plan":"basic","status":"closed"}}
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
+loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
+loans row rule=ok {"member_id":1,"title":"ああ","renewals":3,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":"missing"}
 members feature fines_cents >max rows=1
 members feature name empty rows=1
 members feature name len 2+ [ascii] pad rows=1
@@ -56,20 +62,24 @@ members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"2+"}
-members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 ```
 
 - `feature` の行は確かな差です。
-  本番には、テストのどの行にも無い分類の値を持つ列か、テストのどの行にも無い 2 つの時刻の前後があります。
+  本番には、テストのどの行にも無い分類の値を持つ列か、2 つの時刻の前後か、親があります。
   ここでは、借りる前に返された貸し出しで、行を作る前に返されたことにもなります。
+  もう 1 つは、会員がもういない貸し出し(`member parent missing`)です。
+  `member.plan n/a` と `member.status n/a` は、同じことを会員の列について言い直しています。
   `rule` の特徴は、その行を今のバリデーションがどう拒むかを示します。
 - `candidate pair` の行は、どちらのファイルにもある 2 つの特徴が、本番でだけ同じ行にそろっていることを示します。
-  ここでは、紛失したのに返却もされた貸し出しです。
+  ここでは、紛失したのに返却もされた貸し出しと、退会した会員への貸し出しがまだ返っていないものです。
+  今のコードは、貸し出し中のものが無いときにだけ会員を退会させるので、後者を残しません。
   ペアは候補であって、確かな差ではありません。
   テストが走るたびにランダムに埋める列(コードやトークン)があると、ペアは出たり消えたりします。
 - 同じ行が持つペアは 1 行にまとめます。
@@ -86,6 +96,9 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fi
   `rule=` は、その行を今のバリデーションがどう見るかで、`ok` か、報告された `attribute:error` の並びです。
   `children=` は、形が持つ子の数の分類です。
   テストは、行のそばにその数だけ子を作ります。
+  `parents=` は、`belongs_to` ごとに行が要る親です。
+  親の状態の列ごとのいちばん小さい値か、行に親が無い理由(`"missing"`)を示します。
+  テストは、親を先に書き込みます。
 
 テストがすべての特徴とペアを持っていれば、`gaps` は何も出さずに 0 で終わります。
 差があれば 1 で終わるので、CI のジョブで走らせられます。
@@ -126,9 +139,9 @@ hegeltest は引いた値を `inspect` で表示します。
 Ruby 3.4 以降は Hash を `{"name" => ""}` のように表示します。
 
 ```
-Falsified after 10 test cases (0 discarded):
+Falsified after 34 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
+  row = {"name"=>"", "plan"=>"plus", "status"=>"active", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC, "deleted_at"=>nil} children={"loans"=>1}
 
 To reproduce this failure, pass the blob below to Hegel.test:
     reproduce_failure: "AXicrcmhEQAACAJAILqB+y8qQYpZAvccDafoEhcIGOgc+N4DQBAA2A=="
@@ -185,13 +198,13 @@ end
 `prod.json` の形では、借りた日の前日に返却されたと古い版が記録した貸し出しで落ちます。
 
 ```
-Falsified after 1 test case (0 discarded):
+Falsified after 11 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
-  loan = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+  row = {"name"=>"", "plan"=>"plus", "status"=>"active", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC, "deleted_at"=>nil} children={"loans"=>1}
+  loan = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC} parents={"member"=>{"plan"=>"basic", "status"=>"closed"}}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AXictc6xCQAwCETR+6bLQNl/tFjEJiLYaCFPhOOOfDa+jAcFCNj30PSdGnSwKHM64AIBOQGx"
+    reproduce_failure: "AXictc6xDQAgCETR+9g5kPuPJoU0GhMooCCPkEtuyWfiyzhQgIBdD/Xc/BtkMJ54CWwBuAGy"
 ...
   1) Failure:
 MemberTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/member_test.rb:19]:
@@ -201,6 +214,8 @@ Expected -1.000011574074074 to be >= 0.
 失敗は貸し出し 1 件まで縮んだので、会員は貸し出しをちょうど 1 件持つ最初の形になります。
 ここでは、古い版が空の名前を許した会員です。
 貸し出しは、まだ落ちる中でいちばん単純な形です。
+貸し出しの `parents=` は、本番でのその会員が退会していたことを示します。
+このテストが問うのは会員なので、どの貸し出しも引いた会員の下に置きます。
 報告は、引いた値を、それを入れたローカル変数の名前で示します。
 ここでは `row` と `loan` です。
 式の中で引いた値は `draw` という名前になるので、引いた値はそれぞれ変数に入れてください。
@@ -208,22 +223,86 @@ Expected -1.000011574074074 to be >= 0.
 覆う形は表ごとに 1 度だけ選ばれて残ります。
 そのため、最初の例のように `Rowshape::Hegel.rows` を `Hegel.test` の中で呼んでも重くなりません。
 
+引いた行には `row.parents` もあります。
+テーブルが読む `belongs_to` ごとに、先に書き込む親を示します。
+中身は、`{"member" => {"plan" => "basic", "status" => "closed"}}` のように親の状態の列ごとに分類の中で引いた値か、行に親が無い理由(`"missing"`、`"n/a"`、`"unknown type"`)です。
+親は列ではないので、行には入りません。
+たとえば、アプリが `def borrower = member.name` で貸し出しごとに借りた人の名前を表示しているとします。
+次のテストは、各貸し出しの会員を先に書き込みます。
+その会員は、引いた会員に貸し出しが示す状態を入れたものです。
+会員が `"missing"` なら、どの行も持たないキーで貸し出しを書き込みます。
+
+```ruby
+require "minitest/autorun"
+require "rowshape/hegel"
+require_relative "../config/environment"
+
+class LoanTest < Minitest::Test
+  PROD = Rowshape.load("prod.json")
+  LOANS = Rowshape::Hegel.rows(PROD.table("loans"))
+  MEMBERS = Rowshape::Hegel.rows(PROD.table("members"))
+
+  def test_every_loan_names_its_borrower
+    Hegel.test do |tc|
+      loan = tc.draw(LOANS)
+      member = tc.draw(MEMBERS)
+      Loan.transaction do
+        member_id =
+          case loan.parents.fetch("member")
+          in Hash => state then Rowshape.plant(Member, member.merge(state)).id
+          in "missing" then Member.unscoped.maximum(:id).to_i + 1
+          end
+        assert Rowshape.plant(Loan, loan.merge("member_id" => member_id)).borrower
+        raise ActiveRecord::Rollback
+      end
+    end
+  end
+end
+```
+
+`test.json` の形では、このテストは通ります。
+`prod.json` の形では、古い版が会員を削除して残した貸し出しで落ちます。
+
+```
+Falsified after 8 test cases (0 discarded):
+
+  loan = {"member_id"=>1, "title"=>"ああ", "renewals"=>3, "lost"=>false, "borrowed_at"=>2000-01-01 00:00:00 UTC, "returned_at"=>nil, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} parents={"member"=>"missing"}
+  member = {"name"=>"a ", "plan"=>"basic", "status"=>"active", "fines_cents"=>0, "preferences"=>{"a"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC, "deleted_at"=>nil} children={"loans"=>2}
+
+To reproduce this failure, pass the blob below to Hegel.test:
+    reproduce_failure: "AXiclYyxCQAACMOs4OIn/v+gDjqJQjuUQCAhNUedoUEGMKBLfXAJrkJ0E4pEATs="
+...
+NoMethodError: undefined method `name' for nil
+    app/models/loan.rb:2:in `borrower'
+```
+
+`"n/a"` は外部キーが `nil` だということなので、`nil` を入れます。
+rowshape には、親を書き込むメソッドがありません。
+`Rowshape.plant` は与えた 1 行だけを書くので、テストが書く行はすべてテストの中に見えます。
+テスト用データベースに外部キーがあれば、会員のいない貸し出しの書き込みは `ActiveRecord::InvalidForeignKey` を上げます。
+その拒否が見つけたことです。
+本番はスキーマが拒む行を持っているので、キーが行よりあとにできたか、本番がキーを確かめていません。
+その行はデータの直しです([skills/rowshape/SKILL.md](skills/rowshape/SKILL.md) に実際の実行を載せています)。
+
 hegeltest を使わずに同じ行を得るには `rowshape rows` を使います。
 覆う形ごとに JSON を 1 行ずつ出します。
 
 ```
 $ rowshape rows prod.json loans
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"after","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"before","returned_at <=> updated_at":"before","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"before","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"after","returned_at <=> updated_at":"same","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [digit]","renewals":"in","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"00","renewals":1,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"<min","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"renewals:greater_than_or_equal_to"},"row":{"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","member parent":"present","member.plan":"=basic","member.status":"=closed","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"parents":{"member":{"plan":"basic","status":"closed"}}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","member parent":"present","member.plan":"=basic","member.status":"=active","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"},"parents":{"member":{"plan":"basic","status":"active"}}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"after","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"before","returned_at <=> updated_at":"before","member parent":"present","member.plan":"=basic","member.status":"=closed","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"},"parents":{"member":{"plan":"basic","status":"closed"}}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"<min","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","member parent":"present","member.plan":"=basic","member.status":"=active","rule":"renewals:greater_than_or_equal_to"},"row":{"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"parents":{"member":{"plan":"basic","status":"active"}}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"set","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"before","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"after","returned_at <=> updated_at":"same","member parent":"present","member.plan":"=basic","member.status":"=active","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"},"parents":{"member":{"plan":"basic","status":"active"}}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [digit]","renewals":"in","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","member parent":"present","member.plan":"=plus","member.status":"=active","rule":"ok"},"row":{"member_id":1,"title":"00","renewals":1,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"},"parents":{"member":{"plan":"plus","status":"active"}}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ja]","renewals":"max","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","member parent":"missing","member.plan":"n/a","member.status":"n/a","rule":"ok"},"row":{"member_id":1,"title":"ああ","renewals":3,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"parents":{"member":"missing"}}
 ```
 
 参照の列は、どの行でも 1 です。
 テストが作った行を指すように書き換えてください。
 子を数えるテーブルでは、各行に `"children"` も付きます。
 `gaps` と同じく、子の数ごとの分類です。
+親を読むテーブルでは、`gaps` と同じく `"parents"` も付きます。
 
 ## 値が分類になるまで
 
@@ -292,7 +371,7 @@ JSON の分類は、ふつうキーを含みません。
 
 ```
 $ rowshape rows test.json members   # scanned with --keys members.preferences
-{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=plus","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","loans count":"1","rule":"ok"},"row":{"name":"a","plan":"plus","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"children":{"loans":"1"}}
+{"count":1,"shape":{"name":"len 1 [ascii]","plan":"=basic","status":"=active","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","deleted_at":"nil","created_at <=> deleted_at":"n/a","updated_at <=> deleted_at":"n/a","loans count":"1","rule":"ok"},"row":{"name":"a","plan":"basic","status":"active","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null},"children":{"loans":"1"}}
 ```
 
 ### 2 つの時刻の前後
@@ -338,29 +417,66 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 `gaps` と `rows` は、子の数ごとの分類を行のそばに出します。
 `2+` の最小の数は 2 で、ジェネレーターは 2 から 5 を引きます。
 
+### 行の親
+
+モデルの `belongs_to` ごとに、形は `<関連> parent` という特徴を持ちます。
+分類は、外部キーが `nil` なら `n/a`、行を指していれば `present`、どの行も指していなければ `missing` です。
+ポリモーフィックな `belongs_to` では、アプリのどのモデルも指さない型は `unknown type` になります。
+型は行のテキストなので、分類には含めません。
+
+親の状態の列ごとに、`<関連>.<列>` という特徴が増えます。
+分類は、親自身のスキャンがその列に付ける分類(`member.status =closed` など)で、行に親が無ければ `n/a` です。
+状態の列は、取りうる値をコードが列挙している親の列と、親の boolean の列です。
+ほかの列は、`--parents TABLE.ASSOCIATION.COLUMN` か、Ruby では `parent_columns:` で名前を挙げます。
+たとえば論理削除が書く時刻なら `--parents loans.member.deleted_at` です。
+親の列ではない名前は、行を 1 つも読む前に拒みます。
+ポリモーフィックな親は複数のテーブルの行なので、状態の列を持ちません。
+
+図書館アプリの 2 回のスキャンに `--parents loans.member.deleted_at` を付けると、退会した会員の候補のペアは、論理削除した会員のペアに替わります。
+退会した会員のペアは、その行の `echoes=` に数えられます。
+
+```
+loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
+```
+
+スキャンは、行のバッチごとに、関連 1 つにつき 1 回の問い合わせで親を探します。
+1 行ごとに問い合わせることはありません。
+ポリモーフィックな関連では、バッチが挙げる型ごとに 1 回です。
+親のテーブルはほかのテーブルと同じくデフォルトスコープを外して読むので、論理削除で隠れた親も `present` です。
+関連自身のスコープは並び順を除いて守るので、そのスコープが隠す親は、コードで関連を読んだときと同じく `missing` です。
+オーナーを受け取るスコープと、複数の列からなる外部キーはたどりません。
+`parents: false` か `--no-parents` を付けると、親を読まず、その問い合わせも走らせません。
+
+親は列ではないので、形から作った行には入りません。
+ファイルは関連の名前をテーブルの `parents` に残し、`gaps`、`rows`、`row.parents` は親を行のそばに出します。
+[docs/decisions/0008-a-rows-parent-is-a-feature.md](docs/decisions/0008-a-rows-parent-is-a-feature.md) に、親を特徴にした理由と、親を書き込むメソッドを置かない理由を書いています。
+
 ## シェイプファイル
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "tables": {
     "members": {
       "columns": [
         {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null,"keys":false},
         {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},
+        {"name":"status","kind":"string","min":null,"max":null,"max_length":null,"listed":["active","closed"],"keys":false},
         {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null,"keys":false},
         {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
         {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
-        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
+        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
+        {"name":"deleted_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
       ],
       "children": ["loans"],
+      "parents": [],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["loans count","2+"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["status","=active"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","1"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["status","=closed"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["deleted_at","set"],["created_at <=> deleted_at","before"],["updated_at <=> deleted_at","same"],["loans count","2+"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["status","=active"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","0"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["status","=active"],["fines_cents","min"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","2+"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["status","=active"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","0"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=basic"],["status","=active"],["fines_cents","in"],["preferences","object 1"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","1"],["rule","name:too_long"]]}
       ]
     }
   }
@@ -373,7 +489,17 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 - 列はコードの宣言で、データではありません。
   データベースから来る値は、`listed` の値と `=value` の分類(どちらもコードがすでに持っています)と、`keys` が true の JSON の列のキー(名前を挙げたのはあなたです)だけです。
 - `children` は、形が数を持つ関連の名前です。
-- テーブルと形は並べ替えてあり、1 行に 1 つの列か形を書きます。
+- `parents` には、形が親を持つ `belongs_to` ごとに、外部キー、ポリモーフィックなら型の列、親自身のテーブルが宣言するとおりの親の状態の列を書きます。
+  会員にはありません。
+  図書館の貸し出しには 1 つあります。
+
+```json
+"parents": [
+  {"name":"member","foreign_key":"member_id","foreign_type":null,"columns":[{"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},{"name":"status","kind":"string","min":null,"max":null,"max_length":null,"listed":["active","closed"],"keys":false}]}
+]
+```
+
+- テーブルと形は並べ替えてあり、1 行に 1 つの列か親か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) に、このファイルを唯一の契約にした理由、値を分類にするのは列挙された列だけにした理由、覆う単位を形全体ではなくペアにした理由を書いています。
@@ -381,11 +507,11 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ## ほかのコマンド
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
+usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--progress]
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
-       rowshape results MODEL... [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
+       rowshape results MODEL... [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]...
 ```
 
 `absent` は、1 つのファイルの中で一度も同じ行にそろわない特徴のペアを並べます。
@@ -393,6 +519,7 @@ usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TAB
 こうしたペアは、コードが口に出さずに守っているルールであることが多く、テストでコードがそれに頼っているかを確かめられます。
 同じ列を読む 2 つの特徴は組にしません。
 そのため、`returned_at` の前後と `returned_at nil` のように、作り方からしてそろわないペアは出ません。
+外部キーが `nil` で親が `present` というペアも出ません。
 `--min-expected` は、2 つの特徴が無関係だった場合にそのペアが持つはずの件数の下限です(既定は 5)。
 図書館アプリの `test.json` では次のようになります。
 
@@ -400,6 +527,8 @@ usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TAB
 $ rowshape absent test.json loans --min-expected 0.7
 loans never borrowed_at <=> updated_at before + renewals max expected=0.8 echoes=1
 loans never lost true + returned_at set expected=0.8 echoes=3
+loans never member.plan =basic + title len 2+ [digit] expected=0.8
+loans never member.status =active + title len 2+ [ascii space] expected=0.8
 loans never renewals in + title len 2+ [ascii] expected=0.8
 ```
 
@@ -408,6 +537,7 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 ここでは、紛失した貸し出しは返却されないという 1 つの事実を、返却時刻とほかの時刻との前後がそれぞれ繰り返しています。
 `renewals max` の貸し出しは 1 件だけで、`title len 2+ [ja]` の貸し出しと同じ行です。
 そのため、1 行目のペアの `renewals max` を題名に替えたペアも、同じ行にまとめます。
+会員の状態と題名の 2 つのペアは、5 件の貸し出しがたまたまそろわなかっただけです。
 `absent --all` は、ペアを 1 つずつ別の行に出します。
 
 `results` は、1 行ごとに `{"table":..., "id":..., "key":[...]}` の JSON を 1 行出します。
@@ -417,20 +547,24 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 
 `--no-rule` を付けると `rule` の特徴を除き、スキャンはバリデーションを走らせません。
 `--no-children` を付けると子の数を除き、スキャンは子のテーブルに問い合わせません。
-`--progress` を付けると、スキャンは 1 秒に 1 回まで、`members rows=104000 rows/s=20344` のような行を stderr に出します。
+`--no-parents` を付けると親を除き、スキャンは親のテーブルに問い合わせません。
+`--progress` を付けると、スキャンは 1 秒に 1 回まで、`members rows=100000 rows/s=16182` のような行を stderr に出します。
 テーブル、そこまでに読んだ行数、そのテーブルを読み始めてからの毎秒の行数です。
 stderr が端末のときは、付けなくても出します。
 スキャンは途中から再開する場所を残しません。
 止まったときは、もう一度はじめから走らせてください。
-図書館アプリの 80 万行のコピーでは、共有の 4 CPU のマシンで、スキャンはルールありで毎秒 22,788 行、ルールなしで毎秒 65,106 行を読みました。
-1,000 万行なら、ルールありで約 7 分、ルールなしで 3 分足らずです。
+図書館アプリの 80 万行のコピーでは、共有の 4 CPU のマシンで、スキャンはルールありで毎秒 19,288 行、ルールも子もなしで毎秒 47,916 行を読みました。
+1,000 万行なら、ルールありで約 9 分、ルールなしで 4 分足らずです。
 ルールありの時間の半分は、アプリ自身のバリデーションです([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md))。
+60 万件の貸出の親を読むのに、600 回の問い合わせと 5 秒から 6 秒がかかりました。
+`--no-parents` を付けると、ルールありで毎秒 22,771 行、ルールも子もなしで毎秒 68,786 行を読みました([docs/decisions/0008-a-rows-parent-is-a-feature.md](docs/decisions/0008-a-rows-parent-is-a-feature.md))。
 
 ## Ruby から使う
 
 ```ruby
 file = Rowshape.scan([Member, Loan])   # in the app, against the copy
 file.write("prod.json")
+Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state column the code does not list; parents: false reads no parent
 
 members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features
@@ -442,8 +576,12 @@ members.absent_lines(min_expected: 5)       # one line per set of rows, as absen
 
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 
+loans = Rowshape.load("prod.json").table("loans")
+loans.parents(shape)                   # {"member" => {"plan" => "basic", "status" => "closed"}}, or {"member" => "missing"}
+
 Rowshape::Hegel.rows(members)                                  # rows of the cover; row.children counts the children to make
 Rowshape::Hegel.rows(members, shapes: members.counts.keys)     # rows of every shape
+Rowshape::Hegel.rows(loans)                                    # row.parents names the parent to plant first
 
 Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as given, and gives Member.unscoped.find(id)
 ```
@@ -503,4 +641,6 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
   0 がその型の値にならないところでは、テストが正しい型の値を入れてください。
 - 子の数は、行が持つ子の数だけを伝え、子が何を持つかは伝えません。
   子は、上の例のように、子のテーブル自身の形から引いてください。
+- 親について読むのは状態の列だけです。
+  親のほかの列や、親の親は読みません。
 - ライセンスはまだ決めていません。

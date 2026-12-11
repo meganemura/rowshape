@@ -10,6 +10,7 @@ require "active_support/testing/time_helpers"
 class Member < ActiveRecord::Base
   has_many :loans
   enum :plan, {basic: "basic", plus: "plus"}, validate: true
+  enum :status, {active: "active", closed: "closed"}, validate: true
   validates :name, presence: true, length: {maximum: 20}
   validates :fines_cents, numericality: {only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 5000}
   # The error's type is its message, which holds the name.
@@ -19,6 +20,18 @@ class Member < ActiveRecord::Base
   RESERVED = %w[admin].freeze
 
   def days_borrowed = loans.filter_map(&:days_out).sum
+
+  # Today a member is closed only when no loan of theirs is out, and a
+  # closed member borrows nothing.
+  def close!
+    raise ActiveRecord::RecordNotSaved.new("a loan is out", self) if loans.any?(&:out?)
+
+    update!(status: "closed")
+  end
+
+  # Today a member is never deleted, so their loans keep a member: the
+  # row stays, with the time it was discarded.
+  def discard! = update!(deleted_at: Time.current)
 end
 
 class Loan < ActiveRecord::Base
@@ -26,6 +39,8 @@ class Loan < ActiveRecord::Base
   attribute :borrowed_at, default: -> { Time.current }
   validates :title, presence: true, length: {maximum: 40}
   validates :renewals, numericality: {only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 3}
+
+  def out? = returned_at.nil? && !lost
 
   def return! = update!(returned_at: Time.current)
 
@@ -127,9 +142,11 @@ module Library
       create_table :members, force: true do |t|
         t.string :name, null: false
         t.string :plan, null: false, default: "basic"
+        t.string :status, null: false, default: "active"
         t.integer :fines_cents, null: false, default: 0
         t.json :preferences
         t.timestamps
+        t.datetime :deleted_at
       end
       create_table :loans, force: true do |t|
         t.references :member, null: false
@@ -151,7 +168,7 @@ module Library
         Member.create!(name: "Aki", plan: "basic", preferences: {"newsletter" => true}),
         Member.create!(name: "ハル", plan: "plus", fines_cents: 120, preferences: {"language" => "ja", "newsletter" => false}),
         Member.create!(name: "Sora 2", plan: "basic", fines_cents: 5000),
-        Member.create!(name: "k", plan: "plus", fines_cents: 1, preferences: {"newsletter" => false})
+        Member.create!(name: "k", plan: "basic", fines_cents: 1, preferences: {"newsletter" => false})
       ]
       Member.create!(name: "Mei", plan: "basic", fines_cents: 300)
       Member.create!(name: "りん", plan: "plus")
@@ -169,7 +186,9 @@ module Library
     on(15) do
       loans.values_at(0, 3).each(&:return!)
       loans.values_at(2, 4).each(&:lose!)
+      sora.close!
     end
+    on(16) { sora.discard! }
   end
 
   # update_columns skips validations but still runs normalizes, so the
@@ -186,5 +205,11 @@ module Library
     Loan.find_by!(title: "砂の女").update_columns(renewals: -1)
     Loan.find_by!(title: "Dune").update_columns(lost: true)
     Loan.find_by!(title: "The Road").then { |road| road.update_columns(returned_at: road.borrowed_at - 3 * 86_400) }
+    on(17) do
+      # An older version lent to a closed member, and deleted a member
+      # with the loans they had out.
+      Member.find_by!(name: "Sora 2").loans.create!(title: "Brave New World", renewals: 1)
+      Member.create!(name: "Ren").tap { _1.loans.create!(title: "こころ", renewals: 3) }.delete
+    end
   end
 end

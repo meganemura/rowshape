@@ -4,6 +4,7 @@
 module ActiveRecord
   class Base
     def self.while_preventing_writes: [T] () { () -> T } -> T
+    def self.abstract_class?: () -> bool
   end
 end
 

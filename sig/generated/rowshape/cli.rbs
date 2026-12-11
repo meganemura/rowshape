@@ -64,10 +64,11 @@ module Rowshape
     # @rbs return: Integer
     def self.results: (Array[String] args, untyped out) -> Integer
 
-    # Takes each --keys TABLE.COLUMN out of args.
+    # Takes each +flag+ NAME out of args, such as --keys TABLE.COLUMN.
     # @rbs args: Array[String]
+    # @rbs flag: String
     # @rbs return: Array[String]
-    def self.keys: (Array[String] args) -> Array[String]
+    def self.named: (Array[String] args, String flag) -> Array[String]
 
     # Loads the app in the current directory and finds each model by name.
     # @rbs names: Array[String]

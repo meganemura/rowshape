@@ -3,7 +3,8 @@
 module Rowshape
   # The one thing that leaves the production copy: for each table, its
   # columns as the code declares them, the associations whose children it
-  # counts, and how many rows have each shape.
+  # counts, the belongs_to associations whose parents it reads with the
+  # parents' state columns, and how many rows have each shape.
   # It holds no value of a row except the values a column's code lists.
   class ShapeFile < Data
     attr_reader tables(): Hash[String, Census]
@@ -35,12 +36,16 @@ module Rowshape
     # @rbs return: Column
     def self.column: (Hash[String, untyped] data) -> Column
 
+    # @rbs data: Hash[String, untyped]
+    # @rbs return: Parent
+    def self.parent: (Hash[String, untyped] data) -> Parent
+
     # @rbs name: String
     # @rbs return: Census
     def table: (String name) -> Census
 
-    # One column or one shape per line, tables and shapes sorted, so the
-    # diff of two files reads line by line.
+    # One column, parent, or shape per line, tables and shapes sorted, so
+    # the diff of two files reads line by line.
     # @rbs return: String
     def to_json: () -> String
 

@@ -6,8 +6,9 @@ module Rowshape
   # function in order. A function takes the batch, not one record, so one
   # that reads other tables says so in its signature and asks once per
   # batch, never once per row. Columns and Rule read each record alone, and
-  # Children reads other tables; a further function (the branches a method
-  # takes on the row) is one more object with the same names and classes.
+  # Children and Parents read other tables; a further function (the
+  # branches a method takes on the row) is one more object with the same
+  # names and classes.
   #
   # A function names its features once and gives each record only their
   # classes, so the scan counts a shape by its classes, and builds the
@@ -87,6 +88,33 @@ module Rowshape
       # @rbs count: ^(Array[_Record]) -> Hash[String, Array[Integer]]
       # @rbs return: void
       def initialize: (Table table, ^(Array[_Record]) -> Hash[String, Array[Integer]] count) -> void
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[String]]
+      def classes: (Array[_Record] batch) -> Array[Array[String]]
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[Feature]]
+      def call: (Array[_Record] batch) -> Array[Array[Feature]]
+    end
+
+    # What each record's parent through each belongs_to is: none, missing,
+    # or present with the class of each of its state columns. +lookup+ is
+    # the one part that queries: it finds the parents of the whole batch,
+    # one query per association, and gives what it found in the batch's
+    # order. It comes from the source, so this class reads no database
+    # itself.
+    class Parents
+      @parents: Array[Parent]
+
+      @lookup: ^(Array[_Record]) -> Hash[String, Array[Parent::found]]
+
+      attr_reader names: Array[String]
+
+      # @rbs table: Table
+      # @rbs lookup: ^(Array[_Record]) -> Hash[String, Array[Parent::found]]
+      # @rbs return: void
+      def initialize: (Table table, ^(Array[_Record]) -> Hash[String, Array[Parent::found]] lookup) -> void
 
       # @rbs batch: Array[_Record]
       # @rbs return: Array[Array[String]]

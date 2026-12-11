@@ -112,6 +112,29 @@ class CensusTest < Minitest::Test
     assert_equal 4, census.absent_lines(min_expected: 1.5, all: true).size
   end
 
+  # A parent present with its key nil, a missing parent with a status,
+  # and a status with no parent are impossible by construction, so absent
+  # pairs no two features that read member_id. The ones left are about
+  # lost: a closed member's loan is never lost.
+  def test_absent_never_pairs_two_features_that_read_the_key_of_a_parent
+    member = Rowshape::Parent.new(name: "member", foreign_key: "member_id", foreign_type: nil, columns: [column("status", :string, listed: %w[active closed])])
+    table = Rowshape::Table.new(name: "loans", columns: [column("member_id", :reference), column("lost", :boolean)], parents: [member])
+    census = Rowshape::Census.new(table:, counts: {
+      shape(%w[member_id set], %w[lost false], ["member parent", "present"], %w[member.status =active]) => 40,
+      shape(%w[member_id set], %w[lost true], ["member parent", "present"], %w[member.status =closed]) => 20,
+      shape(%w[member_id nil], %w[lost false], ["member parent", "n/a"], %w[member.status n/a]) => 20,
+      shape(%w[member_id set], %w[lost false], ["member parent", "missing"], %w[member.status n/a]) => 20
+    })
+    assert_equal [
+      ["lost false", "member.status =closed", 16.0],
+      ["lost true", "member.status =active", 8.0],
+      ["lost true", "member.status n/a", 8.0],
+      ["lost true", "member parent missing", 4.0],
+      ["lost true", "member parent n/a", 4.0],
+      ["lost true", "member_id nil", 4.0]
+    ], census.absent_pairs(min_expected: 1).map { |a, b, expected| [a.to_s, b.to_s, expected] }
+  end
+
   # A generator built inside a property asks for the cover on every test
   # case, and the census never changes, so the cover is worked out once.
   def test_a_census_works_out_its_cover_once

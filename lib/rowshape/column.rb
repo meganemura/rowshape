@@ -17,14 +17,16 @@ module Rowshape
     :keys #: bool
   )
 
-  # A table, the columns its shapes describe, and children, the
-  # associations whose counts its shapes hold beside the columns. A count
-  # is no column, so the file names the associations: nothing else tells
-  # a reader that "loans count" was counted and not read.
+  # A table, the columns its shapes describe, children, the associations
+  # whose counts its shapes hold beside the columns, and parents, the
+  # belongs_to associations whose parent its shapes hold. A count or a
+  # parent is no column, so the file names the associations: nothing else
+  # tells a reader that "loans count" was counted and not read.
   Table = Data.define(
     :name, #: String
     :columns, #: Array[Column]
-    :children #: Array[String]
+    :children, #: Array[String]
+    :parents #: Array[Parent]
   )
 
   class Table
@@ -33,12 +35,14 @@ module Rowshape
     # database each show at random.
     UNORDERED = %w[created_at updated_at].freeze #: Array[String]
 
-    # A table built by hand in a test most often counts no children.
+    # A table built by hand in a test most often counts no children and
+    # reads no parent.
     # @rbs name: String
     # @rbs columns: Array[Column]
     # @rbs children: Array[String]
+    # @rbs parents: Array[Parent]
     # @rbs return: void
-    def initialize(name:, columns:, children: []) = super
+    def initialize(name:, columns:, children: [], parents: []) = super
 
     # @rbs name: String
     # @rbs return: Column?
@@ -56,5 +60,12 @@ module Rowshape
     # The name of each order feature, with the two columns it reads.
     # @rbs return: Hash[String, Array[String]]
     def orders = time_pairs.to_h { |first, second| [Order.name(first.name, second.name), [first.name, second.name]] }
+
+    # The columns each feature reads that are not its own name: an order
+    # reads its two times, and each feature of a parent the keys that find
+    # it. Two features that read a common column hold together or apart
+    # by construction, as a parent present and its key nil never do.
+    # @rbs return: Hash[String, Array[String]]
+    def reads = parents.each_with_object(orders) { |parent, reads| parent.names.each { reads[_1] = parent.reads } }
   end
 end

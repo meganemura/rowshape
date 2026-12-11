@@ -1,4 +1,6 @@
-bbc154ab675bc67a3ff694cc987072f1fbf5c6c32347dd2e44cf86c42e8889ed  members=200000 loans=600000 seed=1 no-rule children
-bc886819c550ed010e0840587efe47fc4f71c5a64bd9a750428dbf61ddacac44  members=200000 loans=600000 seed=1 no-rule no-children
-2c4629ee41e7697db11be8a0eb930fd58177a622aa2b141c9b5b62a600253341  members=200000 loans=600000 seed=1 rule children
-4d387e9a91c5bd89ae2e2be3209113a8d8eb4d08e36f93db0a49f01b938d9940  members=200000 loans=600000 seed=1 rule no-children
+09d75f7f12442012d0db3a9a46b0181c46e63568a1e73423793a4cb4ddfc5375  members=200000 loans=600000 seed=1 no-rule children parents
+a4723400232254c7bf31b3799e8acca0d8afb47c0ac456b976c9e45455fb6705  members=200000 loans=600000 seed=1 no-rule no-children no-parents
+83352d37f86a97859be3a95f9fc65dde37b477ec0a779e2e000737e7e3576bba  members=200000 loans=600000 seed=1 no-rule no-children parents
+b0e64db9457bb9118ffc142cb6b7bfc4980581c58eaa52210af45148ee0160b1  members=200000 loans=600000 seed=1 rule children no-parents
+f98ba2fe6d79659803f606b2c1adbd843e8a1ed9a00397ded5bf464b7cdee99d  members=200000 loans=600000 seed=1 rule children parents
+f9276a4b7fda9423c7c54870d756736c42febc001997348ce4dd6cc7be3d234a  members=200000 loans=600000 seed=1 rule no-children parents

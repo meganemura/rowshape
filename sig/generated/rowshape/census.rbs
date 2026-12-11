@@ -62,7 +62,9 @@ module Rowshape
     # each is common enough that min_expected rows would hold both if the
     # two were independent. Each is a candidate invariant. An order reads
     # both its times, so it is never paired with either: an order with a
-    # nil time is impossible by construction, not by the code.
+    # nil time is impossible by construction, not by the code. Each
+    # feature of a parent reads the key that finds it, so neither is a
+    # parent present with its key nil, nor a missing parent with a state.
     # @rbs min_expected: Numeric
     # @rbs return: Array[[Feature, Feature, Float]]
     def absent_pairs: (?min_expected: Numeric) -> Array[[ Feature, Feature, Float ]]
@@ -98,6 +100,16 @@ module Rowshape
     # @rbs shape: Shape
     # @rbs return: Hash[String, String]
     def children: (Shape shape) -> Hash[String, String]
+
+    # The parent of each belongs_to the shape holds, by association: the
+    # value of each state column, the least of its class or drawn by
+    # +choose+, or the class that says why the row has none (n/a, missing,
+    # unknown type). A parent is no value of the row, so row leaves it
+    # out, and a test plants the parent before the row.
+    # @rbs shape: Shape
+    # @rbs choose: Kinds::_Choices
+    # @rbs return: Hash[String, Parent::found]
+    def parents: (Shape shape, ?Kinds::_Choices choose) -> Hash[String, Parent::found]
 
     # @rbs shapes: Array[Shape]
     # @rbs return: Hash[Shape, Hash[String, untyped]]
@@ -177,7 +189,8 @@ module Rowshape
     # @rbs return: Array[String]
     def lines: (?all: bool) -> Array[String]
 
-    # The child counts that go beside a row, for a table that counts them.
+    # The child counts and the parents that go beside a row, for a table
+    # that counts children or reads parents.
     # @rbs shape: Shape
     # @rbs return: String
     def beside: (Shape shape) -> String

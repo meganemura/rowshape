@@ -29,10 +29,11 @@ module Rowshape
     def members: () -> [ :name, :kind, :min, :max, :max_length, :listed, :keys ]
   end
 
-  # A table, the columns its shapes describe, and children, the
-  # associations whose counts its shapes hold beside the columns. A count
-  # is no column, so the file names the associations: nothing else tells
-  # a reader that "loans count" was counted and not read.
+  # A table, the columns its shapes describe, children, the associations
+  # whose counts its shapes hold beside the columns, and parents, the
+  # belongs_to associations whose parent its shapes hold. A count or a
+  # parent is no column, so the file names the associations: nothing else
+  # tells a reader that "loans count" was counted and not read.
   class Table < Data
     attr_reader name(): String
 
@@ -40,12 +41,14 @@ module Rowshape
 
     attr_reader children(): Array[String]
 
-    def self.new: (String name, Array[Column] columns, Array[String] children) -> instance
-                | (name: String, columns: Array[Column], children: Array[String]) -> instance
+    attr_reader parents(): Array[Parent]
 
-    def self.members: () -> [ :name, :columns, :children ]
+    def self.new: (String name, Array[Column] columns, Array[String] children, Array[Parent] parents) -> instance
+                | (name: String, columns: Array[Column], children: Array[String], parents: Array[Parent]) -> instance
 
-    def members: () -> [ :name, :columns, :children ]
+    def self.members: () -> [ :name, :columns, :children, :parents ]
+
+    def members: () -> [ :name, :columns, :children, :parents ]
   end
 
   class Table
@@ -54,12 +57,14 @@ module Rowshape
     # database each show at random.
     UNORDERED: Array[String]
 
-    # A table built by hand in a test most often counts no children.
+    # A table built by hand in a test most often counts no children and
+    # reads no parent.
     # @rbs name: String
     # @rbs columns: Array[Column]
     # @rbs children: Array[String]
+    # @rbs parents: Array[Parent]
     # @rbs return: void
-    def initialize: (name: String, columns: Array[Column], ?children: Array[String]) -> void
+    def initialize: (name: String, columns: Array[Column], ?children: Array[String], ?parents: Array[Parent]) -> void
 
     # @rbs name: String
     # @rbs return: Column?
@@ -73,5 +78,12 @@ module Rowshape
     # The name of each order feature, with the two columns it reads.
     # @rbs return: Hash[String, Array[String]]
     def orders: () -> Hash[String, Array[String]]
+
+    # The columns each feature reads that are not its own name: an order
+    # reads its two times, and each feature of a parent the keys that find
+    # it. Two features that read a common column hold together or apart
+    # by construction, as a parent present and its key nil never do.
+    # @rbs return: Hash[String, Array[String]]
+    def reads: () -> Hash[String, Array[String]]
   end
 end

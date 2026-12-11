@@ -27,24 +27,38 @@ class PlantTest < Minitest::Test
 
   def stored(model, id) = model.connection.select_one("SELECT * FROM #{model.table_name} WHERE id = #{id}")
 
-  # Every shape of the copy, with its values drawn inside each class,
-  # planted and read back, has the same shape: the class of each column,
-  # the order of each pair of times, and what today's rules say.
-  def test_a_planted_row_reads_back_as_the_shape_it_was_drawn_from
+  # Every shape of the copy, drawn by Rowshape::Hegel.rows with its values
+  # and its parent inside each class, planted after its parent and read
+  # back, has the same shape: the class of each column, the order of each
+  # pair of times, what its parent is, and what today's rules say.
+  def test_a_row_planted_after_its_parent_reads_back_as_the_shape_it_was_drawn_from
     Library.today!
     Library.legacy!
+    file = Rowshape.scan([Member, Loan], children: false, parent_columns: ["loans.member.deleted_at"])
+    member = file.table("members").smallest_rows.values.first
     {Member => "members", Loan => "loans"}.each do |model, name|
-      census = Rowshape.scan([model], children: false).table(name)
-      features = Rowshape.features(census.table)
+      census = file.table(name)
+      features = Rowshape.features(census.table, lookup: Rowshape::Source::ActiveRecord.lookup(model, census.table.parents))
       Hegel.test(test_cases: 100) do |tc|
         shape = tc.draw(sampled_from(census.counts.keys))
-        row = tc.draw(Hegel::Generators.composite { census.row(shape, Rowshape::Hegel::Draws.new(_1)) })
+        row = tc.draw(Rowshape::Hegel.rows(census, shapes: [shape]))
         model.transaction do
-          record = Rowshape.plant(model, row)
+          keys = row.parents.to_h { |association, parent| ["#{association}_id", member_id(member, parent)] }
+          record = Rowshape.plant(model, row.merge(keys))
           assert_equal shape, Rowshape::Shape.new(features: features.call([record]).first), row.inspect
           raise ActiveRecord::Rollback
         end
       end
+    end
+  end
+
+  # The key of the member a drawn row needs, as the skill plants one: the
+  # smallest member with the parent's state columns put in, planted first,
+  # or a key no member has.
+  def member_id(member, parent)
+    case parent
+    when Hash then Rowshape.plant(Member, member.merge(parent)).id
+    when Rowshape::Parent::MISSING then Member.unscoped.maximum(:id).to_i + 1
     end
   end
 
@@ -89,7 +103,7 @@ class PlantTest < Minitest::Test
       model.transaction do
         if entry.fetch(:on).include?(Library::DATABASE)
           Rowshape.plant(model, row)
-          census = Rowshape.scan([model], rule: false, children: false).table(model.table_name)
+          census = Rowshape.scan([model], rule: false, children: false, parents: false).table(model.table_name)
           assert_equal [entry.fetch(:klass)], census.counts.keys.map { _1.to_h.fetch(column) }, name
           results = []
           Rowshape::Source::ActiveRecord.each_result(model, Rowshape.features(census.table, rule: false)) { |result| results << result[:key].find { _1.column == column }.klass }

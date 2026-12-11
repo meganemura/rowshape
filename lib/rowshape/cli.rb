@@ -10,11 +10,11 @@ module Rowshape
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
-      usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
+      usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--progress]
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N] [--all]
-             rowshape results MODEL... [--no-rule] [--no-children] [--keys TABLE.COLUMN]...
+             rowshape results MODEL... [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]...
     TEXT
 
     # @rbs argv: Array[String]
@@ -49,12 +49,14 @@ module Rowshape
     def self.scan(args, out, err)
       rule = !args.delete("--no-rule")
       children = !args.delete("--no-children")
+      parents = !args.delete("--no-parents")
       progress = !args.delete("--progress").nil? || err.tty?
-      keys = keys(args)
+      keys = named(args, "--keys")
+      parent_columns = named(args, "--parents")
       at = args.index("--out") or raise Usage
       path = args.delete_at(at + 1) or raise Usage
       args.delete_at(at)
-      file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil)
+      file = Rowshape.scan(models(args), rule:, keys:, children:, parents:, parent_columns:, progress: progress ? progress(err) : nil)
       file.write(path)
       out.puts "wrote #{path}"
       file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
@@ -92,7 +94,8 @@ module Rowshape
       census = Rowshape.load(path).table(name)
       census.smallest_rows.each do |shape, row|
         children = %(,"children":#{JSON.generate(census.children(shape))}) unless census.table.children.empty?
-        out.puts %({"count":#{census.counts.fetch(shape)},"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}#{children}})
+        parents = %(,"parents":#{Rowshape.json(census.parents(shape))}) unless census.table.parents.empty?
+        out.puts %({"count":#{census.counts.fetch(shape)},"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}#{children}#{parents}})
       end
       0
     end
@@ -136,9 +139,11 @@ module Rowshape
     def self.results(args, out)
       rule = !args.delete("--no-rule")
       children = !args.delete("--no-children")
-      keys = keys(args)
-      Rowshape.tables(models(args), keys:, children:).each do |model, table|
-        function = Rowshape.features(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
+      parents = !args.delete("--no-parents")
+      keys = named(args, "--keys")
+      parent_columns = named(args, "--parents")
+      Rowshape.tables(models(args), keys:, children:, parents:, parent_columns:).each do |model, table|
+        function = Rowshape.features(table, rule:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
         Source::ActiveRecord.each_result(model, function) do |result|
           out.puts JSON.generate(result.merge(key: result.fetch(:key).map(&:to_a)))
         end
@@ -146,19 +151,20 @@ module Rowshape
       0
     end
 
-    # Takes each --keys TABLE.COLUMN out of args.
+    # Takes each +flag+ NAME out of args, such as --keys TABLE.COLUMN.
     # @rbs args: Array[String]
+    # @rbs flag: String
     # @rbs return: Array[String]
-    def self.keys(args)
-      keys = [] #: Array[String]
-      while (at = args.index("--keys"))
+    def self.named(args, flag)
+      names = [] #: Array[String]
+      while (at = args.index(flag))
         args.delete_at(at)
         name = args.delete_at(at)
         raise Usage if name.nil? || name.start_with?("-")
 
-        keys << name
+        names << name
       end
-      keys
+      names
     end
 
     # Loads the app in the current directory and finds each model by name.

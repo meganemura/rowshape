@@ -62,14 +62,16 @@ module Rowshape
     # each is common enough that min_expected rows would hold both if the
     # two were independent. Each is a candidate invariant. An order reads
     # both its times, so it is never paired with either: an order with a
-    # nil time is impossible by construction, not by the code.
+    # nil time is impossible by construction, not by the code. Each
+    # feature of a parent reads the key that finds it, so neither is a
+    # parent present with its key nil, nor a missing parent with a state.
     # @rbs min_expected: Numeric
     # @rbs return: Array[[Feature, Feature, Float]]
     def absent_pairs(min_expected: 5)
       seen = pairs
       single = singles
       total = rows.to_f
-      reads = table.orders
+      reads = table.reads
       absent = [] #: Array[[Feature, Feature, Float]]
       single.keys.combination(2).each do |pair|
         ordered = pair.sort_by(&:to_a)
@@ -138,6 +140,21 @@ module Rowshape
       table.children.each_with_object({}) do |name, counts| #$ Hash[String, String]
         klass = classes[Count.name(name)]
         counts[name] = klass if klass
+      end
+    end
+
+    # The parent of each belongs_to the shape holds, by association: the
+    # value of each state column, the least of its class or drawn by
+    # +choose+, or the class that says why the row has none (n/a, missing,
+    # unknown type). A parent is no value of the row, so row leaves it
+    # out, and a test plants the parent before the row.
+    # @rbs shape: Shape
+    # @rbs choose: Kinds::_Choices
+    # @rbs return: Hash[String, Parent::found]
+    def parents(shape, choose = Kinds::Least)
+      classes = shape.to_h
+      table.parents.each_with_object({}) do |parent, parents| #$ Hash[String, Parent::found]
+        parents[parent.name] = parent.build(classes, choose) if classes.key?(parent.feature)
       end
     end
 
@@ -244,13 +261,14 @@ module Rowshape
         shapes.map { |shape| "#{name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}#{beside(shape)}" }
     end
 
-    # The child counts that go beside a row, for a table that counts them.
+    # The child counts and the parents that go beside a row, for a table
+    # that counts children or reads parents.
     # @rbs shape: Shape
     # @rbs return: String
     def beside(shape)
-      return "" if census.table.children.empty?
-
-      " children=#{JSON.generate(census.children(shape))}"
+      children = " children=#{JSON.generate(census.children(shape))}" unless census.table.children.empty?
+      parents = " parents=#{Rowshape.json(census.parents(shape))}" unless census.table.parents.empty?
+      "#{children}#{parents}"
     end
 
     # The pairs grouped by the shapes that hold them, or each pair alone

@@ -8,12 +8,12 @@ Three instruments, run from the root of a checkout. None ships in the gem, and n
 bundle exec ruby bench/scan.rb
 ```
 
-`bench/library_copy.rb` writes a library database the size of a real copy into `bench/tmp/`, once: 200,000 members and 600,000 loans by default, the kinds of row today's code makes, and about 1 in 100 a row an older version left. A seed makes the same database on every machine. `bench/scan.rb` then runs `rowshape scan Member Loan` on it with the rule on and off and the children on and off, each combination 5 times, in turn, and prints rows per second and two measures of memory, read from `/proc` (so Linux only). `peak` is the most the process held (`VmHWM`). It counts the pages of the database file that SQLite maps into memory, up to the 128 MB ActiveRecord asks for, so it grows with the rows read until the map is full, and the kernel can drop those pages. `anon` is the memory the process holds of its own at exit (`RssAnon`): the Ruby heap and what it allocated.
+`bench/library_copy.rb` writes a library database the size of a real copy into `bench/tmp/`, once: 200,000 members and 600,000 loans by default, the kinds of row today's code makes, and about 1 in 100 a row an older version left. One member in 20 is closed and one in 40 is discarded, and the loans an older version left include loans out to a closed member and loans whose member is gone. A seed makes the same database on every machine. The file's name holds a digest of the library's schema, so a copy written for an older schema is written again rather than read. `bench/scan.rb` then runs `rowshape scan Member Loan` on it with the rule on and off and the children on and off, all with the parents, and with the parents off beside two of them: the scan as it runs by default (`rule children no-parents`) and the scan with nothing else on (`no-rule no-children no-parents`), where the parents' share of the time is the largest. It runs each combination 5 times, in turn, and prints rows per second and two measures of memory, read from `/proc` (so Linux only). `peak` is the most the process held (`VmHWM`). It counts the pages of the database file that SQLite maps into memory, up to the 128 MB ActiveRecord asks for, so it grows with the rows read until the map is full, and the kernel can drop those pages. `anon` is the memory the process holds of its own at exit (`RssAnon`): the Ruby heap and what it allocated.
 
 It checks the work as it times it. Each run must exit 0 and read every row, and each combination must write the same shape file, byte for byte, as the scan that `bench/shapes.sha256` recorded for the same database. A run that fails one of these is counted as failed, and the script exits 1.
 
 - `--members N --loans N --seed N` choose another database. `bench/shapes.sha256` records only the default one.
-- `--runs N` changes the number of runs. `--only "no-rule no-children"` runs one combination, and can be given more than once.
+- `--runs N` changes the number of runs. `--only "no-rule no-children parents"` runs one combination, and can be given more than once.
 - `--base REV` unpacks the `lib/` and `exe/` of a git revision into `bench/tmp/` and runs it too, run for run in turn with this checkout, so both see the same noise. Its shape files must be the same as this checkout's.
 - `--record` writes the digests of this checkout's shape files into `bench/shapes.sha256`. Record only from a revision whose files you trust.
 
@@ -41,8 +41,9 @@ A profile slows the work it measures, so keep its numbers out of a report. [vern
 
 ```sh
 gem install --no-document vernier
+copy="$(bundle exec ruby -r./bench/library_copy -e 'print LibraryCopy.path(File.expand_path("bench/tmp"), members: 200_000, loans: 600_000, seed: 1)')"
 cd test/fixtures/library
-LIBRARY_DATABASE=../../../bench/tmp/library-200000-600000-1.sqlite3 bundle exec ruby -I"$(dirname "$(gem which vernier)")" \
+LIBRARY_DATABASE="$copy" bundle exec ruby -I"$(dirname "$(gem which vernier)")" \
   "$(gem contents vernier | grep 'exe/vernier$')" run --output /tmp/scan.vernier.json -- \
   ruby ../../../exe/rowshape scan Member Loan --out /tmp/prod.json --no-rule
 ```

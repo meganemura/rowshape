@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "tables": {
     "loans": {
       "columns": [
@@ -13,31 +13,39 @@
         {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
       ],
       "children": [],
+      "parents": [
+        {"name":"member","foreign_key":"member_id","foreign_type":null,"columns":[{"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},{"name":"status","kind":"string","min":null,"max":null,"max_length":null,"listed":["active","closed"],"keys":false},{"name":"deleted_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}]}
+      ],
       "shapes": [
-        {"count":1,"features":[["member_id","set"],["title","len 2+ [ascii space]"],["renewals","in"],["lost","false"],["borrowed_at","set"],["returned_at","set"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","after"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","before"],["returned_at <=> updated_at","before"],["rule","ok"]]},
-        {"count":1,"features":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","true"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["rule","ok"]]},
-        {"count":1,"features":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","true"],["borrowed_at","set"],["returned_at","set"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","before"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","after"],["returned_at <=> updated_at","same"],["rule","ok"]]},
-        {"count":1,"features":[["member_id","set"],["title","len 2+ [digit]"],["renewals","in"],["lost","true"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["rule","ok"]]},
-        {"count":1,"features":[["member_id","set"],["title","len 2+ [ja]"],["renewals","<min"],["lost","false"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","same"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["rule","renewals:greater_than_or_equal_to"]]}
+        {"count":1,"features":[["member_id","set"],["title","len 2+ [ascii space]"],["renewals","in"],["lost","false"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","same"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["member parent","present"],["member.plan","=basic"],["member.status","=closed"],["member.deleted_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["member_id","set"],["title","len 2+ [ascii space]"],["renewals","in"],["lost","false"],["borrowed_at","set"],["returned_at","set"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","after"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","before"],["returned_at <=> updated_at","before"],["member parent","present"],["member.plan","=basic"],["member.status","=closed"],["member.deleted_at","set"],["rule","ok"]]},
+        {"count":1,"features":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","true"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["member parent","present"],["member.plan","=basic"],["member.status","=active"],["member.deleted_at","nil"],["rule","ok"]]},
+        {"count":1,"features":[["member_id","set"],["title","len 2+ [ascii]"],["renewals","min"],["lost","true"],["borrowed_at","set"],["returned_at","set"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","before"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","after"],["returned_at <=> updated_at","same"],["member parent","present"],["member.plan","=basic"],["member.status","=active"],["member.deleted_at","nil"],["rule","ok"]]},
+        {"count":1,"features":[["member_id","set"],["title","len 2+ [digit]"],["renewals","in"],["lost","true"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","before"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["member parent","present"],["member.plan","=plus"],["member.status","=active"],["member.deleted_at","nil"],["rule","ok"]]},
+        {"count":1,"features":[["member_id","set"],["title","len 2+ [ja]"],["renewals","<min"],["lost","false"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","same"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["member parent","present"],["member.plan","=basic"],["member.status","=active"],["member.deleted_at","nil"],["rule","renewals:greater_than_or_equal_to"]]},
+        {"count":1,"features":[["member_id","set"],["title","len 2+ [ja]"],["renewals","max"],["lost","false"],["borrowed_at","set"],["returned_at","nil"],["created_at","set"],["updated_at","set"],["borrowed_at <=> returned_at","n/a"],["borrowed_at <=> created_at","same"],["borrowed_at <=> updated_at","same"],["returned_at <=> created_at","n/a"],["returned_at <=> updated_at","n/a"],["member parent","missing"],["member.plan","n/a"],["member.status","n/a"],["member.deleted_at","n/a"],["rule","ok"]]}
       ]
     },
     "members": {
       "columns": [
         {"name":"name","kind":"string","min":null,"max":null,"max_length":20,"listed":null,"keys":false},
         {"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},
+        {"name":"status","kind":"string","min":null,"max":null,"max_length":null,"listed":["active","closed"],"keys":false},
         {"name":"fines_cents","kind":"integer","min":0,"max":5000,"max_length":null,"listed":null,"keys":false},
         {"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":true},
         {"name":"created_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
-        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
+        {"name":"updated_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false},
+        {"name":"deleted_at","kind":"time","min":null,"max":null,"max_length":null,"listed":null,"keys":false}
       ],
       "children": ["loans"],
+      "parents": [],
       "shapes": [
-        {"count":1,"features":[["name","empty"],["plan","=plus"],["fines_cents","in"],["preferences","object {language:string, newsletter:bool}"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:blank"]]},
-        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","fines_cents:less_than_or_equal_to"]]},
-        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","plan:inclusion"]]},
-        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["fines_cents","min"],["preferences","object {newsletter:bool}"],["created_at","set"],["updated_at","set"],["loans count","2+"],["rule","ok"]]},
-        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["loans count","0"],["rule","ok"]]},
-        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=plus"],["fines_cents","in"],["preferences","object {newsletter:bool}"],["created_at","set"],["updated_at","set"],["loans count","1"],["rule","name:too_long"]]}
+        {"count":1,"features":[["name","empty"],["plan","=plus"],["status","=active"],["fines_cents","in"],["preferences","object {language:string, newsletter:bool}"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","1"],["rule","name:blank"]]},
+        {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["status","=closed"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["deleted_at","set"],["created_at <=> deleted_at","before"],["updated_at <=> deleted_at","same"],["loans count","2+"],["rule","fines_cents:less_than_or_equal_to"]]},
+        {"count":1,"features":[["name","len 2+ [ascii]"],["plan","not listed"],["status","=active"],["fines_cents","in"],["preferences","nil"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","0"],["rule","plan:inclusion"]]},
+        {"count":1,"features":[["name","len 2+ [ascii] pad"],["plan","=basic"],["status","=active"],["fines_cents","min"],["preferences","object {newsletter:bool}"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","2+"],["rule","ok"]]},
+        {"count":1,"features":[["name","len 2+ [ja]"],["plan","=plus"],["status","=active"],["fines_cents","min"],["preferences","string"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","0"],["rule","ok"]]},
+        {"count":1,"features":[["name","len >20 [ascii]"],["plan","=basic"],["status","=active"],["fines_cents","in"],["preferences","object {newsletter:bool}"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","1"],["rule","name:too_long"]]}
       ]
     }
   }

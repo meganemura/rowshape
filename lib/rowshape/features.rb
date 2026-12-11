@@ -7,8 +7,9 @@ module Rowshape
   # function in order. A function takes the batch, not one record, so one
   # that reads other tables says so in its signature and asks once per
   # batch, never once per row. Columns and Rule read each record alone, and
-  # Children reads other tables; a further function (the branches a method
-  # takes on the row) is one more object with the same names and classes.
+  # Children and Parents read other tables; a further function (the
+  # branches a method takes on the row) is one more object with the same
+  # names and classes.
   #
   # A function names its features once and gives each record only their
   # classes, so the scan counts a shape by its classes, and builds the
@@ -112,6 +113,41 @@ module Rowshape
         counts = @count.call(batch)
         batch.each_index.map do |at|
           @children.map { |name| Count.classify(counts.fetch(name).fetch(at)) }
+        end
+      end
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[Feature]]
+      def call(batch) = classes(batch).map { Features.named(names, _1) }
+    end
+
+    # What each record's parent through each belongs_to is: none, missing,
+    # or present with the class of each of its state columns. +lookup+ is
+    # the one part that queries: it finds the parents of the whole batch,
+    # one query per association, and gives what it found in the batch's
+    # order. It comes from the source, so this class reads no database
+    # itself.
+    class Parents
+      # @rbs @parents: Array[Parent]
+      # @rbs @lookup: ^(Array[_Record]) -> Hash[String, Array[Parent::found]]
+
+      attr_reader :names #: Array[String]
+
+      # @rbs table: Table
+      # @rbs lookup: ^(Array[_Record]) -> Hash[String, Array[Parent::found]]
+      # @rbs return: void
+      def initialize(table, lookup)
+        @parents = table.parents
+        @names = @parents.flat_map(&:names)
+        @lookup = lookup
+      end
+
+      # @rbs batch: Array[_Record]
+      # @rbs return: Array[Array[String]]
+      def classes(batch)
+        found = @lookup.call(batch)
+        batch.each_index.map do |at|
+          @parents.flat_map { |parent| parent.classify(found.fetch(parent.name).fetch(at)) }
         end
       end
 

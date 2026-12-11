@@ -51,28 +51,32 @@ module Rowshape
       def pick(list) = list.fetch(@source.draw_integer(0, list.size - 1))
     end
 
-    # A drawn row, and how many children to make through each association
-    # its table counts. It stays a Hash, so Model.instantiate and insert!
-    # take it as it is, and its inspect shows the counts, so a failure
-    # report names them too.
+    # A drawn row, how many children to make through each association its
+    # table counts, and the parent to plant first through each belongs_to
+    # it reads. It stays a Hash, so Model.instantiate and insert! take it
+    # as it is, and its inspect shows the counts and the parents, so a
+    # failure report names them too.
     class Row < ::Hash #[String, untyped]
       attr_reader :children #: Hash[String, Integer]
+      attr_reader :parents #: Hash[String, Parent::found]
 
       # @rbs row: Hash[String, untyped]
       # @rbs children: Hash[String, Integer]
+      # @rbs parents: Hash[String, Parent::found]
       # @rbs return: void
-      def initialize(row, children)
+      def initialize(row, children, parents = {})
         super()
         merge!(row)
         @children = children
+        @parents = parents
       end
 
       # @rbs return: String
-      def inspect = children.empty? ? super : "#{super} children=#{children.inspect}"
+      def inspect = "#{super}#{" children=#{children.inspect}" unless children.empty?}#{" parents=#{parents.inspect}" unless parents.empty?}"
     end
 
     # A generator of rows of +census+'s table, each of one of +shapes+, as
-    # a Row whose children are drawn within their classes. The
+    # a Row whose children and parents are drawn within their classes. The
     # shapes go simplest first: the ones today's rules let in, then the
     # ones more rows have. Hegel shrinks the choice of shape toward the
     # front, so a failure is reported on the simplest shape that still
@@ -97,7 +101,7 @@ module Rowshape
       ::Hegel::Generators.composite do |source|
         shape = positions.fetch(source.draw_integer(0, positions.size - 1))
         draws = Draws.new(source)
-        Row.new(census.row(shape, draws), census.children(shape).to_h { |name, klass| [name, Count.build(name, klass, draws)] })
+        Row.new(census.row(shape, draws), census.children(shape).to_h { |name, klass| [name, Count.build(name, klass, draws)] }, census.parents(shape, draws))
       end
     end
 

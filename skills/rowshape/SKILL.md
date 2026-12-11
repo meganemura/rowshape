@@ -7,7 +7,7 @@ description: Use in a Rails app that bundles rowshape and has a copy of producti
 
 rowshape answers one question: what does production hold that my tests never make, and what do I do about it?
 
-It reads each row of a production copy as a shape: the class of each column's value (`empty`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, the order of each pair of times, and how many children the row has. It writes the count of each shape to a shape file. `rowshape gaps` compares the copy's file with the file of a database the tests' own code filled, and prints one line per gap. You decide each line. When today's code must handle the row, `Rowshape.plant` puts it into the test database exactly as production holds it, and the test shows what the code does with it.
+It reads each row of a production copy as a shape: the class of each column's value (`empty`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, the order of each pair of times, how many children the row has, and what its parent is. It writes the count of each shape to a shape file. `rowshape gaps` compares the copy's file with the file of a database the tests' own code filled, and prints one line per gap. You decide each line. When today's code must handle the row, `Rowshape.plant` puts it into the test database exactly as production holds it, and the test shows what the code does with it.
 
 ## When to use it, and when not
 
@@ -62,7 +62,7 @@ On the library app in rowshape's `test/fixtures/library`, an invented app of mem
 
 ```text
 wrote tmp/prod.json
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
@@ -71,13 +71,13 @@ The scan runs every validation on every row to give its `rule` feature, the ones
 A copy of millions of rows takes minutes. When stderr is a terminal, or with `--progress`, the scan prints a line there at most once a second: the table, the rows read from it so far, and the rows per second since its scan began. On a copy of the library app with 200,000 members and 600,000 loans:
 
 ```text
-members rows=19000 rows/s=18594
-members rows=39000 rows/s=19085
+members rows=17000 rows/s=16738
+members rows=35000 rows/s=17136
 ...
-loans rows=576000 rows/s=26849
+loans rows=579000 rows/s=19518
 ```
 
-A scan keeps no place to resume from. If it stops, run it again from the start. That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
+A scan keeps no place to resume from. If it stops, run it again from the start. That copy took 43 seconds with the rule and 16 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
 
 ### 2. Scan what the tests make
 
@@ -98,18 +98,24 @@ A scan that prints `rows=0` for a table read an empty table. `gaps` against it l
 bundle exec rowshape gaps tmp/prod.json tmp/test.json
 ```
 
-On the library app, where older code left nine of the eleven rows in a shape today's code does not make:
+On the library app, where older code left eleven of the thirteen rows in a shape today's code does not make:
 
 ```text
 loans feature borrowed_at <=> returned_at after rows=1
+loans feature member parent missing rows=1
+loans feature member.plan n/a rows=1
+loans feature member.status n/a rows=1
 loans feature renewals <min rows=1
 loans feature returned_at <=> created_at before rows=1
 loans feature returned_at <=> updated_at before rows=1
 loans feature rule renewals:greater_than_or_equal_to rows=1
 loans candidate pair lost true + returned_at set rows=1 echoes=3
-loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
-loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}
-loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
+loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"closed"}}
+loans row rule=ok {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"} parents={"member":{"plan":"basic","status":"closed"}}
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
+loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
+loans row rule=ok {"member_id":1,"title":"ああ","renewals":3,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":"missing"}
 members feature fines_cents >max rows=1
 members feature name empty rows=1
 members feature name len 2+ [ascii] pad rows=1
@@ -120,18 +126,19 @@ members feature rule fines_cents:less_than_or_equal_to rows=1
 members feature rule name:blank rows=1
 members feature rule name:too_long rows=1
 members feature rule plan:inclusion rows=1
-members row rule=name:blank {"name":"","plan":"plus","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
-members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
-members row rule=plan:inclusion {"name":"aa","plan":"a","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
-members row rule=ok {"name":"a ","plan":"basic","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"2+"}
-members row rule=ok {"name":"ああ","plan":"plus","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"0"}
-members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"plus","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} children={"loans":"1"}
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
 ```
 
-- A `feature` line is certain: production holds a class of a column, or an order of two times, that no row of the tests holds. `rows=` is a lower bound of the rows that hold it: the file writes the count of each shape under 5 as 1, so `rows=1` is 1 to 4 rows, and `rows=2` is two shapes of 1 to 4 rows each.
+- A `feature` line is certain: production holds a class of a column, an order of two times, or a parent, that no row of the tests holds. `member parent missing` is a loan whose `member_id` names no member; `member.plan n/a` and `member.status n/a` say the same of the member's columns, and need no decision of their own. `rows=` is a lower bound of the rows that hold it: the file writes the count of each shape under 5 as 1, so `rows=1` is 1 to 4 rows, and `rows=2` is two shapes of 1 to 4 rows each.
 - A `rule` feature names what today's validations say about such rows: `rule renewals:greater_than_or_equal_to` is a row that `validates :renewals, numericality: {greater_than_or_equal_to: 0}` would refuse.
 - A `candidate pair` line needs a look: both files hold each feature, and only production holds them in one row. `echoes=3` says that three more pairs name the same rows; `gaps --all` prints each.
-- A `row` line is the smallest row of one shape that shows the lines above it, built from the shape alone, so it holds no value from the database. `rule=` says which validation today's code would refuse the row with, or `ok`. `children=` is the class of each child count: `1`, `0`, or `2+` children through that association.
+- A `row` line is the smallest row of one shape that shows the lines above it, built from the shape alone, so it holds no value from the database. `rule=` says which validation today's code would refuse the row with, or `ok`. `children=` is the class of each child count: `1`, `0`, or `2+` children through that association. `parents=` is what the row's parent was through each `belongs_to`: the value of each of the parent's state columns, such as `{"member":{"plan":"basic","status":"closed"}}`, or why the row has none, `"missing"`.
 
 `gaps` exits 1 when there is a gap and 0 with no output when there is none.
 
@@ -145,11 +152,11 @@ For each `feature` and `candidate pair` line, decide one of three, and write dow
 
 `rule=` other than `ok` says that today's validations refuse the row: a form that edits it will fail, and a job that calls `save!` on it will raise. That alone is a reason for 1, even when the code that shows the row works.
 
-On the library app: `members feature name empty` is 1, because every page that lists members reads that name. `loans feature borrowed_at <=> returned_at after` is 2, and 1 too where the code sums the days a loan was out. `loans candidate pair lost true + returned_at set` is no chance: today's code never returns a lost loan, and production holds one that was returned, so it is 1 or 2.
+On the library app: `members feature name empty` is 1, because every page that lists members reads that name. `loans feature borrowed_at <=> returned_at after` is 2, and 1 too where the code sums the days a loan was out. `loans candidate pair lost true + returned_at set` is no chance: today's code never returns a lost loan, and production holds one that was returned, so it is 1 or 2. `loans feature member parent missing` is 2, a loan whose member was deleted, and 1 too wherever a page names a loan's borrower. `loans candidate pair member.status =closed + returned_at nil` is no chance either: today's code closes a member only when no loan of theirs is out, and production holds a loan out to a closed member, so it is 1 or 2.
 
 ### 5. Plant the row in a test and see it fail
 
-Copy the JSON of a `row` line into the test as it is. It holds the least value of each class and no value from the database, so it can live in the test file, and the test needs no shape file. Point each reference (a column whose name ends in `_id`, which the line fills with 1) at a row the test made, and plant it:
+Copy the JSON of a `row` line into the test as it is. It holds the least value of each class and no value from the database, so it can live in the test file, and the test needs no shape file. Plant the parent its `parents=` names first, and point each reference (a column whose name ends in `_id`, which the line fills with 1) at a row the test made. The line here has `parents={"member":{"plan":"basic","status":"closed"}}`, so the test plants a member of `rowshape rows tmp/test.json members`, a row today's code makes, with that plan and status put in:
 
 ```ruby
 require "test_helper"
@@ -159,9 +166,13 @@ class LoanTest < ActiveSupport::TestCase
   RETURNED_BEFORE_BORROWED = JSON.parse(<<~'JSON')
     {"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-02T00:00:01Z","returned_at":"2000-01-01T00:00:00Z","created_at":"2000-01-02T00:00:01Z","updated_at":"2000-01-03T00:00:02Z"}
   JSON
+  # The first line of `rowshape rows tmp/test.json members`, a member today's code makes.
+  MEMBER = JSON.parse(<<~'JSON')
+    {"name":"a","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null}
+  JSON
 
   test "a member's days on loan are never below zero" do
-    member = Member.create!(name: "Aki", plan: "basic")
+    member = Rowshape.plant(Member, MEMBER.merge("plan" => "basic", "status" => "closed"))
     Rowshape.plant(Loan, RETURNED_BEFORE_BORROWED.merge("member_id" => member.id))
     assert_operator member.days_borrowed, :>=, 0
   end
@@ -176,7 +187,7 @@ On the library app, whose `Loan#days_out` is `returned_at && (returned_at - borr
 
 ```text
   1) Failure:
-LoanTest#test_a_member's_days_on_loan_are_never_below_zero [test/models/loan_test.rb:12]:
+LoanTest#test_a_member's_days_on_loan_are_never_below_zero [test/models/loan_test.rb:16]:
 Expected -1.000011574074074 to be >= 0.
 ```
 
@@ -188,6 +199,48 @@ Expected -1.000011574074074 to be >= 0.
 - A line holds the least value of each class, so two rows of one shape hold the same values. When you plant one line twice and a unique index covers a column, the second plant raises `ActiveRecord::RecordNotUnique`. Give the second row its own value inside the same class: `"a1"` is `len 2+ [ascii digit]` as `"a0"` is.
 - It raises `Rowshape::InProduction` where `Rails.env.production?` is true, and writes nothing.
 
+**Parents.** `parents=` says what the row's parent was through each `belongs_to`. rowshape plants no parent for you: `Rowshape.plant` writes the one row it is given, so the test shows every row it writes. For each association, `parents=` holds one of four things:
+
+- A Hash, such as `{"member":{"plan":"basic","status":"closed"}}`: plant the parent first, the `row` of a line of `rowshape rows tmp/test.json members` with these columns put in, as above, and point the foreign key at it.
+- `"missing"`: the key names no row. Plant the row last, with a key no row has: `"member_id" => Member.unscoped.maximum(:id).to_i + 1`.
+- `"n/a"`: the key is `nil`. Merge `"member_id" => nil`.
+- `"unknown type"`: a polymorphic type that names no model of the app. Merge a type that names none, such as `"subject_type" => "Gone"`, and any id.
+
+On the library app, whose `Loan#borrower` is `member.name`:
+
+```ruby
+require "test_helper"
+
+class BorrowerTest < ActiveSupport::TestCase
+  # The row line whose parents= is {"member":"missing"}.
+  NO_MEMBER = JSON.parse(<<~'JSON')
+    {"member_id":1,"title":"ああ","renewals":3,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"}
+  JSON
+
+  test "every loan names its borrower" do
+    loan = Rowshape.plant(Loan, NO_MEMBER.merge("member_id" => Member.unscoped.maximum(:id).to_i + 1))
+    assert loan.borrower
+  end
+end
+```
+
+```text
+  1) Error:
+BorrowerTest#test_every_loan_names_its_borrower:
+NoMethodError: undefined method `name' for nil
+    app/models/loan.rb:2:in `borrower'
+```
+
+**A foreign key that refuses the row is the finding.** Where the test database has the foreign key, the plant of a row whose parent is `"missing"` raises. On the library app with `add_foreign_key :loans, :members` in the test database:
+
+```text
+  1) Error:
+BorrowerTest#test_every_loan_names_its_borrower:
+ActiveRecord::InvalidForeignKey: SQLite3::ConstraintException: FOREIGN KEY constraint failed
+```
+
+Production holds a row that the schema refuses, so the key came after the row, or production does not check it. Do not take the key out of the test database to plant the row: report the row as a data fix (step 6), with the count from the line.
+
 **Children.** `children={"loans":"2+"}` says the row had two or more loans. A test that reads the children makes that many: plant the smallest rows of the child table, printed one per line, with the class of each column, by `rowshape rows`:
 
 ```sh
@@ -195,10 +248,10 @@ bundle exec rowshape rows tmp/prod.json loans
 ```
 
 ```text
-{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii]","renewals":"min","lost":"true","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"before","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","rule":"ok"},"row":{"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"}}
+{"count":1,"shape":{"member_id":"set","title":"len 2+ [ascii space]","renewals":"in","lost":"false","borrowed_at":"set","returned_at":"nil","created_at":"set","updated_at":"set","borrowed_at <=> returned_at":"n/a","borrowed_at <=> created_at":"same","borrowed_at <=> updated_at":"same","returned_at <=> created_at":"n/a","returned_at <=> updated_at":"n/a","member parent":"present","member.plan":"=basic","member.status":"=closed","rule":"ok"},"row":{"member_id":1,"title":"a a","renewals":1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"},"parents":{"member":{"plan":"basic","status":"closed"}}}
 ```
 
-That is the first of five lines. Choose the line whose `shape` the test needs, and plant its `row` with the foreign key pointing at the parent.
+That is the first of seven lines. Choose the line whose `shape` the test needs, and plant its `row` with the foreign key pointing at the parent. A child's line has `"parents"` too; a child planted under a parent the test made has that parent instead.
 
 `children=` gives a count and nothing more. It does not say which shape each child had, and it says nothing of grandchildren. Plant the children and grandchildren that the code under test reads, choose each from `rowshape rows` of its table, and say in the test which you chose. Another choice can make the same parent fail in another way, so write down each failure you see.
 
@@ -231,23 +284,24 @@ end
 ```
 
 ```text
-Falsified after 1 test case (0 discarded):
+Falsified after 15 test cases (0 discarded):
 
-  row = {"name"=>"", "plan"=>"plus", "fines_cents"=>1, "preferences"=>{"a"=>nil, "b"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC} children={"loans"=>1}
-  loan = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC}
+  row = {"name"=>"aaaaaaaaaaaaaaaaaaaaa", "plan"=>"basic", "status"=>"active", "fines_cents"=>1, "preferences"=>{"a"=>nil}, "created_at"=>2000-01-01 00:00:00 UTC, "updated_at"=>2000-01-01 00:00:00 UTC, "deleted_at"=>nil} children={"loans"=>1}
+  loan = {"member_id"=>1, "title"=>"a a", "renewals"=>1, "lost"=>false, "borrowed_at"=>2000-01-02 00:00:01 UTC, "returned_at"=>2000-01-01 00:00:00 UTC, "created_at"=>2000-01-02 00:00:01 UTC, "updated_at"=>2000-01-03 00:00:02 UTC} parents={"member"=>{"plan"=>"basic", "status"=>"closed"}}
 
 To reproduce this failure, pass the blob below to Hegel.test:
-    reproduce_failure: "AXictc6xCQAwCETR+6bLQNl/tFjEJiLYaCFPhOOOfDa+jAcFCNj30PSdGnSwKHM64AIBOQGx"
+    reproduce_failure: "AXicnY47CgAwCEMNpUv3HsT7X04HRdDFzyCPJJAw6T3ouzAgh1+UDiAbJtfgBM5qS3QJ0rsBjA=="
 ...
   1) Failure:
 MemberShapesTest#test_no_member_has_borrowed_for_fewer_than_zero_days [test/models/member_shapes_test.rb:18]:
 Expected -1.000011574074074 to be >= 0.
 ```
 
-The member is the first shape with exactly one loan, here the member whose name an older version let be empty, and the loan is the one returned before it was borrowed. The run took under a second on the library app, most of it the shrink. The report names each drawn value after the local variable it goes into, so draw each value into a variable of its own: hegeltest names a value drawn inside an expression `draw`. Ruby 3.3 printed this report; Ruby 3.4 and later print a Hash as `{"name" => ""}`.
+The member is a shape with exactly one loan, here the member whose name is longer than today's limit, and the loan is the one returned before it was borrowed. The run took under a second on the library app, most of it the shrink. The report names each drawn value after the local variable it goes into, so draw each value into a variable of its own: hegeltest names a value drawn inside an expression `draw`. Ruby 3.3 printed this report; Ruby 3.4 and later print a Hash as `{"name" => ""}`.
 
 - `Rowshape::Hegel.rows(census)` draws from the few shapes that cover every pair of features. `Rowshape::Hegel.rows(census, shapes: census.counts.keys)` draws from every shape.
 - `row.children` holds the number of children to draw, inside the row's class: `2+` draws 2 to 5.
+- `row.parents` holds the parent to plant first through each `belongs_to`, as `parents=` does, with each state column drawn inside its class. Plant it as above: a drawn row of the parent's table merged with it, or a key no row has for `"missing"`. A child drawn for a parent the test made, as `loan` above, belongs to that parent, whatever its `parents` say.
 - A census works out its cover once and keeps it, so a generator can be built inside `Hegel.test` as well as outside.
 - `Member.transaction { ...; raise ActiveRecord::Rollback }` rolls each test case back, so a unique column of one case does not collide with the next. The test's own transaction is not joinable, so this block is a savepoint of its own.
 - A drawn row fills each reference with 1, as a `row` line does. Merge a row the test made, or `nil` where the column allows it, as `"member_id" => member.id` does above. A foreign key refuses 1 with `ActiveRecord::InvalidForeignKey`.
@@ -273,6 +327,13 @@ DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape results Loa
 
 On the library app this prints one line, which starts `{"table":"loans","id":4,`. Ids point at real rows, so that output stays on that machine.
 
+A row whose parent is missing is reported the same way, with the constraint the table lacks:
+
+```text
+loans: 1 to 4 rows have a member_id that names no member (gaps: "loans feature member parent missing rows=1").
+Fix the data, then add the foreign key the table lacks: add_foreign_key :loans, :members.
+```
+
 ## Never-together pairs as invariants
 
 `rowshape absent FILE TABLE` lists pairs of features that no row of one file holds together, although each is common enough that the pair would show if the two were independent. On the file of what the tests make, a pair names a rule today's code keeps without saying so:
@@ -284,17 +345,19 @@ bundle exec rowshape absent tmp/test.json loans --min-expected 0.7
 ```text
 loans never borrowed_at <=> updated_at before + renewals max expected=0.8 echoes=1
 loans never lost true + returned_at set expected=0.8 echoes=3
+loans never member.plan =basic + title len 2+ [digit] expected=0.8
+loans never member.status =active + title len 2+ [ascii space] expected=0.8
 loans never renewals in + title len 2+ [ascii] expected=0.8
 ```
 
 `lost true + returned_at set` is a rule: today's code never returns a lost loan. A rule like that is a candidate for a database constraint (`CHECK (NOT (lost AND returned_at IS NOT NULL))`) or a narrower type (one `state` column in place of `lost` and `returned_at`). Before you propose one, scan the copy and run `gaps`: here production holds one lost loan that was returned, the `candidate pair` line above, so the constraint would refuse a row production has.
 
-A pair can be absent by chance. `expected=` is the number of rows that would hold the pair if the two features were independent, and below 5 it is weak: the other two lines above are five loans that happen not to meet. `--min-expected` is that least number (default 5). Two features that read one column are never paired. A pair of `rule ok` and a class the validations refuse is absent by construction, not by a rule of the data. The pairs that the same two sets of rows hold are one line with `echoes=N`, and `absent --all` prints each.
+A pair can be absent by chance. `expected=` is the number of rows that would hold the pair if the two features were independent, and below 5 it is weak: the other three lines above are five loans that happen not to meet. `--min-expected` is that least number (default 5). Two features that read one column are never paired, and neither are two features that read one foreign key, such as a parent `present` and its key `nil`. A pair of `rule ok` and a class the validations refuse is absent by construction, not by a rule of the data. The pairs that the same two sets of rows hold are one line with `echoes=N`, and `absent --all` prints each.
 
 ## What the shape file holds
 
 - Each table's columns as the code declares them (kind, bounds, length limit, listed values), and each shape with its count. A count under 5 is written as 1, because a rare shape can point at one person.
-- No value from the database, with two exceptions: the values of a string or integer column that an enum or an inclusion validator lists, which the code already holds, and the top-level keys of a JSON column named with `--keys TABLE.COLUMN`.
+- No value from the database, with two exceptions: the values of a string or integer column that an enum or an inclusion validator lists, which the code already holds, of the table's own columns and of a parent's state columns alike, and the top-level keys of a JSON column named with `--keys TABLE.COLUMN`.
 - `--keys` is opt-in, and the owner of the data decides it. In one app a JSON column's keys are names the code writes (`language`, `newsletter`); in another they are people's data, such as a map keyed by email. The file records the choice as the column's `"keys":true`.
 - The file from a company's database stays where that database's rules say. Read it before it leaves the machine that holds the copy, and commit it only when the owner of the data agrees. A `row` line holds no value from the database, so a test that holds one needs no shape file.
 - `rowshape results` prints each row's features with its id. Ids point at real rows, so its output stays on the machine that holds the copy.
@@ -302,6 +365,6 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 ## What rowshape does not see
 
 - A value inside a class. Two names of the same length and kinds of character are one class, so a bug that needs one exact value is not found.
-- Rows across tables, beyond how many children a row has through each `has_many` and `has_one`. What the children hold, and a `through:` or polymorphic (`as:`) association, are not read.
+- Rows across tables, beyond how many children a row has through each `has_many` and `has_one`, and what its parent is through each `belongs_to`: missing or not, and the parent's state columns. What the children hold, the parent's other columns, a grandparent, and the children of a `through:` or polymorphic (`as:`) association are not read. Name a parent column the code reads as a state with `--parents TABLE.ASSOCIATION.COLUMN`.
 - Three features at once. The cover holds every pair; draw from `census.counts.keys` for a bug that needs three.
 - A table with no model, a column of a kind it does not know (a float, a binary: only `nil` or `set`), and rows the scan was not pointed at.

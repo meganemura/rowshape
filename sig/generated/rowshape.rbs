@@ -22,9 +22,13 @@ module Rowshape
   # shape file. Each row becomes its shape, and only the count of each
   # shape is kept. keys names the JSON columns, as "table.column", whose
   # object keys the shapes keep. children: false leaves out how many
-  # children each row has, and the queries that count them. progress, when
-  # given, is called with a table's name and the rows read from it so far:
-  # with 0 as the table's scan begins, then after each batch.
+  # children each row has, and the queries that count them. parents: false
+  # leaves out what each row's parent through each belongs_to is, and the
+  # queries that find them. parent_columns names the columns of a parent,
+  # as "table.association.column", that the shapes hold besides its state
+  # columns. progress, when given, is called with a table's name and the
+  # rows read from it so far: with 0 as the table's scan begins, then
+  # after each batch.
   #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
@@ -33,36 +37,45 @@ module Rowshape
   # @rbs rule: bool
   # @rbs keys: Array[String]
   # @rbs children: bool
+  # @rbs parents: bool
+  # @rbs parent_columns: Array[String]
   # @rbs progress: (^(String, Integer) -> void)?
   # @rbs return: ShapeFile
-  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?progress: (^(String, Integer) -> void)?) -> ShapeFile
+  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?progress: (^(String, Integer) -> void)?) -> ShapeFile
 
   # The table of each model. A name in keys that is no JSON column of
-  # these tables is refused before any row is read: a misspelt name would
-  # otherwise scan for hours and keep no key.
+  # these tables, or one in parent_columns that is no column of a parent
+  # they read, is refused before any row is read: a misspelt name would
+  # otherwise scan for hours and keep nothing of it.
   # @rbs models: Array[untyped]
   # @rbs keys: Array[String]
   # @rbs children: bool
+  # @rbs parents: bool
+  # @rbs parent_columns: Array[String]
   # @rbs return: Hash[untyped, Table]
-  def self.tables: (Array[untyped] models, ?keys: Array[String], ?children: bool) -> Hash[untyped, Table]
+  def self.tables: (Array[untyped] models, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String]) -> Hash[untyped, Table]
 
   # The feature functions of a table as one function of a batch of
   # records, which gives each record its features in the batch's order.
   # count counts the children of a batch, as Source::ActiveRecord.counter
-  # does; a table that counts children needs it.
+  # does, and lookup finds the parents of a batch, as
+  # Source::ActiveRecord.lookup does; a table that counts children or reads
+  # parents needs the one it uses.
   # @rbs table: Table
   # @rbs rule: bool
   # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
+  # @rbs lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?
   # @rbs return: ^(Array[Features::_Record]) -> Array[Array[Feature]]
-  def self.features: (Table table, ?rule: bool, ?count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?) -> ^(Array[Features::_Record]) -> Array[Array[Feature]]
+  def self.features: (Table table, ?rule: bool, ?count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?, ?lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?) -> ^(Array[Features::_Record]) -> Array[Array[Feature]]
 
   # The feature functions of a table, in the order a shape holds their
   # features.
   # @rbs table: Table
   # @rbs rule: bool
   # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
+  # @rbs lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?
   # @rbs return: Array[Features::_Function]
-  def self.functions: (Table table, ?rule: bool, ?count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?) -> Array[Features::_Function]
+  def self.functions: (Table table, ?rule: bool, ?count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?, ?lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?) -> Array[Features::_Function]
 
   # @rbs path: String
   # @rbs return: ShapeFile
@@ -81,7 +94,12 @@ module Rowshape
   # A row as one line of JSON. A time is written in ISO 8601, which a
   # database and Time.iso8601 both read back. JSON cannot hold a string
   # that is not UTF-8, so such a string is written as Ruby writes its bytes.
+  # The values of a parent are a Hash inside the row's, so it goes in too.
   # @rbs row: Hash[String, untyped]
   # @rbs return: String
   def self.json: (Hash[String, untyped] row) -> String
+
+  # @rbs value: untyped
+  # @rbs return: untyped
+  def self.plain: (untyped value) -> untyped
 end

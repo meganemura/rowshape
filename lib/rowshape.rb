@@ -8,6 +8,7 @@ require_relative "rowshape/column"
 require_relative "rowshape/kinds"
 require_relative "rowshape/order"
 require_relative "rowshape/count"
+require_relative "rowshape/parent"
 require_relative "rowshape/shape"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
@@ -33,9 +34,13 @@ module Rowshape
   # shape file. Each row becomes its shape, and only the count of each
   # shape is kept. keys names the JSON columns, as "table.column", whose
   # object keys the shapes keep. children: false leaves out how many
-  # children each row has, and the queries that count them. progress, when
-  # given, is called with a table's name and the rows read from it so far:
-  # with 0 as the table's scan begins, then after each batch.
+  # children each row has, and the queries that count them. parents: false
+  # leaves out what each row's parent through each belongs_to is, and the
+  # queries that find them. parent_columns names the columns of a parent,
+  # as "table.association.column", that the shapes hold besides its state
+  # columns. progress, when given, is called with a table's name and the
+  # rows read from it so far: with 0 as the table's scan begins, then
+  # after each batch.
   #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
@@ -44,11 +49,13 @@ module Rowshape
   # @rbs rule: bool
   # @rbs keys: Array[String]
   # @rbs children: bool
+  # @rbs parents: bool
+  # @rbs parent_columns: Array[String]
   # @rbs progress: (^(String, Integer) -> void)?
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true, keys: [], children: true, progress: nil)
-    tables = tables(models, keys:, children:).to_h do |model, table|
-      functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
+  def self.scan(models, rule: true, keys: [], children: true, parents: true, parent_columns: [], progress: nil)
+    tables = tables(models, keys:, children:, parents:, parent_columns:).to_h do |model, table|
+      functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
       names = functions.flat_map(&:names)
       counts = Hash.new(0) #: Hash[Array[String], Integer]
       read = 0
@@ -64,17 +71,25 @@ module Rowshape
   end
 
   # The table of each model. A name in keys that is no JSON column of
-  # these tables is refused before any row is read: a misspelt name would
-  # otherwise scan for hours and keep no key.
+  # these tables, or one in parent_columns that is no column of a parent
+  # they read, is refused before any row is read: a misspelt name would
+  # otherwise scan for hours and keep nothing of it.
   # @rbs models: Array[untyped]
   # @rbs keys: Array[String]
   # @rbs children: bool
+  # @rbs parents: bool
+  # @rbs parent_columns: Array[String]
   # @rbs return: Hash[untyped, Table]
-  def self.tables(models, keys: [], children: true)
-    tables = models.to_h { [_1, Source::ActiveRecord.table(_1, keys:, children:)] }
+  def self.tables(models, keys: [], children: true, parents: true, parent_columns: [])
+    tables = models.to_h { [_1, Source::ActiveRecord.table(_1, keys:, children:, parents:, parent_columns:)] }
+    names = tables.values.map(&:name).join(", ")
     kept = tables.values.flat_map { |table| table.columns.select(&:keys).map { "#{table.name}.#{_1.name}" } }
     unknown = keys - kept
-    raise Error, "no JSON column #{unknown.join(", ")} in #{tables.values.map(&:name).join(", ")}" unless unknown.empty?
+    raise Error, "no JSON column #{unknown.join(", ")} in #{names}" unless unknown.empty?
+
+    read = tables.values.flat_map { |table| table.parents.flat_map { |parent| parent.columns.map { "#{table.name}.#{parent.name}.#{_1.name}" } } }
+    unknown = parent_columns - read
+    raise Error, "no parent column #{unknown.join(", ")} in the parents of #{names}" unless unknown.empty?
 
     tables
   end
@@ -82,13 +97,16 @@ module Rowshape
   # The feature functions of a table as one function of a batch of
   # records, which gives each record its features in the batch's order.
   # count counts the children of a batch, as Source::ActiveRecord.counter
-  # does; a table that counts children needs it.
+  # does, and lookup finds the parents of a batch, as
+  # Source::ActiveRecord.lookup does; a table that counts children or reads
+  # parents needs the one it uses.
   # @rbs table: Table
   # @rbs rule: bool
   # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
+  # @rbs lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?
   # @rbs return: ^(Array[Features::_Record]) -> Array[Array[Feature]]
-  def self.features(table, rule: true, count: nil)
-    functions = functions(table, rule:, count:)
+  def self.features(table, rule: true, count: nil, lookup: nil)
+    functions = functions(table, rule:, count:, lookup:)
     lambda do |batch|
       results = functions.map { _1.call(batch) }
       batch.each_index.map { |at| results.flat_map { _1.fetch(at) } }
@@ -100,8 +118,9 @@ module Rowshape
   # @rbs table: Table
   # @rbs rule: bool
   # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
+  # @rbs lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?
   # @rbs return: Array[Features::_Function]
-  def self.functions(table, rule: true, count: nil)
+  def self.functions(table, rule: true, count: nil, lookup: nil)
     raise Error, "#{table.name} has a column named rule, the name of the rule feature; scan it with rule: false" if rule && table.column(Feature::RULE)
 
     functions = [Features::Columns.new(table)] #: Array[Features::_Function]
@@ -109,6 +128,11 @@ module Rowshape
       raise Error, "#{table.name} counts #{table.children.join(", ")}, and no count was given to count them with" unless count
 
       functions << Features::Children.new(table, count)
+    end
+    unless table.parents.empty?
+      raise Error, "#{table.name} reads the parents of #{table.parents.map(&:name).join(", ")}, and no lookup was given to find them with" unless lookup
+
+      functions << Features::Parents.new(table, lookup)
     end
     functions << Features::Rule.new(table) if rule
     functions
@@ -131,15 +155,19 @@ module Rowshape
   # A row as one line of JSON. A time is written in ISO 8601, which a
   # database and Time.iso8601 both read back. JSON cannot hold a string
   # that is not UTF-8, so such a string is written as Ruby writes its bytes.
+  # The values of a parent are a Hash inside the row's, so it goes in too.
   # @rbs row: Hash[String, untyped]
   # @rbs return: String
-  def self.json(row)
-    JSON.generate(row.transform_values do |value|
-      case value
-      when ::Time then value.utc.iso8601
-      when String then value.valid_encoding? ? value : value.inspect[1...-1]
-      else value
-      end
-    end)
+  def self.json(row) = JSON.generate(plain(row))
+
+  # @rbs value: untyped
+  # @rbs return: untyped
+  def self.plain(value)
+    case value
+    when ::Hash then value.transform_values { plain(_1) }
+    when ::Time then value.utc.iso8601
+    when String then value.valid_encoding? ? value : value.inspect[1...-1]
+    else value
+    end
   end
 end

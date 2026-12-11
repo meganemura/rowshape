@@ -87,6 +87,48 @@ class HegelTest < Minitest::Test
     assert_includes output.string, "row = #{{"name" => "あ"}.inspect} children=#{{"loans" => 2}.inspect}"
   end
 
+  MEMBER = Rowshape::Parent.new(name: "branch", foreign_key: "branch_id", foreign_type: nil, columns: [TABLE.column("status"), Rowshape::Column.new(name: "closed_at", kind: :time, min: nil, max: nil, max_length: nil, listed: nil, keys: false)])
+  DESKS = Rowshape::Table.new(name: "desks", columns: [Rowshape::Column.new(name: "branch_id", kind: :reference, min: nil, max: nil, max_length: nil, listed: nil, keys: false)], parents: [MEMBER])
+
+  def desks_census
+    rows = [
+      [%w[branch_id set], ["branch parent", "present"], %w[branch.status =open], %w[branch.closed_at nil]],
+      [%w[branch_id set], ["branch parent", "present"], %w[branch.status =closed], %w[branch.closed_at set]],
+      [%w[branch_id set], ["branch parent", "present"], ["branch.status", "not listed"], ["branch.closed_at", "not time"]],
+      [%w[branch_id set], ["branch parent", "missing"], %w[branch.status n/a], %w[branch.closed_at n/a]],
+      [%w[branch_id nil], ["branch parent", "n/a"], %w[branch.status n/a], %w[branch.closed_at n/a]]
+    ]
+    Rowshape::Census.new(table: DESKS, counts: rows.each_with_index.to_h { |features, at| [shape(*features, %w[rule ok]), 10 * (at + 1)] })
+  end
+
+  def test_a_drawn_row_says_what_parent_to_plant_and_the_parent_classifies_back
+    census = desks_census
+    columns = Rowshape::Features::Columns.new(DESKS)
+    wanted = census.counts.keys.map { |shape| shape.features.reject { _1.column == "rule" } }
+    drawn = Hash.new(0)
+    Hegel.test(test_cases: 300, seed: 1, derandomize: true) do |tc|
+      row = tc.draw(Rowshape::Hegel.rows(census, shapes: census.counts.keys))
+      parent = MEMBER.names.zip(MEMBER.classify(row.parents.fetch("branch"))).map { feature(*_1) }
+      assert_includes wanted, columns.of(row) + parent
+      drawn[parent.first.klass] += 1
+    end
+    assert_equal %w[missing n/a present], drawn.keys.sort
+  end
+
+  def test_a_failure_on_a_parent_names_the_parent_to_plant
+    output = StringIO.new
+    census = desks_census
+    error = assert_raises(RuntimeError) do
+      Hegel.test(test_cases: 300, output:, seed: 1, derandomize: true) do |tc|
+        row = tc.draw(Rowshape::Hegel.rows(census, shapes: census.counts.keys))
+        parent = row.parents.fetch("branch")
+        raise "closed at #{parent["closed_at"]}" if parent.is_a?(Hash) && parent["closed_at"]
+      end
+    end
+    assert_match(/\Aclosed at /, error.message)
+    assert_includes output.string, "row = #{{"branch_id" => 1}.inspect} parents=#{{"branch" => {"status" => "closed", "closed_at" => Time.utc(2000, 1, 1)}}.inspect}"
+  end
+
   def test_a_census_with_no_shapes_has_nothing_to_draw
     error = assert_raises(Rowshape::Error) { Rowshape::Hegel.rows(Rowshape::Census.empty(TABLE)) }
     assert_equal "branches has no shapes to draw from", error.message

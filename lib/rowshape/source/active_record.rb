@@ -5,9 +5,10 @@ module Rowshape
   module Source
     # The one code that touches ActiveRecord. It reads a model's columns and
     # validators into a Table, and its rows in id order, in batches, with
-    # writes refused. Its one write is plant, which a test calls to put a
-    # row of a shape into the test database. It requires nothing: the host
-    # app has loaded ActiveRecord already.
+    # writes refused, with the counts of their children and their parents.
+    # Its one write is plant, which a test calls to put a row of a shape
+    # into the test database. It requires nothing: the host app has loaded
+    # ActiveRecord already.
     module ActiveRecord
       TIMES = %i[datetime date time timestamp timestamptz].freeze #: Array[Symbol]
       # Rows per query of a scan.
@@ -69,11 +70,52 @@ module Rowshape
       # @rbs model: untyped
       # @rbs keys: Array[String]
       # @rbs children: bool
+      # @rbs parents: bool
+      # @rbs parent_columns: Array[String]
       # @rbs return: Table
-      def self.table(model, keys: [], children: true)
+      def self.table(model, keys: [], children: true, parents: true, parent_columns: [])
         references = model.reflect_on_all_associations(:belongs_to).map { _1.foreign_key.to_s }
         columns = model.columns.reject { _1.name == model.primary_key }
-        Table.new(name: model.table_name, columns: columns.map { column(model, _1, references, keys) }, children: children ? counted(model).map { _1.name.to_s } : [])
+        Table.new(
+          name: model.table_name, columns: columns.map { column(model, _1, references, keys) },
+          children: children ? counted(model).map { _1.name.to_s } : [],
+          parents: parents ? parents(model, keys, parent_columns) : []
+        )
+      end
+
+      # The parent of each belongs_to a row reads. A parent's state columns
+      # are the columns of its own table whose values the code lists, its
+      # booleans, and the ones +named+ names as "table.association.column",
+      # each declared as the parent's own scan declares it, so a state has
+      # the class the parent's own shapes give it. A polymorphic parent is a
+      # row of one table or another, so it has no state columns.
+      # @rbs model: untyped
+      # @rbs keys: Array[String]
+      # @rbs named: Array[String]
+      # @rbs return: Array[Parent]
+      def self.parents(model, keys, named)
+        followed(model).map do |reflection|
+          name = reflection.name.to_s
+          foreign_key = reflection.foreign_key.to_s
+          next Parent.new(name:, foreign_key:, foreign_type: reflection.foreign_type.to_s, columns: []) if reflection.polymorphic?
+
+          prefix = "#{model.table_name}.#{name}."
+          wanted = named.filter_map { _1.delete_prefix(prefix) if _1.start_with?(prefix) }
+          columns = table(reflection.klass, keys:, children: false, parents: false).columns
+          Parent.new(name:, foreign_key:, foreign_type: nil, columns: columns.select { _1.listed || _1.kind == :boolean || wanted.include?(_1.name) })
+        end
+      end
+
+      # The belongs_to associations whose parents a row reads. One query per
+      # batch finds them, so an association that such a query cannot find is
+      # left out: a scope that takes the owner, which is another query for
+      # every row, and a foreign key of more than one column.
+      # @rbs model: untyped
+      # @rbs return: Array[untyped]
+      def self.followed(model)
+        model.reflect_on_all_associations(:belongs_to).reject do |reflection|
+          reflection.foreign_key.is_a?(Array) || reflection.scope&.arity&.positive?
+        end
       end
 
       # The has_many and has_one associations whose children a row counts.
@@ -110,6 +152,85 @@ module Rowshape
             [reflection.name.to_s, owners.map { counts.fetch(_1, 0) }]
           end
         end
+      end
+
+      # A function that finds the parents of a batch of +model+'s records
+      # through each belongs_to of +parents+, in the batch's order: one query
+      # per association and batch, never one per row, and for a polymorphic
+      # one, one per type the batch names. It reads the parent table as the
+      # scan reads a table, without its default scope, so a parent that a
+      # soft delete hides is present, with its deleted_at among its columns
+      # when a person names it. It keeps the association's own scope but its
+      # order. A row gets the parent's values as the driver handed them over,
+      # or the class that says why it has none.
+      # @rbs model: untyped
+      # @rbs parents: Array[Parent]
+      # @rbs return: ^(Array[untyped]) -> Hash[String, Array[Parent::found]]
+      def self.lookup(model, parents)
+        reflections = parents.to_h { |parent| [parent, model.reflect_on_association(parent.name) || raise(Error, "#{model.table_name} has no association #{parent.name}")] }
+        lambda do |batch|
+          reflections.to_h do |parent, reflection|
+            keys = batch.map { _1.read_attribute(parent.foreign_key) }
+            type = parent.foreign_type
+            next [parent.name, found(reflection.klass, reflection, keys, parent.columns.map(&:name))] unless type
+
+            [parent.name, found_by_type(model, reflection, keys, batch.map { _1.read_attribute(type) })]
+          end
+        end
+      end
+
+      # What each of +keys+ names in +klass+'s table: the values of
+      # +columns+ in the row it names, or why there is none. One query finds
+      # every row the keys name. A key is matched by its text: a polymorphic
+      # id column is often text, so that it can name rows of tables whose
+      # keys are integers and of tables whose keys are not, and its "12"
+      # names the row whose integer key is 12, as the query reads it.
+      # @rbs klass: untyped
+      # @rbs reflection: untyped
+      # @rbs keys: Array[untyped]
+      # @rbs columns: Array[String]
+      # @rbs return: Array[Parent::found]
+      def self.found(klass, reflection, keys, columns)
+        primary_key = reflection.association_primary_key(klass).to_s
+        wanted = keys.compact.uniq
+        rows = {} #: Hash[String, Hash[String, untyped]]
+        unless wanted.empty?
+          parents = readable(klass, [primary_key, *columns])
+          parents = reflection.scope_for(parents).unscope(:order) if reflection.scope
+          klass.with_connection { _1.select_all(parents.where(primary_key => wanted).arel, "Rowshape parents") }.each { rows[_1.fetch(primary_key).to_s] = _1 }
+        end
+        keys.map { |key| key.nil? ? Parent::NONE : rows.fetch(key.to_s, Parent::MISSING) }
+      end
+
+      # What each key names in the table of the model its type names, with
+      # one query per type, or unknown type where the type names no model.
+      # @rbs model: untyped
+      # @rbs reflection: untyped
+      # @rbs keys: Array[untyped]
+      # @rbs types: Array[untyped]
+      # @rbs return: Array[Parent::found]
+      def self.found_by_type(model, reflection, keys, types)
+        by_type = keys.zip(types).reject { _1.first.nil? }.group_by(&:last).to_h do |type, pairs|
+          klass = model_named(model, type)
+          wanted = pairs.map(&:first).uniq
+          [type, klass && wanted.zip(found(klass, reflection, wanted, [])).to_h]
+        end
+        keys.zip(types).map { |key, type| key.nil? ? Parent::NONE : by_type.fetch(type)&.fetch(key) || Parent::UNKNOWN }
+      end
+
+      # The model a polymorphic type names, or nil where it names none of
+      # the app's models. The type is the row's text, so it is only looked
+      # up, as ActiveRecord looks it up, and never printed.
+      # @rbs model: untyped
+      # @rbs type: untyped
+      # @rbs return: untyped
+      def self.model_named(model, type)
+        return if type.nil? || type.to_s.empty?
+
+        klass = model.polymorphic_class_for(type.to_s)
+        klass if klass.is_a?(Class) && klass < ::ActiveRecord::Base && !klass.abstract_class?
+      rescue NameError, ArgumentError
+        nil
       end
 
       # Each row of +model+ in id order, as {table:, id:, key:}. +function+
@@ -191,16 +312,20 @@ module Rowshape
 
       # +model+'s rows without the default scope, with each column as the
       # driver can hand it over whole: on MySQL, a time column as the text
-      # the server holds (TEXT_TIMES).
+      # the server holds (TEXT_TIMES). +names+, when given, are the only
+      # columns read, as the parents of a batch need a few of them.
       # @rbs model: untyped
+      # @rbs names: Array[String]?
       # @rbs return: untyped
-      def self.readable(model)
+      def self.readable(model, names = nil)
         model.with_connection do |connection|
-          next model.unscoped unless TEXT_TIMES.include?(connection.adapter_name)
+          text = TEXT_TIMES.include?(connection.adapter_name)
+          next model.unscoped unless names || text
 
-          model.unscoped.select(model.columns.map do |column|
+          columns = names ? model.columns.select { names.include?(_1.name) } : model.columns
+          model.unscoped.select(columns.map do |column|
             name = connection.quote_table_name("#{model.table_name}.#{column.name}")
-            TIMES.include?(column.type) ? "CAST(#{name} AS CHAR) AS #{connection.quote_column_name(column.name)}" : name
+            text && TIMES.include?(column.type) ? "CAST(#{name} AS CHAR) AS #{connection.quote_column_name(column.name)}" : name
           end)
         end
       end

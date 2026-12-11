@@ -1,14 +1,15 @@
 # frozen_string_literal: true
 
 # Times `rowshape scan` on a library database the size of a real copy,
-# with the rule on and off and the children on and off, and prints rows per
+# with the rule on and off, the children on and off, and the parents on
+# and off where they cost the most to tell, and prints rows per
 # second, peak memory, and the anonymous memory left at exit for each. It
 # also checks the work: every run must exit 0, read every row, and write the
 # same shape file, byte for byte, as the scan that bench/shapes.sha256
 # recorded for the same database.
 #
 #   bundle exec ruby bench/scan.rb [--members N] [--loans N] [--seed N] [--runs N]
-#                                  [--only "rule children"]... [--base REV] [--record]
+#                                  [--only "rule children parents"]... [--base REV] [--record]
 #
 # --base REV times the lib/ and exe/ of a git revision too, run for run in
 # turn with this checkout's, so both sides see the same noise on a shared
@@ -27,11 +28,16 @@ APP = File.join(ROOT, "test/fixtures/library")
 TMP = File.join(__dir__, "tmp")
 PEAK = File.join(__dir__, "peak.rb")
 DIGESTS = File.join(__dir__, "shapes.sha256")
+# The parents are off in two combinations, each beside one with them on:
+# the scan as it runs by default, and the scan with nothing else on, where
+# the parents' share of the time is the largest.
 COMBOS = {
-  "rule children" => [],
-  "rule no-children" => ["--no-children"],
-  "no-rule children" => ["--no-rule"],
-  "no-rule no-children" => ["--no-rule", "--no-children"]
+  "rule children parents" => [],
+  "rule children no-parents" => ["--no-parents"],
+  "rule no-children parents" => ["--no-children"],
+  "no-rule children parents" => ["--no-rule"],
+  "no-rule no-children parents" => ["--no-rule", "--no-children"],
+  "no-rule no-children no-parents" => ["--no-rule", "--no-children", "--no-parents"]
 }.freeze
 
 options = {members: 200_000, loans: 600_000, seed: 1, runs: 5, only: [], base: nil, record: false}
@@ -109,7 +115,7 @@ options[:runs].times do |run|
     sides.each do |side, dir|
       result = scan(dir, COMBOS.fetch(combo), database, File.join(TMP, "#{side}-#{combo.tr(" ", "-")}.json"))
       results[[combo, side]] << result
-      printf("run %d %-20s %-4s %7.1f s %8.0f rows/s peak %4.0f MB anon %4.0f MB%s\n", run + 1, combo, side, result[:seconds], result[:rows] / result[:seconds], result[:peak_mb] || 0, result[:anon_mb] || 0, result[:ok] ? "" : " FAILED #{result[:error].lines.first}")
+      printf("run %d %-30s %-4s %7.1f s %8.0f rows/s peak %4.0f MB anon %4.0f MB%s\n", run + 1, combo, side, result[:seconds], result[:rows] / result[:seconds], result[:peak_mb] || 0, result[:anon_mb] || 0, result[:ok] ? "" : " FAILED #{result[:error].lines.first}")
       $stdout.flush
     end
   end
@@ -119,7 +125,7 @@ rows = options[:members] + options[:loans]
 puts
 sides.each_key { |side| printf("boot %-4s median %.2f s, range %.2f to %.2f s\n", side, median(boot[side]), boot[side].min, boot[side].max) }
 puts
-puts "combo                side  rows/s median (range)       s median   peak MB (max)  anon MB (max)  shape file"
+puts "combo                          side  rows/s median (range)       s median   peak MB (max)  anon MB (max)  shape file"
 failures = 0
 combos.each do |combo|
   sides.each_key do |side|
@@ -140,7 +146,7 @@ combos.each do |combo|
       bad += 1 unless base == digests
     end
     failures += bad
-    printf("%-20s %-4s %8.0f (%.0f to %.0f) %9.1f   %6.0f (%.0f)   %6.0f (%.0f)   %s%s\n", combo, side, rows / median(seconds), rows / seconds.max, rows / seconds.min, median(seconds),
+    printf("%-30s %-4s %8.0f (%.0f to %.0f) %9.1f   %6.0f (%.0f)   %6.0f (%.0f)   %s%s\n", combo, side, rows / median(seconds), rows / seconds.max, rows / seconds.min, median(seconds),
       median(runs.map { _1[:peak_mb] || 0 }), runs.map { _1[:peak_mb] || 0 }.max, median(runs.map { _1[:anon_mb] || 0 }), runs.map { _1[:anon_mb] || 0 }.max, file, bad.zero? ? "" : ", #{bad} FAILED")
   end
 end

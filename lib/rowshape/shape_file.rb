@@ -6,14 +6,15 @@ require "json"
 module Rowshape
   # The one thing that leaves the production copy: for each table, its
   # columns as the code declares them, the associations whose children it
-  # counts, and how many rows have each shape.
+  # counts, the belongs_to associations whose parents it reads with the
+  # parents' state columns, and how many rows have each shape.
   # It holds no value of a row except the values a column's code lists.
   ShapeFile = Data.define(
     :tables #: Hash[String, Census]
   )
 
   class ShapeFile
-    VERSION = 3 #: Integer
+    VERSION = 4 #: Integer
     # A count under FLOOR is written as 1: a shape that few rows have can
     # point at one person.
     FLOOR = 5 #: Integer
@@ -29,7 +30,10 @@ module Rowshape
       raise Error, "not a rowshape file: version #{data["version"].inspect}, expected #{VERSION}" unless data.is_a?(Hash) && data["version"] == VERSION
 
       tables = data.fetch("tables").to_h do |name, entry|
-        table = Table.new(name:, columns: entry.fetch("columns").map { column(_1) }, children: entry.fetch("children").map { String(_1) })
+        table = Table.new(
+          name:, columns: entry.fetch("columns").map { column(_1) }, children: entry.fetch("children").map { String(_1) },
+          parents: entry.fetch("parents").map { parent(_1) }
+        )
         counts = entry.fetch("shapes").to_h do |shape|
           [Shape.new(features: shape.fetch("features").map { |column, klass| Feature.new(column: String(column), klass: String(klass)) }), Integer(shape.fetch("count"))]
         end
@@ -52,12 +56,22 @@ module Rowshape
       )
     end
 
+    # @rbs data: Hash[String, untyped]
+    # @rbs return: Parent
+    def self.parent(data)
+      type = data.fetch("foreign_type")
+      Parent.new(
+        name: String(data.fetch("name")), foreign_key: String(data.fetch("foreign_key")), foreign_type: type.nil? ? nil : String(type),
+        columns: data.fetch("columns").map { column(_1) }
+      )
+    end
+
     # @rbs name: String
     # @rbs return: Census
     def table(name) = tables.fetch(name) { raise Error, "no table #{name}; the file has #{tables.keys.sort.join(", ")}" }
 
-    # One column or one shape per line, tables and shapes sorted, so the
-    # diff of two files reads line by line.
+    # One column, parent, or shape per line, tables and shapes sorted, so
+    # the diff of two files reads line by line.
     # @rbs return: String
     def to_json
       entries = tables.sort.map do |name, census|
@@ -66,7 +80,8 @@ module Rowshape
           "        #{JSON.generate({count: count < FLOOR ? 1 : count, features: shape.key})}"
         end
         children = JSON.generate(census.table.children)
-        "    #{JSON.generate(name)}: {\n      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"shapes\": #{list(shapes, 6)}\n    }"
+        parents = census.table.parents.map { "        #{JSON.generate({**_1.to_h, columns: _1.columns.map(&:to_h)})}" }
+        "    #{JSON.generate(name)}: {\n      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"parents\": #{list(parents, 6)},\n      \"shapes\": #{list(shapes, 6)}\n    }"
       end
       "{\n  \"version\": #{VERSION},\n  \"tables\": #{entries.empty? ? "{}" : "{\n#{entries.join(",\n")}\n  }"}\n}\n"
     end
