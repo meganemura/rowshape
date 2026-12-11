@@ -536,6 +536,10 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 - テーブルと形は並べ替えてあり、1 行に 1 つの列か親か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
+- `version` は、ファイルの形か分類の意味が変わると変わります。
+  ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 4, expected 5` のようにパスを付けて断ります。
+  無いファイルには `no file nothing.json` と伝えます。
+  スキャンし直してください。
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) に、このファイルを唯一の契約にした理由、値を分類にするのは列挙された列だけにした理由、覆う単位を形全体ではなくペアにした理由を書いています。
 

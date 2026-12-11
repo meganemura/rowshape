@@ -186,7 +186,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 - A `candidate pair` line needs a look: both files hold each feature, and only production holds them in one row. `echoes=3` says that three more pairs name the same rows; `gaps --all` prints each.
 - A `row` line is the smallest row of one shape that shows the lines above it, built from the shape alone, so it holds no value from the database. `rule=` says which validation today's code would refuse the row with, or `ok`. `children=` is the class of each child count: `1`, `0`, or `2+` children through that association. `parents=` is what the row's parent was through each `belongs_to`: the value of each of the parent's state columns, such as `{"member":{"plan":"basic","status":"closed"}}`, or why the row has none, `"missing"`.
 
-`gaps` exits 1 when there is a gap and 0 with no output when there is none.
+`gaps` exits 1 when there is a gap and 0 with no output when there is none. A file it cannot read stops it with exit code 1 and the file's path: `no file tmp/test.json` for a file that is not there, and `tmp/old.json: not a rowshape file: version 4, expected 5` for a file an older rowshape wrote. Scan again with this one; `rows`, `absent`, and `merge` say the same.
 
 ### 4. Decide each line
 

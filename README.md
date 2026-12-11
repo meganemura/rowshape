@@ -349,6 +349,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 ```
 
 - Tables and shapes are sorted, one column, parent, or shape per line, so the diff of two scans reads line by line.
+- `version` changes with the layout or the meaning of a class. Every command that reads a file refuses one of another version with its path, `old.json: not a rowshape file: version 4, expected 5`, and a file that is not there with `no file nothing.json`. Scan again.
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
 
