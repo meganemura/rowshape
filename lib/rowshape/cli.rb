@@ -84,7 +84,8 @@ module Rowshape
 
       models = models(args)
       models += Source::ActiveRecord.models if all
-      failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message}" }
+      # One line for one table: Postgres writes its message over several.
+      failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message.lines.first&.chomp}" }
       file = begin
         Rowshape.scan(models, rule:, keys:, children:, parents:, parent_columns:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:,
           checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0)
