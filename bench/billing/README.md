@@ -182,6 +182,45 @@ Ordering the pairs by how far fewer rows hold them than if their two features we
 | `memberships feature access =viewer` (a key of two columns) | a membership, with `account_id` and `user_id` merged into the row | without them the database refuses the row, `NotNullViolation` on `account_id`, because a line holds no column of the key; with them `Rowshape.plant` reads it back by `[account_id, user_id]` |
 | `line_items feature invoice parent missing` (the database refuses it) | a line item of the removed kind 4 whose invoice is gone | its `kind` reads as nil; with the stricter schema's foreign key added inside the test's transaction, the plant raises `ActiveRecord::InvalidForeignKey`: the key came after the rows, so they are a data fix before the migration |
 
+### Step 5: the stricter rules on the whole copy
+
+`verdicts --all` of today's code (base) and of `app/stricter.rb` (head), each in the four parts of step 1 at once, with `api_tokens` apart, against a schema database of its own side, then `merge` per side and `compare`:
+
+| Side | Slowest part, s | Other parts, s | Peak MB | File kB | `.rows` kB | `.rows` lines |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| base | 618.9 | 222.7, 229.9, 224.5 | 89 | 29 | 6,706 | 107,445 |
+| head | 600.0 | 257.1, 253.5, 253.4 | 90 | 30 | 7,089 | 108,564 |
+
+The head's first part is two runs, 570.2 s stopped at the loop's budget and 29.8 s from its checkpoint, after the fix of the constraint query in the findings; it ran alone, where the base's first part shared the machine with the other three for its first 230 s. `merge` took 0.4 s a side, `compare` 0.4 s. The `.rows` files hold the key of each row whose verdict is not ok: 13.8 MB for the two sides, which stay on the machine with the copy.
+
+`compare base.json head.json` printed 19 differences and the two `error` lines of `disputes`:
+
+```text
+invoices rule currency:blank: 50756 -> 50710
+invoices rule currency:blank,number:invalid: 10794 -> 10781
+invoices rule currency:blank,number:invalid,paid_at:greater_than_or_equal_to: 0 -> 13
+invoices rule currency:blank,paid_at:greater_than_or_equal_to: 0 -> 46
+invoices rule number:invalid: 10760 -> 10750
+invoices rule number:invalid,paid_at:greater_than_or_equal_to: 0 -> 10
+invoices rule paid_at:greater_than_or_equal_to: 0 -> 829
+invoices unique tenant_id,number: 0 -> 898
+invoices.currency not null: 0 -> 61550
+line_items check line_item_quantity_in_range: 0 -> 2889
+line_items foreign key invoice_id: 0 -> 5101
+line_items rule period_end:before_start: 1-4 -> 0
+line_items rule period_end:greater_than_or_equal_to: 0 -> 1-4
+subscriptions rule current_period_end:blank,current_period_start:blank: 0 -> 9757
+subscriptions rule current_period_end:blank,current_period_start:blank,quantity:greater_than_or_equal_to: 0 -> 23
+subscriptions rule current_period_end:blank,current_period_start:blank,state:closed_account: 0 -> 21
+subscriptions rule raised NoMethodError: 9801 -> 0
+subscriptions rule state:closed_account: 0 -> 290
+subscriptions.current_period_start not null: 0 -> 9908
+```
+
+Every count the answer key holds is there exactly: the 898 invoices of a duplicate number, the 61,550 with no currency, the 2,889 quantities above the bound, the 5,101 orphaned line items, the 9,908 subscriptions with no period, and the 898 invoices paid before issued, as 829 + 46 + 13 + 10 over four verdicts. Of the 443 active subscriptions of closed accounts, 311 are `state:closed_account`, 21 of them with no period; 4 are on a plan of the removed class, which raises before any rule runs; and 128 have an account that `Account`'s default scope hides, so `account` reads nil in the stricter rule too, and the rule passes the row.
+
+`compare --declared declared.md` met all 11 declarations and printed 8 lines no row declares. Each is a row that broke a rule before and breaks the new one too: its verdict is the set of its errors, so it leaves the line of its old error and joins a line of both, as the skill says a row does. The table, written before the verdicts were read, named what the change means and not the combinations, which a team cannot know until it reads the copy; declaring them takes a row each, with `any` where an old line only shrinks.
+
 ## Findings
 
 Each finding of the run, with what was done about it. A fix in the gem is its own commit, with a test on the library app.
