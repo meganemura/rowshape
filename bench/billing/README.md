@@ -111,6 +111,63 @@ The parts are not even. `--from` and `--to` bound the key of every table at the 
 
 Each part, and the whole scan, kept its checkpoint beside its file: 6.0 MB beside the first part and the whole, 240 kB beside the others. A scan deletes the folder only when every table was read, and `disputes` never is. The folder holds exact counts and the last key read, so on a copy that lacks a table the code names, `--except` that table, or the folder stays beside the file.
 
+### Step 2: what the file holds
+
+`rowshape audit` of the merged file took 3.8 s and printed 183 lines: the 30 tables (29 read and `disputes`), their columns and their parents' state columns, the associations, the error types of each table's rule, four exception classes, and the values the code lists. Each was read. None is a value of the copy:
+
+- The custom validator's message, `INV-12 is not a number of the form ...`, is the verdict `number:invalid`, its error type; `invalid` is a name the grammar holds, and the message never reaches the file.
+- The class `SeatPlan` that the code no longer has is `type not listed` and the verdict `raised ActiveRecord::SubclassNotFound`; `listed plans.type` holds the four classes the code has.
+- The unknown polymorphic type of `payments.source_type` is `source parent unknown type` and the exception `NameError`, a class name.
+- The database's error for `disputes`, `PG::UndefinedTable: ERROR: relation "disputes" does not exist`, is the class `ActiveRecord::StatementInvalid` in the file. The whole text goes to the scan's stderr, on the machine that runs it.
+- `users.role` and `line_items.kind`, integer enums, are listed as `0, 1, 2` and `0, 1, 2, 3`, the numbers the code maps.
+
+A search of every file the run wrote, 63 files outside the checkpoints, for the planted values (names, cities, `INV-`, `SeatPlan`, `Voucher`, `example.test`, the validator's message, the database's error text, and the 40 tenants' slugs) found them in three places only: the database's error text in the scans' stderr logs, and the tenants' slugs in `keyed.json`, the scan of `Account` with `--keys accounts.settings`, and in its audit. Each tenant writes its own key, `<slug>.cost_center`, so naming that column in `--keys` writes 41 keys, 40 of them a tenant's slug, and `audit` lists every one under `keys accounts.settings`. That is the opt-in the skill leaves to the owner of the data, and the audit is where the owner sees it; the scan without `--keys` holds no key.
+
+### Step 3: the suite, gaps, and the answer key
+
+The suite's 56 tests ran with the recorder in 7.4 s. `gaps` of the merged file against the file they wrote took 9.8 s and 396 MB, and printed 617 lines: 264 `feature`, 234 `candidate pair`, 118 `row`, and the `error` of `disputes`. `gaps --all` printed 821, with 438 pairs. A scan with `--sample 100` took 183.8 s, and its gaps printed 566 lines.
+
+| Kind | Rows | Line | Whole copy | Sample of 1 in 100 |
+| --- | ---: | --- | --- | --- |
+| rows from before a NOT NULL | 61,550 | `invoices feature currency nil` | printed | printed |
+| | | `invoices feature rule currency:blank` | printed | printed |
+| rows from before a validation | 326 | `subscriptions feature quantity <min` | printed | printed |
+| | | `subscriptions feature rule quantity:greater_than_or_equal_to` | printed | printed |
+| rows from before an enum value was removed | 20,140 | `line_items feature kind not listed` | printed | printed |
+| | | `line_items feature rule kind:inclusion` | printed | printed |
+| orphans after a hard delete | 5,101 | `line_items feature invoice parent missing` | printed | printed |
+| | 446 | `payments feature invoice parent missing` | printed | printed |
+| active subscriptions of closed accounts | 443 | `subscriptions candidate pair account.state =closed + state =active` | echo of `account.state =closed + canceled_at nil` | the same echo |
+| invoices paid before issued | 898 | `invoices feature issued_at <=> paid_at after` | printed | printed |
+| zero-item invoices | 5,312 | `invoices candidate pair line_items count 0 + status =paid` | echo of `line_items count 0 + paid_at set` | the same echo |
+| duplicate unique rows | 898 | none: a shape is one row, and `compare` counts these | | |
+| padded strings | 263 | `users feature name len 2+ [ascii space] pad` | printed | printed |
+| empty strings | 95 | `accounts feature name empty` | printed | printed |
+| | | `accounts feature rule name:blank` | printed | printed |
+| numbers out of today's bounds | 64 | `coupons feature percent_off >max` | printed | missing |
+| | | `coupons feature rule percent_off:less_than_or_equal_to` | printed | missing |
+| | 2,889 | `line_items feature quantity >max` | printed | printed |
+| | | `line_items feature rule quantity:less_than_or_equal_to` | printed | printed |
+| a removed STI class | 4 | `plans feature type not listed` | printed | missing |
+| | | `plans feature rule raised ActiveRecord::SubclassNotFound` | printed | missing |
+| an unknown polymorphic type | 459 | `payments feature source parent unknown type` | printed | printed |
+| JSON of another type | 209 | `accounts feature settings string` | printed | printed |
+| | | `accounts feature rule settings:not_an_object` | printed | printed |
+| a validator that raises on old rows | 9,908 | `subscriptions feature rule raised NoMethodError` | printed | printed |
+| a value in a validator's message | 21,554 | `invoices feature rule number:invalid` | printed | printed |
+| rare: a period that ends before it starts | 1 | `line_items feature period_start <=> period_end after` | printed | missing |
+| | | `line_items feature rule period_end:before_start` | printed | missing |
+| rare: a unit price below zero | 2 | `line_items feature unit_amount_cents <min` | printed | missing |
+| | | `line_items feature rule unit_amount_cents:greater_than_or_equal_to` | printed | missing |
+| rare: a description longer than today's bound | 4 | `line_items feature description len >200 [ascii space]` | printed | missing |
+| | | `line_items feature rule description:too_long` | printed | missing |
+
+Every kind but one is a line of the whole copy's gaps: 18 as `feature` lines, and 2 as a `candidate pair` that another pair of the same rows stands for, with `echoes=`. The one with no line, two invoices of one number in a tenant, is a fact about two rows, and a shape is one row; step 5 counts it. The sample of 1 in 100 lost the three rare kinds of 1 to 4 rows in ten million, the 4 plans of a removed class, and the 64 coupons out of bounds among 3,979.
+
+A person reads 498 lines to decide: 264 features and 234 pairs; the 118 `row` lines are the rows to plant, decided with their gap. 124 of the features are in the 19 tables where the suite makes rows of one shape or none, such as `addresses` and `webhook_deliveries`, where each class production holds and that shape does not is a line. The pairs do not drown the features: each table prints its features first, and the 234 pairs are fewer than them. They are many in the four tables the suite tests most, 65 in `subscriptions` and 46 in `invoices`, most of them two common classes the suite makes apart and never together, such as `line_items count 2+ + paid_at set`.
+
+Ordering the pairs by how far fewer rows hold them than if their two features were independent (lift, as `absent` reads) would not bring the planted pairs up. The closed accounts' pair has a lift of 0.05 and is first of the 65 in `subscriptions` in the order `gaps` prints, and first by lift too. The zero-item invoices are as often paid as other invoices, lift 0.999: they are 8th of the 46 pairs of `invoices` as printed, 17th by lift, and 24th by fewest rows. What makes that pair wrong is what the words mean, and a person reads it; the order stays.
+
 ## Findings
 
 Each finding of the run, with what was done about it. A fix in the gem is its own commit, with a test on the library app.
