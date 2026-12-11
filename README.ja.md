@@ -13,6 +13,9 @@ rowshape は形ごとの件数をシェイプファイルに残し、そのフ�
 - 特徴のペアをすべて覆う少数の形と、それぞれの最小の行(`rowshape rows`)
 - それらの形の中で行を引く hegeltest のジェネレーター(`Rowshape::Hegel.rows`)
 
+同じコピーは、ルールの変更を出す前のもう 1 つの問いにも答えます。
+新しいバリデーション、NOT NULL、一意のインデックス、チェック制約、外部キーが、本番の行のうちいくつを不正にするかです(各側で `rowshape verdicts`、そのあと `rowshape compare`)。
+
 ## 見つかるもの
 
 アプリのルートでスキャンを 2 回走らせます。
@@ -358,6 +361,7 @@ $ rowshape rows prod.json loans
 - `rule` の特徴は、`ok` か、今のバリデーションがその行の列について報告する `attribute:error` を並べたものです。
   `taken` と関連のエラーは、ほかの行によるので除きます。
   一意性のバリデーションは、スキャンが `rule` を読むあいだは動かないので、問い合わせを送りません。
+  使用済みになる行は、代わりに `rowshape verdicts` が 1 回の問い合わせで数えます(「ルールを厳しくする前に」を見てください)。
   バリデーションが例外を出したときは `raised ErrorClass` になります。
   例外のクラスに名前が無いときは、継承元のうち名前のある最初のクラスの名前になります。
   エラーの種類がシンボルでないときは `attribute:invalid` になります。
@@ -943,12 +947,256 @@ members row rule=ok {"name":"aa","plan":"gold","status":"active","fines_cents":1
 どちらも変わったのはコードだけなので、差にはなりません。
 どの分類を比べるか、片側にしか無い特徴がなぜ差にならないかは、[docs/decisions/0019-files-of-two-versions-of-the-code.md](docs/decisions/0019-files-of-two-versions-of-the-code.md) に書いています。
 
+## ルールを厳しくする前に
+
+同じコピーは、もう 1 つの問いにも答えます。
+変更がバリデーション、NOT NULL、一意のインデックス、チェック制約、外部キーを足すとき、本番が持つ行のうちいくつがそれで不正になるか、という問いです。
+`rowshape verdicts` は、変更の片側のコードでコピーを読みます。
+`rowshape compare` は、その変更が動かすものを出します。
+
+```
+git switch main && bin/rails db:test:prepare
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape verdicts Member Loan Hold --out base.json
+git switch stricter-members && bin/rails db:test:prepare
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape verdicts Member Loan Hold --out head.json
+bundle exec rowshape compare base.json head.json
+```
+
+それぞれの側は自分のコードで別のプロセスとして走るので、相手の側のコードを必要としません。
+どちらの側も同じコピーを読みます。
+各側のスキーマは、その側のテスト用データベースが持つものです。
+`db:test:prepare` が、その側の `db/schema.rb` から読み込みます。
+
+`test/fixtures/library/stricter.rb` は、図書館アプリのルールを変えたものです。
+会員は設定を持たなければならず、延滞料は 200 までで、名前は大文字と小文字を問わずほかの会員と重なってはいけません。
+古い版が延長回数を 0 未満で残した貸し出しは、確かめる前に延長 0 回として読みます。
+会員が一度に予約できる資料は 1 つです。
+そのスキーマは、会員の設定への NOT NULL、会員の名前と予約の会員への一意のインデックス、延長回数が 0 から 3 であるというチェック制約、貸し出しから会員への外部キーを足します。
+コピーは、最初の例のものにカタログの予約を加えたものです。
+`config/environment.rb` は、テスト用データベースのパスを `LIBRARY_SCHEMA` から読みます。
+1 つ目のコマンドは今のルールで、2 つ目は厳しいルールで走らせます。
+
+```
+$ rowshape verdicts Member Loan Hold --out base.json
+wrote base.json
+wrote base.json.rows
+holds rows=7 shapes=1
+loans rows=7 shapes=2
+members rows=6 shapes=5
+$ rowshape verdicts Member Loan Hold --out head.json
+wrote head.json
+wrote head.json.rows
+holds rows=7 shapes=1
+loans rows=7 shapes=1
+members rows=6 shapes=5
+$ rowshape compare base.json head.json
+holds unique member_id: 0 -> 1-4
+holds uniqueness member_id: 0 -> 1-4
+loans check renewals_in_range: 0 -> 1-4
+loans foreign key member_id: 0 -> 1-4
+loans rule renewals:greater_than_or_equal_to: 1-4 -> 0
+members rule fines_cents:less_than_or_equal_to: 1-4 -> 0
+members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank: 0 -> 1-4
+members rule fines_cents:less_than_or_equal_to,preferences:blank: 0 -> 1-4
+members rule plan:inclusion: 1-4 -> 0
+members uniqueness name: 0 -> not counted (type)
+members.preferences not null: 0 -> 1-4
+```
+
+- `<table> rule <verdict>` の行は、その判定を持つテーブルの行を、変更の前と後で数えます。
+  判定はスキャンの `rule` の特徴と同じで、`ok` か、その側のバリデーションが報告する `attribute:error` です。
+  判定が変わった行は、ある行から抜けて別の行に入ります。
+  延滞料が 5001 で設定の無い会員は、`fines_cents:less_than_or_equal_to` から `fines_cents:less_than_or_equal_to,preferences:blank` に移りました。
+  `ok` は行になりません。
+  ほかの行が残したものだからです。
+  両側で同じように不正な行も、行になりません。
+  名前が空の会員がそうで、この変更のせいではないからです。
+- 判定は、その側のコードが読んだとおりの行について、コードが言うことです。
+  つまり、`before_validation` のコールバックを含めた `valid?` です。
+  行を書き換えるコールバックはそのまま走りますが、何も書き込みません。
+  スキャンが書き込みを断るからです。
+  厳しい `Loan` は、延長回数が 0 未満の貸し出しを延長 0 回として読みます。
+  そのため、延長回数 -1 の貸し出しは変更の後では `ok` になり、`renewals:greater_than_or_equal_to` の行は 0 になります。
+  コピーには -1 のまま残っていて、スキーマが足すチェック制約がその貸し出しを数えます(`loans check renewals_in_range: 0 -> 1-4`)。
+  判定は、次にその行を保存するときにコードが受け付けるかを示します。
+  制約は、保存されているとおりの行をデータベースが受け付けるかを示します。
+  その制約を足すマイグレーションが見つけるのと同じものです。
+- ほかの行は制約です。
+  制約は、保存された行が破るルールのうち、`valid?` が走らせないものです。
+  テーブルの行を読んだあとに、コピーへの SQL 1 回で数えます。
+  制約になるのは、まずコードの一意性のバリデーションです(`members uniqueness name`)。
+  スコープがあれば ` scope a,b` が、サブクラスが宣言するものには ` of Class` が付きます。
+  次に、その側のスキーマが宣言していてコピーに無い NOT NULL(`members.preferences not null`)、一意のインデックス(`holds unique member_id`)、チェック制約(`loans check renewals_in_range`)、外部キー(`loans foreign key member_id`)です。
+  条件付きの一意のインデックスと式への一意のインデックスは、`holds unique index NAME` と名前で呼びます。
+  チェック制約も名前で呼び、式では呼びません。
+  式にはリテラルが入りうるからです。
+  同じ名前になる 2 つの制約、たとえば条件の違う同じ列への一意性のバリデーション 2 つには、番号を付けます(`members uniqueness name 2`)。
+- その側のスキーマは、アプリのテスト環境のデータベースです。
+  接続自身の `columns`、`indexes`、`check_constraints`、`foreign_keys` で読みます。
+  マイグレーションは走らせないので、マイグレーションが最初に止まる 1 つだけでなく、すべての制約を数えます。
+  コピーが一部の列への一意のインデックスで覆っている一意のインデックスは、制約になりません。
+  名前が違っても式が同じチェック制約も、制約になりません。
+  コピーにあっても検証済みでないチェック制約や外部キーは、制約になります。
+  その行は一度も確かめられていないからです。
+  `--schema-from NAME` はアプリのデータベース設定の別の環境を、`--schema-from URL` は URL で指したデータベースを読みます。
+  `--no-schema` はどれも読まず、一意性のバリデーションだけを数えます。
+  スキーマのデータベースは、コピーと同じアダプターでなければなりません。
+  アダプターが違うと、スキーマの書き方も違うからです。
+- 一意性のバリデーションは、スキャンが `rule` を読むあいだは問い合わせを送りません(「値が分類になるまで」を見てください)。
+  その制約は、バリデーション自身の問い合わせが使用済みとする行を、バリデーションと同じ比べ方で数えます。
+  `case_sensitive` にはアダプターの比べ方を使い、`scope` の各列は `nil` 同士を等しいとして比べ、レコードを取らない `conditions` も守ります。
+  素の SQL でたどれないものは数えず、理由を示します。
+  上の `not counted (type)` は、厳しい `Member` が、バリデーションが比べる前に名前を整える(`normalizes`)からです。
+  理由には次のものがあります。
+  `if`、`unless`、レコードを取る `conditions`、`allow_blank`。
+  関連の名前で指した属性には `association`。
+  `normalizes`、enum、`encrypts` が型を飾る属性には `type`。
+  コピーに無いものには `no column` と `no table`。
+  式への一意のインデックスと列の先頭部分への一意のインデックスには `expression` と `lengths`。
+  コピーが断った問い合わせには `raised CLASS`。
+  制約が比べるのは保存されている値で、`before_validation` が書くはずの値ではありません。
+- `compare` は、前と後の 2 つの値が 1 つの件数になりえない対象を、対象の順に `<target>: <before> -> <after>` と出します。
+  1 行でも出せば 1 で終わります。
+  値はファイルが書いたとおりで、`0`、5 以上の件数、ファイルが帯にした件数の `1-4`、ファイルが隠した件数の `>0`、`not counted (reason)` のどれかです。
+  ファイルが挙げない対象は `0` です。
+  そのため、1 から 4 のあいだで動いた件数は行になりません。
+  隠した件数の横にある 7 も行になりません。
+  隠した件数も 7 でありうるからです。
+  `--counts hidden` の 2 つのファイルのあいだでは、行は判定や制約が現れたか消えたかを示します。
+
+```
+$ rowshape compare base-hidden.json head-hidden.json | head -3
+holds unique member_id: 0 -> >0
+holds uniqueness member_id: 0 -> >0
+loans check renewals_in_range: 0 -> >0
+```
+
+どちらかのファイルが読めなかったテーブルは、`<table> error <Class> in <file>: its rows were not read` と最初に挙げ、それ以上は比べません。
+`compare` は、`scan` のファイルを `scan.json is no file of rowshape verdicts: its scan read the columns` と断ります。
+テーブルの抜き出し方が違うファイルも断ります。
+制約を SQL で数え、スキーマをマイグレーションせずに読む理由は、[docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md](docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md) に書いています。
+
+### 宣言した違い
+
+行を不正にするつもりの変更は、コードの横でそう書きます。
+プルリクエストの説明や、変更が足すファイルに書く Markdown の表です。
+`compare --declared FILE` は、FILE の中で見出しが `| Target | Observation | Before | After |` である最初の表を読みます。
+
+```
+| Target | Observation | Before | After |
+| --- | --- | --- | --- |
+| members.preferences not null | x_constraint_broken | 0 | >0 |
+| members rule fines_cents:less_than_or_equal_to,preferences:blank | x_row_invalid | 0 | >0 |
+| members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank | x_row_invalid | 0 | >0 |
+| members rule fines_cents:less_than_or_equal_to | x_row_invalid | any | 0 |
+| members rule plan:inclusion | x_row_invalid | any | 0 |
+| members uniqueness name | x_constraint_broken | 0 | any |
+| loans rule renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
+| loans check renewals_in_range | x_constraint_broken | 0 | 1-4 |
+| loans foreign key member_id | x_constraint_broken | 0 | 0 |
+```
+
+```
+$ rowshape compare base.json head.json --declared declared.md
+holds unique member_id: 0 -> 1-4
+holds uniqueness member_id: 0 -> 1-4
+mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 0
+8 declared
+```
+
+- Target は、`compare` が出すとおりの対象です。
+  バッククォートで囲んでもかまいません。
+  Observation は、判定の行なら `x_row_invalid`、制約なら `x_constraint_broken` です。
+  ほかの Observation の行はほかのツールのものとして、そのままにします。
+  そのため、1 つの表に両方を書けます。
+- Before と After は、件数、`1-4` のような範囲、`>N`、`any` のどれかです。
+  コピーは毎日変わります。
+  件数が動くところは範囲か `>0` で、気にしないところは `any` で宣言します。
+  `not counted` に合うのも `any` だけです。
+- ファイルが書いた値と宣言した値の両方でありうる件数があれば、その宣言は合っています。
+  `1-4` は `2`、`0-2`、`>0` に合い、`>0` は 0 以外のすべての件数に合います。
+- どの行も宣言していない違いは、`--declared` が無いときと同じく出します。
+  ファイルが合わない宣言は、両方の値を書いた `mismatch` の行になります。
+  最後の行は、合った宣言の数です。
+  宣言していない違いか合わない宣言があると、`compare` は 1 で終わります。
+  ここでは、チームは 2 つの資料を予約している会員を考えておらず、すべての貸し出しに会員がいると思っていました。
+- 次のものは、行番号を添えて断ります。
+  ファイルが別の Observation で見る対象(`declared.md:3: members unique name is observed as x_constraint_broken, not x_row_invalid`)。
+  2 回宣言した対象。
+  どの形でもない値(`declared.md:3: "few" is no count, range such as 1-4, >N, or any`)。
+  そうした表の無いファイル。
+
+`compare --json` は、違いを 1 つずつ JSON の 1 行で出します。
+宣言を独自の形式で読むツールのためです。
+隠した件数は `"max":null`、数えなかった制約は `{"not_counted":"type"}`、どちらかのファイルが読めなかったテーブルは `{"table":...,"unread":...,"file":...}` です。
+
+```
+$ rowshape compare base.json head.json --json | head -2
+{"target":"holds unique member_id","observation":"x_constraint_broken","before":{"min":0,"max":0},"after":{"min":1,"max":4}}
+{"target":"holds uniqueness member_id","observation":"x_constraint_broken","before":{"min":0,"max":0},"after":{"min":1,"max":4}}
+```
+
+件数をなぜ範囲として比べるのか、宣言をなぜ Markdown の表にしたのかは、[docs/decisions/0024-compare-prints-what-a-change-moves.md](docs/decisions/0024-compare-prints-what-a-change-moves.md) に書いています。
+
+### コピーの外に出るもの
+
+判定のファイルはシェイプファイルなので、同じ守りがあります。
+入っている文字列は、コードとスキーマが宣言した名前と rowshape 自身の言葉だけで、`audit` がそれを並べます。
+5 未満の件数は 1 と書き、`--counts hidden` はすべての件数を 1 と書きます。
+
+```
+$ rowshape audit head.json
+tables 3: holds, loans, members
+columns holds 3: card_number, member_id, placed_at
+columns loans 8: borrowed_at, created_at, lost, member_id, renewals, returned_at, title, updated_at
+columns members 8: created_at, deleted_at, fines_cents, name, plan, preferences, status, updated_at
+constraints loans 1: renewals_in_range
+errors members 4: blank, inclusion, less_than_or_equal_to, too_long
+listed members.plan 2: basic, plus
+listed members.status 2: active, closed
+```
+
+横にある `FILE.rows` には、判定が ok でない行のキーを、1 行に 1 つの JSON で書きます。
+データを直す人が、件数の指す行を見つけるためのものです。
+
+```
+$ cat head.json.rows
+{"table":"members","id":2,"verdict":"name:blank"}
+{"table":"members","id":3,"verdict":"fines_cents:less_than_or_equal_to,preferences:blank"}
+{"table":"members","id":4,"verdict":"name:too_long"}
+{"table":"members","id":5,"verdict":"fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank"}
+```
+
+キーは値でありうる(キーになっているメールアドレスなど)ので、このファイルはチェックポイントと同じく、コピーのあるマシンに置いておいてください。
+制約の問い合わせは行を数えるだけで、どの行かは挙げません。
+そのため、制約だけを破る行はここに現れません。
+
+### 大きなコピーで、前と後
+
+`verdicts` は `scan` と同じようにコピーを読みます。
+`--all`、`--table`、`--except`、`--from` と `--to`、`--sample`、`--batch`、`--resume`、`--pause`、`--counts hidden`、`--progress` が使え、`merge` は部分のファイルを足し合わせます。
+制約は、`--sample` を付けても部分のすべての行で数えます。
+抜き出しはキーのダイジェストで選ぶので、SQL では計算できないからです。
+再開したスキャンは、各テーブルの制約を 1 回だけ数え、`FILE.rows` を続きの場所まで切り詰めます。
+`--table NAME` は、モデルの無いテーブルについてスキーマの制約だけを読みます。
+ルールを宣言するのはコードだけだからです。
+`verdicts` が読まない特徴のスイッチ(`--no-rule`、`--no-children`、`--no-parents`、`--keys`、`--parents`)は断ります。
+
+`bench/verdicts.rb` が読む 80 万行の図書館のコピーでは、厳しいルールでの `verdicts Member Loan` は、3 回の実行で 30 秒から 36 秒かかりました。
+ルールだけのスキャンは 40 秒から 43 秒です。
+判定のファイルは列の分類を持たないからです。
+5 つの制約は合わせて 0.2 秒ほどで、1 つあたり 0.01 秒から 0.09 秒でした。
+SQL で数えた一意性のバリデーションは 0.08 秒、スコープ付きで 0.10 秒、条件付きで 0.30 秒でした([docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md](docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md))。
+
 ## ほかのコマンド
 
 ```
 usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
                      [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
                      [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+       rowshape verdicts [MODEL...] [--all] [--table NAME]... --out FILE [--schema-from NAME] [--no-schema] [--except NAME]... [--counts hidden]
+                         [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+       rowshape compare BASE_FILE HEAD_FILE [--declared FILE | --json]
        rowshape merge FILE... --out FILE
        rowshape audit FILE
        rowshape rows FILE TABLE
@@ -984,10 +1232,10 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 `absent --all` は、ペアを 1 つずつ別の行に出します。
 
 `results` は、1 行ごとに `{"table":..., "id":..., "key":[...]}` の JSON を 1 行出します。
-キーはその行の特徴です。
+キーはその行の特徴で、差の行や形の行をコピーの中で見つけるために使います。
 主キーが複数の列なら、id はその値の配列です。
-変更の前後でコピーを比べるツールが、同じ流れを読みます。
 行の id を含むので、出力はコピーのあるマシンの外に出さないでください。
+ルールの変更が不正にする行を数えるには、各側で `verdicts` を走らせて `compare` します(「ルールを厳しくする前に」を見てください)。
 
 `--no-rule` を付けると `rule` の特徴を除き、スキャンはバリデーションを走らせません。
 `--no-children` を付けると子の数を除き、スキャンは子のテーブルに問い合わせません。
@@ -1197,6 +1445,7 @@ every.unread                           # {"reviews" => "ActiveRecord::StatementI
 keys = Rowshape::Verdicts::RowsFile.new("prod.json.rows")   # the key of each row whose verdict is not ok, which stays with the copy
 verdicts = Rowshape.verdicts([Member, Loan], schema: "test", rows: keys)   # in the app, against the copy; takes scan's from:, to:, sample:, checkpoint:, pause:, counts:, except:
 verdicts.table("members").constraints.map(&:name)   # ["members unique name", "members uniqueness name", "members.preferences not null"]
+Rowshape::Verdicts.compare(Rowshape.load("base.json"), Rowshape.load("head.json")).map(&:line)   # the lines compare prints; to_h gives a line of compare --json
 
 members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features
@@ -1237,6 +1486,9 @@ Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as give
 ただし一意性のバリデーションは除きます。
 これは行ごとにテーブルに問い合わせ、そのエラー `taken` はほかの行によるもので、`rule` には入らないからです。
 飛ばすのはスキャンを走らせるファイバーの中だけなので、スキャンを走らせたコンソールでは、アプリのとおりにバリデーションが動きます。
+`bench/verdicts.rb` が読む図書館のコピーでは、どの 2 人の会員も同じ値を持たずインデックスも無い列への一意性のバリデーションが、1 行あたり 13 ms から 19 ms かかっていました。
+20 万人の会員で 1 時間ほどです。
+厳しいルールで全会員のルールを読むのは、今は 14.5 秒です([docs/decisions/0022-a-uniqueness-validator-does-not-query-while-the-rule-is-read.md](docs/decisions/0022-a-uniqueness-validator-does-not-query-while-the-rule-is-read.md))。
 
 `Rowshape.plant` は、rowshape で唯一書き込むメソッドです。
 モデルの属性の型を通さずに Arel で INSERT を組むので、バリデーションもコールバックも `normalizes` も enum も動きません。

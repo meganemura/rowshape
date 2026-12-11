@@ -46,5 +46,178 @@ module Rowshape
       # @rbs return: void
       def close: () -> void
     end
+
+    # What a file can tell of how many rows a target counts: at least min
+    # and at most max, which is nil where the file hid its counts, or, for
+    # a constraint no query counted, the reason. A count a file wrote as 1
+    # is 1 to 4 where it bands its counts and 1 or more where it hides
+    # them; a target the file does not name is 0.
+    class Value < Data
+      attr_reader min(): Integer
+
+      attr_reader max(): Integer?
+
+      attr_reader reason(): String?
+
+      def self.new: (Integer min, Integer? max, String? reason) -> instance
+                  | (min: Integer, max: Integer?, reason: String?) -> instance
+
+      def self.members: () -> [ :min, :max, :reason ]
+
+      def members: () -> [ :min, :max, :reason ]
+    end
+
+    class Value
+      ZERO: Value
+
+      # The value +written+, as +file+ writes a count, stands for.
+      # @rbs written: Integer
+      # @rbs file: ShapeFile
+      # @rbs return: Value
+      def self.written: (Integer written, ShapeFile file) -> Value
+
+      # How compare prints it: 0, 7, 1-4, >0, or not counted (type).
+      # @rbs return: String
+      def to_s: () -> String
+
+      # Whether some count is both this value and +other+, a value a
+      # person declared: a not counted value is only any's, which is a
+      # value of every count and every reason.
+      # @rbs other: Value
+      # @rbs return: bool
+      def meets?: (Value other) -> bool
+
+      # Whether +other+, a value another file writes, can be the same count
+      # as this one, or the same reason it was not counted.
+      # @rbs other: Value
+      # @rbs return: bool
+      def same?: (Value other) -> bool
+
+      # The reason of the value any, which a person declares for a target
+      # whose numbers they do not hold to.
+      ANY: String
+    end
+
+    # A target whose value differs between two files: a verdict of a table,
+    # observed as x_row_invalid, or a constraint, observed as
+    # x_constraint_broken.
+    class Difference < Data
+      attr_reader target(): String
+
+      attr_reader observation(): String
+
+      attr_reader before(): Value
+
+      attr_reader after(): Value
+
+      def self.new: (String target, String observation, Value before, Value after) -> instance
+                  | (target: String, observation: String, before: Value, after: Value) -> instance
+
+      def self.members: () -> [ :target, :observation, :before, :after ]
+
+      def members: () -> [ :target, :observation, :before, :after ]
+    end
+
+    class Difference
+      # @rbs return: String
+      def line: () -> String
+
+      # @rbs return: Hash[Symbol, untyped]
+      def to_h: () -> Hash[Symbol, untyped]
+
+      VALUE: ^(Value) -> Hash[Symbol, untyped]
+    end
+
+    ROW_INVALID: String
+
+    CONSTRAINT_BROKEN: String
+
+    # The value each target of +file+ holds, by target, with its
+    # observation: each verdict of each table but ok, which is what the
+    # others leave, as "<table> rule <verdict>", and each constraint by its
+    # name. A table the file could not read holds none.
+    # @rbs file: ShapeFile
+    # @rbs return: Hash[String, [String, Value]]
+    def self.values: (ShapeFile file) -> Hash[String, [ String, Value ]]
+
+    # Each target whose value +base+ and +head+, files of rowshape verdicts
+    # on two versions of the code, cannot both be, in order of target: no
+    # one count is both its value before and its value after, or one side
+    # counted it and the other could not. Values are what the files write,
+    # so a change inside the band of 1 to 4 does not show, and neither does
+    # a count of 7 beside a count the other file hid, which can be 7 too.
+    # Between files that write counts alike, that is a value written
+    # otherwise. Files whose shapes hold more than the rule, or a table
+    # sampled unlike, are refused: their counts are of other things.
+    # @rbs base: ShapeFile
+    # @rbs head: ShapeFile
+    # @rbs base_path: String
+    # @rbs head_path: String
+    # @rbs return: Array[Difference]
+    def self.compare: (ShapeFile base, ShapeFile head, ?base_path: String, ?head_path: String) -> Array[Difference]
+
+    # The differences a team declared it expects of a change, from a
+    # Markdown table the change's description or its repository keeps:
+    #
+    #   | Target | Observation | Before | After |
+    #   | --- | --- | --- | --- |
+    #   | members.preferences not null | x_constraint_broken | 0 | >0 |
+    #
+    # Target is a target as compare prints it, in backticks or not; a row
+    # of another observation is another tool's and is left alone. Before
+    # and After are a count, a range such as 1-4, >N, or any.
+    class Declared < Data
+      attr_reader path(): String
+
+      attr_reader rows(): Array[[ Integer, String, String, Value, Value ]]
+
+      def self.new: (String path, Array[[ Integer, String, String, Value, Value ]] rows) -> instance
+                  | (path: String, rows: Array[[ Integer, String, String, Value, Value ]]) -> instance
+
+      def self.members: () -> [ :path, :rows ]
+
+      def members: () -> [ :path, :rows ]
+    end
+
+    class Declared
+      HEADER: Array[String]
+
+      # @rbs path: String
+      # @rbs return: Declared
+      def self.read: (String path) -> Declared
+
+      # The rows of the first table whose header is HEADER, each with its
+      # line's number. A target declared twice, a value that is none of
+      # the forms, and a file with no such table are refused.
+      # @rbs text: String
+      # @rbs path: String
+      # @rbs return: Declared
+      def self.parse: (String text, String path) -> Declared
+
+      # The cells of a Markdown table's line, or nil for a line of no table.
+      # @rbs line: String
+      # @rbs return: Array[String]?
+      def self.cells: (String line) -> Array[String]?
+
+      # @rbs text: String
+      # @rbs path: String
+      # @rbs number: Integer
+      # @rbs return: Value
+      def self.value: (String text, String path, Integer number) -> Value
+
+      # The targets it declares that +found+ holds, and each row whose
+      # declaration the files' values do not meet, as a line. +found+ gives
+      # each target's observation and values; a target it lacks is 0 on
+      # both sides, since neither file names it.
+      # @rbs found: Hash[String, [String, Value, Value]]
+      # @rbs return: [Array[String], Array[String]]
+      def judge: (Hash[String, [ String, Value, Value ]] found) -> [ Array[String], Array[String] ]
+
+      private
+
+      # @rbs value: Value
+      # @rbs return: String
+      def shown: (Value value) -> String
+    end
   end
 end

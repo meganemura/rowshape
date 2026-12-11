@@ -44,10 +44,18 @@ class Hold < ActiveRecord::Base
 end
 
 module Library
-  # The stricter rules' schema, on the database connected now: the
-  # tables of library.rb and catalog.rb, with the constraints above.
-  def self.stricter_schema!
-    create_schema
+  # The stricter rules' schema, on +database+, which it connects to: the
+  # tables of library.rb and catalog.rb, with the constraints above. A
+  # server keeps its databases from one test to the next, and refuses to
+  # drop members while a foreign key of loans names it, so that goes first.
+  def self.stricter_schema!(database)
+    begin
+      ActiveRecord::Base.establish_connection(config(database))
+      ActiveRecord::Base.with_connection { |connection| connection.remove_foreign_key(:loans, :members, if_exists: true) if connection.table_exists?(:loans) }
+    rescue ActiveRecord::NoDatabaseError
+      nil
+    end
+    connect(database)
     Catalog.create_schema
     ActiveRecord::Schema.define do
       change_column_null :members, :preferences, false

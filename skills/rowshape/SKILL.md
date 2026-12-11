@@ -1,6 +1,6 @@
 ---
 name: rowshape
-description: Use in a Rails app that bundles rowshape and has a copy of production you may read, to find the rows production holds that the tests never make (rows older code wrote, manual fixes, imports), and to decide what to do with each one. Scan the copy into a shape file, record the shapes the tests make while they run, read `rowshape gaps`, then for each line plant the row in a failing test and fix the code, report it as a data fix or a missing constraint, or set it aside as chance, and keep each decision in a file `gaps --decided` reads. Also use `rowshape absent` to find candidate invariants, and `rowshape gaps` between two scans of production to see what a month brought.
+description: Use in a Rails app that bundles rowshape and has a copy of production you may read, to find the rows production holds that the tests never make (rows older code wrote, manual fixes, imports), and to decide what to do with each one. Scan the copy into a shape file, record the shapes the tests make while they run, read `rowshape gaps`, then for each line plant the row in a failing test and fix the code, report it as a data fix or a missing constraint, or set it aside as chance, and keep each decision in a file `gaps --decided` reads. Also use `rowshape absent` to find candidate invariants, and `rowshape gaps` between two scans of production to see what a month brought. Before a change adds or tightens a validation, a NOT NULL, a unique index, a check, or a foreign key, run `rowshape verdicts` on each side and `rowshape compare` to count the production rows it turns wrong, and check them against what the change declares with `compare --declared`.
 ---
 
 # rowshape
@@ -9,12 +9,15 @@ rowshape answers one question: what does production hold that my tests never mak
 
 It reads each row of a production copy as a shape: the class of each column's value (`empty`, `<min`, `len 2+ [ascii] pad`, `not listed`), never the value, the order of each pair of times, how many children the row has, and what its parent is. It writes the count of each shape to a shape file. `rowshape gaps` compares the copy's file with a file of the rows the tests make, recorded while they run, and prints one line per gap. You decide each line. When today's code must handle the row, `Rowshape.plant` puts it into the test database exactly as production holds it, and the test shows what the code does with it.
 
+The same copy answers a second question before a change tightens a rule: how many of the rows production holds does it turn wrong? See "Before you tighten a rule".
+
 ## When to use it, and when not
 
 Use it when:
 
 - you have a copy of production you may read: a restored backup, or a replica, that the app can reach through `DATABASE_URL`;
-- a change or a bug report touches a table whose rows older code wrote, or that people fixed by hand or imported.
+- a change or a bug report touches a table whose rows older code wrote, or that people fixed by hand or imported;
+- a change adds or tightens a validation, a NOT NULL, a unique index, a check, or a foreign key.
 
 Do not use it when:
 
@@ -84,7 +87,7 @@ visits error Rowshape::Error
 
 Report each `error` line to the person: a model whose table the copy lacks is code newer than the copy, or a model nothing uses, and a table with no primary key cannot be scanned. A table whose parent's table the copy lacks is an `error` line too, with the parent's error, and is no table of missing parents. `gaps` names a table either file could not read before anything else, prints no gap of it, and exits 1.
 
-The scan runs every validation on every row to give its `rule` feature, the ones that query included, but uniqueness validators: their error, `taken`, is about other rows, so the scan skips them and sends no query for them. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
+The scan runs every validation on every row to give its `rule` feature, the ones that query included, but uniqueness validators: their error, `taken`, is about other rows, so the scan skips them and sends no query for them, and `rowshape verdicts` counts them with one query each (see "Before you tighten a rule"). Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
 
 A copy of millions of rows takes minutes. When stderr is a terminal, or with `--progress`, the scan prints a line there at most once a second: the table, the rows read from it so far, and the rows per second since its scan began. On a copy of the library app with 200,000 members and 600,000 loans:
 
@@ -548,6 +551,118 @@ members row rule=ok {"name":"aa","plan":"gold","status":"active","fines_cents":1
 
 The gaps are the new member and its loan, shapes the tests may not make yet: run step 2 and step 3 against them. A row whose class moved only because the code changed, such as the gold member older code left, now `=gold` and `ok`, is no gap. A gap here that no deploy explains is a row something other than the code wrote: an import, a console, a manual fix. Report it as step 6 says.
 
+## Before you tighten a rule
+
+The second use. A change adds a validation, a NOT NULL, a unique index, a check, or a foreign key, or tightens one. Before it ships, count the rows production holds that it turns wrong, and say in the change what it turns wrong on purpose. Each side of the change reads the same copy with its own code, in a process of its own. Its schema is the one its test database holds, so prepare that database on each side first:
+
+```sh
+git switch main && bin/rails db:test:prepare
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape verdicts Member Loan Hold --out tmp/base.json
+git switch stricter-members && bin/rails db:test:prepare
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape verdicts Member Loan Hold --out tmp/head.json
+bundle exec rowshape compare tmp/base.json tmp/head.json
+```
+
+`--schema-from NAME` reads the schema from another environment of `config/database.yml`, `--schema-from URL` from a database by its URL, and `--no-schema` from none, which counts the uniqueness validators alone. `verdicts` takes the scan's `--all`, `--table`, `--except`, `--from`, `--to`, `--resume`, `--pause`, and `--counts hidden`, and `merge` adds up its parts. On the library app, with the stricter rules of `test/fixtures/library/stricter.rb` on the second side (a member must have preferences, owes at most 200, and has a name no other member has in any case; a loan whose renewals are below zero reads as renewed none before it is checked; a member holds one item at a time; and a schema with a NOT NULL on preferences, unique indexes on a member's name and a hold's member, a check of renewals, and a foreign key from a loan to its member):
+
+```text
+wrote tmp/base.json
+wrote tmp/base.json.rows
+holds rows=7 shapes=1
+loans rows=7 shapes=2
+members rows=6 shapes=5
+```
+
+```text
+wrote tmp/head.json
+wrote tmp/head.json.rows
+holds rows=7 shapes=1
+loans rows=7 shapes=1
+members rows=6 shapes=5
+```
+
+```text
+holds unique member_id: 0 -> 1-4
+holds uniqueness member_id: 0 -> 1-4
+loans check renewals_in_range: 0 -> 1-4
+loans foreign key member_id: 0 -> 1-4
+loans rule renewals:greater_than_or_equal_to: 1-4 -> 0
+members rule fines_cents:less_than_or_equal_to: 1-4 -> 0
+members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank: 0 -> 1-4
+members rule fines_cents:less_than_or_equal_to,preferences:blank: 0 -> 1-4
+members rule plan:inclusion: 1-4 -> 0
+members uniqueness name: 0 -> not counted (type)
+members.preferences not null: 0 -> 1-4
+```
+
+`compare` prints only what the change moves, and exits 1 when it moves anything. Read each line:
+
+- `<table> rule <verdict>: <before> -> <after>` counts the rows with that verdict, `attribute:error` as the side's validations report them. A verdict that comes from 0 is rows the new rule rejects: each fails `save` the next time the code saves it, such as when a person edits the member. A row whose verdict changes leaves one line and joins another. A row wrong the same way on both sides is no line: it is not this change's doing.
+- A verdict follows `before_validation`: the stricter `Loan` reads renewals below zero as 0, so that loan is `ok` after the change. Nothing is written; the copy still holds -1.
+- Every other line is a constraint, counted by one SQL query on the rows as stored: a uniqueness validator (`members uniqueness name`), or a NOT NULL, unique index, check, or foreign key the side's schema declares and the copy lacks. A constraint that comes from 0 is rows the migration that adds it fails on, unless the migration adds it without validating. Here the loan of -1 renewals is `ok` to the code and still breaks `loans check renewals_in_range`: the callback never wrote the 0.
+- `not counted (reason)` is a constraint SQL cannot count: `type` here, because the stricter `Member` normalizes the name before the validator compares it. Never read it as 0. Count those rows in a console on the copy, or say in the change that they are not counted and why.
+- A count is what the files write: `1-4` is 1 to 4 rows, and `>0` is a count the file hid. Two values that can be the same count are no line, so a count that moves inside 1 to 4 does not show.
+
+Then decide each line, as in step 4:
+
+- Rows the change means to reject or move: declare them in the change (below).
+- Rows a new constraint refuses that the change did not mean to touch, such as the hold of a member who holds two items here: fix the data first, in a migration of its own, report it as step 6 says, or narrow the constraint. A constraint whose migration would fail on production must not ship as it is.
+- Rows the code will refuse to save: decide what the code does with each when a person next edits it. Plant one in a failing test, as step 5 says, when today's code must handle it.
+
+The keys of the rows whose verdict is not ok are in `tmp/head.json.rows`, one line of JSON each, so a person can find them in the copy. A row that breaks a constraint alone is not there: the query counts rows and names none.
+
+```text
+{"table":"members","id":2,"verdict":"name:blank"}
+{"table":"members","id":3,"verdict":"fines_cents:less_than_or_equal_to,preferences:blank"}
+{"table":"members","id":4,"verdict":"name:too_long"}
+{"table":"members","id":5,"verdict":"fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank"}
+```
+
+A key can be a value of a row, such as an email that is a key: the file stays on the machine that holds the copy, as the checkpoint does. The file of verdicts has the shape file's grammar: run `rowshape audit tmp/head.json` and show it to the owner of the data before it leaves.
+
+Write what the change means to do in its description, as a Markdown table, one row per target as `compare` prints it, with the observation `x_row_invalid` for a rule line and `x_constraint_broken` for a constraint. Write a count only where it cannot move; the copy changes every day, so write a range such as `1-4`, `>0`, or `any`:
+
+```text
+| Target | Observation | Before | After |
+| --- | --- | --- | --- |
+| members.preferences not null | x_constraint_broken | 0 | >0 |
+| members rule fines_cents:less_than_or_equal_to,preferences:blank | x_row_invalid | 0 | >0 |
+| members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank | x_row_invalid | 0 | >0 |
+| members rule fines_cents:less_than_or_equal_to | x_row_invalid | any | 0 |
+| members rule plan:inclusion | x_row_invalid | any | 0 |
+| members uniqueness name | x_constraint_broken | 0 | any |
+| loans rule renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
+| loans check renewals_in_range | x_constraint_broken | 0 | 1-4 |
+| loans foreign key member_id | x_constraint_broken | 0 | 0 |
+```
+
+Save it as `tmp/declared.md` and check it against the files:
+
+```sh
+bundle exec rowshape compare tmp/base.json tmp/head.json --declared tmp/declared.md
+```
+
+```text
+holds unique member_id: 0 -> 1-4
+holds uniqueness member_id: 0 -> 1-4
+mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 0
+8 declared
+```
+
+A line as `compare` prints it is a difference no row declares, a `mismatch` line is a declaration the files do not meet, and the last line counts the declarations met. Both exit 1. Here the table missed the member who holds two items, and said every loan has its member. Do not change the table only to make it pass: each line is a fact about production that a person decides. Once the holds are a data fix the change also ships, and the loan with no member is reported, the table passes with the foreign key's row changed and the holds' rows added:
+
+```text
+| loans foreign key member_id | x_constraint_broken | 0 | >0 |
+| holds unique member_id | x_constraint_broken | 0 | >0 |
+| holds uniqueness member_id | x_constraint_broken | 0 | >0 |
+```
+
+```text
+11 declared
+```
+
+It exits 0, so a check can run it on every change. A tool that reads declarations of its own reads `compare --json`, one line of JSON per difference.
+
 ## What the shape file holds
 
 - Each table's columns as the code declares them (kind, bounds, length limit, listed values), and each shape with its count. A count under 5 is written as 1, because a rare shape can point at one person. Where even a count of 5 or more may not leave the copy, scan with `--counts hidden`: every count is 1, and the file says which shapes the copy holds, not how many rows hold each. `gaps` then prints no `rows=`, so a report of a data fix says "rows hold" and no number; `absent` refuses such a file.
@@ -587,7 +702,7 @@ keys members.preferences 2: language, newsletter
 ```
 
 - The file from a company's database stays where that database's rules say. Read it before it leaves the machine that holds the copy, and commit it only when the owner of the data agrees. A `row` line holds no value from the database, so a test that holds one needs no shape file.
-- `rowshape results` prints each row's features with its id. Ids point at real rows, so its output stays on the machine that holds the copy.
+- `rowshape results` prints each row's features with its id. Ids point at real rows, so its output stays on the machine that holds the copy, and so does the `FILE.rows` that `rowshape verdicts` writes beside its file.
 
 ## What rowshape does not see
 

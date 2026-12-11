@@ -236,7 +236,7 @@ class VerdictsTest < Minitest::Test
   # replaces the library's models.
   def stricter_schema(dir)
     database = Library.database("schema", dir:)
-    script = 'require "active_record"; require "./catalog"; require "./stricter"; Library.connect(ARGV.fetch(0)); Library.stricter_schema!'
+    script = 'require "active_record"; require "./catalog"; require "./stricter"; Library.stricter_schema!(ARGV.fetch(0))'
     _, err, status = Open3.capture3(RbConfig.ruby, "-e", script, database, chdir: File.expand_path("fixtures/library", __dir__))
     assert status.success?, err
     database

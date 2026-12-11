@@ -1,6 +1,6 @@
 # Benchmarks
 
-Six instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
+Seven instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
 
 ## The scan
 
@@ -69,6 +69,55 @@ ROWSHAPE_DATABASE=postgres ROWSHAPE_DATABASE_URL=postgres://postgres@127.0.0.1:5
 ```
 
 Plants rows of every column type through `Rowshape.plant` on the database the tests' switch names (SQLite without one), reads them back through `Source::ActiveRecord.each_batch` as a scan does, and prints a Markdown table: for each row and column, the value the driver handed over and the class the scan reads it as. A row the database refuses prints its error instead. CI's Postgres and MySQL jobs run it after the tests, so their logs hold the table for a database this machine may not have.
+
+## What verdicts adds
+
+```sh
+bundle exec ruby bench/verdicts.rb
+```
+
+Runs on the scan benchmark's database, with the library's stricter rules (`test/fixtures/library/stricter.rb`) and their schema, which it writes into `bench/tmp/stricter-schema.sqlite3`. It prints three measures:
+
+1. The rule of the stricter `Member` before and after uniqueness validators stopped querying while the rule is read: `rowshape scan Member --no-children --no-parents` on the members of a key range, by the code of `--base REV` (5cdf32d by default) and by this checkout's, in turn, with the same command on no rows timed as the boot. It runs twice: with the stricter `Member`, whose name is one of 1,588 names in the default copy, so the old query stopped at an early match, and with one more validator on `created_at`, which no two members share and no index covers, so the old query read the whole table for each member. The base's time a row is its time less its boot. The head's rows take less time than the boot varies by, so the scan of every member gives the head's. Both sides must write the same shapes.
+2. Each constraint the stricter rules and schema add, counted alone on the whole copy, and a uniqueness validator SQL can count, on its own, with a scope, and with conditions.
+3. `rowshape verdicts Member Loan` on the whole copy, beside `rowshape scan Member Loan --no-children --no-parents`, the scan of the rule alone.
+
+`--part N` sets the members of the first measure (1000 by default; a tenth of them with the validator on `created_at`), and `--members N --loans N --seed N`, `--runs N`, and `--base REV` work as above. On SQLite, on a shared 4-CPU machine:
+
+```
+ruby 3.3.6, sqlite 3.54.1, 4 cpus, load 0.43 0.57 0.51
+database bench/tmp/library-6ce4f866-200000-600000-1.sqlite3: 200000 members, 600000 loans, seed 1
+
+1. the rule of the stricter Member, by the code of 5cdf32d (base) and this checkout's (head), median of 3 runs
+name (shared)         1000 rows  base 1.00 s, head 0.74 s, boot 0.61 s and 0.57 s  base 0.39 ms a row  shapes the same
+created_at (unique)    100 rows  base 1.92 s, head 0.61 s, boot 0.63 s and 0.54 s  base 12.88 ms a row  shapes the same
+head, every member: 14.5 s, 0.072 ms a row
+
+2. each constraint, counted alone on the whole copy
+members uniqueness name                  not counted (type)        0.00 s
+members.preferences not null             broken=79802              0.01 s
+members unique name                      broken=199914             0.07 s
+loans check renewals_in_range            broken=1306               0.06 s
+loans foreign key member_id              broken=654                0.09 s
+members uniqueness name                  broken=199914             0.08 s
+members uniqueness name scope plan       broken=199784             0.10 s
+members uniqueness name 2                broken=199913             0.30 s
+
+3. rowshape verdicts Member Loan, beside the scan of the rule alone
+verdicts   33.6 s
+scan       43.1 s (--no-children --no-parents)
+wrote bench/tmp/verdicts.json
+wrote bench/tmp/verdicts.json.rows
+loans rows=600000 shapes=3
+members rows=200000 shapes=22
+        {"constraint":"loans check renewals_in_range","broken":1306},
+        {"constraint":"loans foreign key member_id","broken":654}
+        {"constraint":"members unique name","broken":199914},
+        {"constraint":"members uniqueness name","not_counted":"type"},
+        {"constraint":"members.preferences not null","broken":79802}
+```
+
+An earlier run gave 0.55 ms a row before for the name and 18.6 ms with `created_at`, and two earlier runs of the third measure gave 30.2 and 36.2 seconds for `verdicts` beside 40.5 and 42.7 for the scan, which classes each column where a file of verdicts does not.
 
 ## Where the time goes
 

@@ -5,14 +5,18 @@ require "json"
 require_relative "../rowshape"
 
 module Rowshape
-  # The rowshape command. scan and results run in the root of the app that
-  # holds the copy; merge, rows, gaps, and absent read shape files anywhere. The
-  # output is for an agent: one fact per line, in a stable order.
+  # The rowshape command. scan, verdicts, and results run in the root of
+  # the app that holds the copy; merge, audit, rows, gaps, absent, and
+  # compare read shape files anywhere. The output is for an agent: one fact
+  # per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
       usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
                            [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
                            [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+             rowshape verdicts [MODEL...] [--all] [--table NAME]... --out FILE [--schema-from NAME] [--no-schema] [--except NAME]... [--counts hidden]
+                               [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+             rowshape compare BASE_FILE HEAD_FILE [--declared FILE | --json]
              rowshape merge FILE... --out FILE
              rowshape audit FILE
              rowshape rows FILE TABLE
@@ -28,7 +32,9 @@ module Rowshape
     def self.run(argv, out: $stdout, err: $stderr)
       command, *args = argv
       case command
-      when "scan" then scan(args, out, err)
+      when "scan" then read(args, out, err, verdicts: false)
+      when "verdicts" then read(args, out, err, verdicts: true)
+      when "compare" then compare(args, out)
       when "merge" then merge(args, out)
       when "audit" then audit(args, out)
       when "rows" then rows(args, out)
@@ -62,19 +68,34 @@ module Rowshape
     # again for hours what the scan that stopped had read. --pause waits
     # MS milliseconds after each batch. Ctrl-C stops the scan with exit
     # code 130, as a shell gives a command an interrupt stopped.
+    #
+    # verdicts reads the copy the same way into a file of verdicts
+    # (Rowshape.verdicts), and the key of each row whose verdict is not ok
+    # into FILE.rows beside it, which stays with the copy as the
+    # checkpoint does; a resumed scan cuts it to the place it goes on
+    # from. Its schema is the test environment's database unless
+    # --schema-from names another environment or a URL, and --no-schema
+    # reads none. The switches of the features it does not read, the
+    # rule's, the children's, the parents', and the keys', are refused.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs err: IO
+    # @rbs verdicts: bool
     # @rbs return: Integer
-    def self.scan(args, out, err)
-      rule = !args.delete("--no-rule")
-      children = !args.delete("--no-children")
-      parents = !args.delete("--no-parents")
+    def self.read(args, out, err, verdicts:)
+      rule = verdicts || !args.delete("--no-rule")
+      children = !verdicts && !args.delete("--no-children")
+      parents = !verdicts && !args.delete("--no-parents")
+      keys = verdicts ? [] : values(args, "--keys") #: Array[String]
+      parent_columns = verdicts ? [] : values(args, "--parents") #: Array[String]
+      no_schema = verdicts && !args.delete("--no-schema").nil?
+      schema_from = value(args, "--schema-from") if verdicts
+      raise Usage if no_schema && schema_from
+
+      schema = no_schema ? nil : schema_from || "test"
       progress = !args.delete("--progress").nil? || err.tty?
       all = !args.delete("--all").nil?
       resume = !args.delete("--resume").nil?
-      keys = values(args, "--keys")
-      parent_columns = values(args, "--parents")
       tables = values(args, "--table")
       except = values(args, "--except")
       path = value(args, "--out") or raise Usage
@@ -92,15 +113,22 @@ module Rowshape
       models += Source::ActiveRecord.models if all
       # One line for one table: Postgres writes its message over several.
       failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message.lines.first&.chomp}" }
+      rows = Verdicts::RowsFile.new("#{path}.rows", from: resume ? checkpoint.written : 0) if verdicts
       file = begin
-        Rowshape.scan(models, rule:, keys:, children:, parents:, parent_columns:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:,
-          checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0, counts:, except:)
+        reading = {progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:, checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0, counts:, except:}
+        if verdicts
+          Rowshape.verdicts(models, schema:, rows:, **reading)
+        else
+          Rowshape.scan(models, rule:, keys:, children:, parents:, parent_columns:, **reading)
+        end
       rescue Interrupt
         # A stop the person asked for: no backtrace, and the way on.
         err.puts(resume && checkpoint.exist? ? "stopped: run the same command to go on from #{checkpoint.path}" : "stopped")
         return 130
+      ensure
+        rows&.close
       end
-      status = wrote(file, path, out)
+      status = wrote(file, path, out, also: rows&.path)
       checkpoint.clear if resume && file.unread.empty?
       status
     end
@@ -123,10 +151,12 @@ module Rowshape
     # @rbs file: ShapeFile
     # @rbs path: String
     # @rbs out: IO
+    # @rbs also: String?
     # @rbs return: Integer
-    def self.wrote(file, path, out)
+    def self.wrote(file, path, out, also: nil)
       file.write(path)
       out.puts "wrote #{path}"
+      out.puts "wrote #{also}" if also
       read = file.tables.map do |name, census|
         [name, "#{name}#{" rows=#{census.rows}" unless file.scan.hidden?} shapes=#{census.counts.size}#{" sample=1/#{census.sample}" if census.sample}"]
       end
@@ -271,9 +301,67 @@ module Rowshape
       0
     end
 
-    # Each row's shape with its table and id, as JSON Lines. The ids stay
-    # with the copy: this is for comparing two states of one copy, not for
-    # leaving it.
+    # The targets whose counts two files of rowshape verdicts write
+    # unlike, BASE's code before a change of the rules and HEAD's after it
+    # on the same copy: each verdict of a table but ok, as
+    # "<table> rule <verdict>", and each constraint, one line each as
+    # "<target>: <before> -> <after>" (Verdicts.compare). A table either
+    # file could not read is named first and compared no further. Exits 1
+    # when anything differs, so a check can stop on it.
+    #
+    # --declared FILE reads the differences a team expects (Declared):
+    # each one met is left out, each one the files do not meet is a
+    # mismatch line, each difference it does not declare is printed, and
+    # it ends with how many it declared. It exits 1 for a difference not
+    # declared and for a mismatch. --json prints each difference, and each
+    # table not read, as one line of JSON, for a tool to read.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.compare(args, out)
+      json = !args.delete("--json").nil?
+      declared = value(args, "--declared")
+      raise Usage if json && declared
+
+      base_path, head_path = two(args)
+      base, head = Rowshape.load(base_path), Rowshape.load(head_path)
+      declared = declared&.then { Verdicts::Declared.read(_1) }
+      differences = Verdicts.compare(base, head, base_path:, head_path:)
+      files = [[base_path, base], [head_path, head]] #: Array[[String, ShapeFile]]
+      unread = files.flat_map { |path, file| file.unread.sort.map { |name, error| [name, error, path] } }
+      left_out = unread.map(&:first)
+      known = ->(target) { !left_out.include?(target[/\A[^ .]+/]) }
+      differences = differences.select { known.call(_1.target) }
+      if json
+        unread.each { |name, error, path| out.puts JSON.generate({table: name, unread: error, file: path}) }
+        differences.each { out.puts JSON.generate(_1.to_h) }
+        return differences.empty? && unread.empty? ? 0 : 1
+      end
+
+      unread.each { |name, error, path| out.puts "#{name} error #{error} in #{path}: its rows were not read" }
+      unless declared
+        differences.each { out.puts _1.line }
+        return differences.empty? && unread.empty? ? 0 : 1
+      end
+
+      before, after = Verdicts.values(base), Verdicts.values(head)
+      found = (before.keys | after.keys).select(&known).to_h do |target|
+        observation, was = before[target] || [after.fetch(target).first, Verdicts::Value::ZERO]
+        [target, [observation, was, after[target]&.last || Verdicts::Value::ZERO]] #: [String, [String, Verdicts::Value, Verdicts::Value]]
+      end
+      met, unmet = declared.judge(found)
+      named = declared.rows.map { _1[1] }
+      undeclared = differences.reject { named.include?(_1.target) }
+      undeclared.each { out.puts _1.line }
+      unmet.each { out.puts _1 }
+      out.puts "#{met.size} declared"
+      undeclared.empty? && unmet.empty? && unread.empty? ? 0 : 1
+    end
+
+    # Each row's features with its table and id, as JSON Lines, to find
+    # the rows of a gap line or a shape in the copy. The ids stay with the
+    # copy. To count the rows a change of the rules turns wrong, run
+    # verdicts on each side and compare.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
