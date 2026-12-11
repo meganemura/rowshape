@@ -21,6 +21,8 @@ module Rowshape
   # is pure: it reads the file alone.
   module Grammar
     # A class name as Ruby spells a constant path.
+    CLASS: String
+
     CONSTANT: Regexp
 
     # An error type as the code writes a Symbol: a word, not a message.
@@ -39,20 +41,31 @@ module Rowshape
 
     # Each feature a shape of +table+ holds but the rule, with the classes
     # it admits. The first of two features of one name wins, as a shape
-    # cannot hold both.
+    # cannot hold both. A file whose scan read no columns, the file of
+    # rowshape verdicts, holds no column and no order.
     # @rbs table: Table
+    # @rbs columns: bool
     # @rbs return: Hash[String, ^(String) -> bool]
-    def self.features: (Table table) -> Hash[String, ^(String) -> bool]
+    def self.features: (Table table, ?columns: bool) -> Hash[String, ^(String) -> bool]
 
     # Refuses +census+, read from a file of +scan+, when a shape holds a
     # feature its table does not name, lacks one it names, holds a class
     # the feature does not admit, or holds a count the file would not
     # write. A table read with the rule holds it in every shape or in
-    # none: a table read through a model the scan made has no rule.
+    # none: a table read through a model the scan made has no rule. Each
+    # constraint is held to its forms and its count as a shape's is.
     # @rbs census: Census
     # @rbs scan: Scan
     # @rbs return: void
     def self.check: (Census census, Scan scan) -> void
+
+    # Refuses a constraint of +census+ whose name has no form of a
+    # constraint of its table, whose reason is none a constraint gives, or
+    # whose count the file would not write, and constraints out of order.
+    # @rbs census: Census
+    # @rbs scan: Scan
+    # @rbs return: void
+    def self.check_constraints: (Census census, Scan scan) -> void
 
     # A banded file writes a count under ShapeFile::FLOOR as 1, and a file
     # that hides its counts writes each as 1, so any other count says more
@@ -71,6 +84,16 @@ module Rowshape
     # @rbs file: ShapeFile
     # @rbs return: Array[String]
     def self.audit: (ShapeFile file) -> Array[String]
+
+    # The names a constraint of +table+ holds: its columns, which a column
+    # the copy lacks can be, the name of a check or an index and the class
+    # of a uniqueness validator a subclass declares, and the exception its
+    # count raised.
+    # @rbs groups: Hash[String, Array[String]]
+    # @rbs table: String
+    # @rbs constraint: Constraint
+    # @rbs return: void
+    def self.audit_constraint: (Hash[String, Array[String]] groups, String table, Constraint constraint) -> void
 
     # The error types and exceptions a shape's rule names, and the keys of
     # each JSON column it holds.

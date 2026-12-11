@@ -1,0 +1,84 @@
+# Generated from lib/rowshape/constraint.rb with RBS::Inline
+
+module Rowshape
+  # A rule a stored row can break that the rule feature does not run: a
+  # uniqueness validator the code declares, or a NOT NULL, a unique index,
+  # a check, or a foreign key that one version's schema declares and the
+  # copy lacks. broken is how many rows of the part read break it, or nil
+  # where SQL cannot count them, and reason then says why.
+  #
+  # name is made of names the code declares and words of rowshape's own,
+  # never of a value: a check is named by its name, not its expression,
+  # which can hold literals. NAMES holds each form, and the grammar of the
+  # file refuses any other. It is pure: the source builds the names, and
+  # the file reads and writes them.
+  class Constraint < Data
+    attr_reader name(): String
+
+    attr_reader broken(): Integer?
+
+    attr_reader reason(): String?
+
+    def self.new: (String name, Integer? broken, String? reason) -> instance
+                | (name: String, broken: Integer?, reason: String?) -> instance
+
+    def self.members: () -> [ :name, :broken, :reason ]
+
+    def members: () -> [ :name, :broken, :reason ]
+  end
+
+  class Constraint
+    # A name a constraint holds: a table's, a column's, a check's, or an
+    # index's. A space or a comma would make a name ambiguous, so a name
+    # that holds one is refused where it is built.
+    PART: String
+
+    # Why a constraint is not counted: an option of a uniqueness validator
+    # that plain SQL cannot follow, an attribute type that changes a value
+    # before the validator's query compares it (type), a column or a table
+    # the copy lacks, a unique index on an expression or a prefix of its
+    # columns, or the exception its query raised, as "raised Class".
+    REASONS: Array[String]
+
+    RAISED: String
+
+    # The forms of a constraint's name, as a table's names fill them. A
+    # name two constraints of a table would share, such as two uniqueness
+    # validators of one column with other conditions, ends with the
+    # number of each after the first, in the order the code declares them:
+    # " 2", " 3".
+    # @rbs table: String
+    # @rbs return: Array[Regexp]
+    def self.forms: (String table) -> Array[Regexp]
+
+    # +names+ with each name after its first ended with its number, as
+    # forms reads it.
+    # @rbs names: Array[String]
+    # @rbs return: Array[String]
+    def self.numbered: (Array[String] names) -> Array[String]
+
+    # The parts of +name+, a constraint of +table+, by what each names:
+    # "columns" and "scope" the columns it reads, "model" the class of a
+    # uniqueness validator a subclass declares, "index" and "check" their
+    # own names, and "nth" its number. nil when +name+ has no form of a
+    # constraint.
+    # @rbs table: String
+    # @rbs name: String
+    # @rbs return: Hash[String, Array[String]]?
+    def self.parts: (String table, String name) -> Hash[String, Array[String]]?
+
+    # Whether +reason+ is one a constraint can give.
+    # @rbs reason: String
+    # @rbs return: bool
+    def self.reason?: (String reason) -> bool
+
+    # @rbs return: bool
+    def counted?: () -> bool
+
+    # The rows two parts of one table break it, as Census#+ adds them: a
+    # count, unless either part could not count it.
+    # @rbs other: Constraint
+    # @rbs return: Constraint
+    def +: (Constraint other) -> Constraint
+  end
+end

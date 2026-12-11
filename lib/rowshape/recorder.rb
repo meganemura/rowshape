@@ -80,7 +80,7 @@ module Rowshape
       @subscriber = nil
       file = like && Rowshape.load(like)
       unless file
-        @models, @scan, @keys, @parent_columns, @strict = models, Scan.new(rule:, children:, parents:, counts:), keys, parent_columns, true
+        @models, @scan, @keys, @parent_columns, @strict = models, Scan.new(columns: true, rule:, children:, parents:, counts:), keys, parent_columns, true
         return
       end
 

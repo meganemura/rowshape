@@ -37,8 +37,11 @@ module Rowshape
   # person's choices, not the code's, so two files of other switches are
   # not two states of one code: a merge of them would add counts of other
   # features, and gaps between them would name features one side never
-  # read. Neither is done.
+  # read. Neither is done. columns is false in the file of rowshape
+  # verdicts, whose shapes hold the rule alone.
   class Scan < Data
+    attr_reader columns(): bool
+
     attr_reader rule(): bool
 
     attr_reader children(): bool
@@ -47,17 +50,20 @@ module Rowshape
 
     attr_reader counts(): :banded | :hidden
 
-    def self.new: (bool rule, bool children, bool parents, :banded | :hidden counts) -> instance
-                | (rule: bool, children: bool, parents: bool, counts: :banded | :hidden) -> instance
+    def self.new: (bool columns, bool rule, bool children, bool parents, :banded | :hidden counts) -> instance
+                | (columns: bool, rule: bool, children: bool, parents: bool, counts: :banded | :hidden) -> instance
 
-    def self.members: () -> [ :rule, :children, :parents, :counts ]
+    def self.members: () -> [ :columns, :rule, :children, :parents, :counts ]
 
-    def members: () -> [ :rule, :children, :parents, :counts ]
+    def members: () -> [ :columns, :rule, :children, :parents, :counts ]
   end
 
   class Scan
     # What a scan reads when it is told nothing.
     DEFAULT: Scan
+
+    # The switches of rowshape verdicts: the rule alone.
+    VERDICTS: Scan
 
     # The first switch of +names+ whose value differs from +other+'s, with
     # both values, or nil when they agree.
@@ -111,6 +117,14 @@ module Rowshape
     # @rbs return: Column
     def self.column: (untyped data, String where) -> Column
 
+    # A constraint is counted, with the rows that break it, or not, with
+    # the reason. Its name's form and the reason are held to the grammar
+    # with the table's census (Grammar.check).
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Constraint
+    def self.constraint: (untyped data, String where) -> Constraint
+
     # @rbs data: untyped
     # @rbs where: String
     # @rbs return: Parent
@@ -145,6 +159,12 @@ module Rowshape
     # @rbs return: Integer
     def self.positive: (untyped data, String where) -> Integer
 
+    # A number of rows, which can be none.
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Integer
+    def self.count: (untyped data, String where) -> Integer
+
     # @rbs data: untyped
     # @rbs where: String
     # @rbs return: bool
@@ -165,7 +185,18 @@ module Rowshape
     # @rbs return: void
     def write: (String path) -> void
 
+    # The count a file writes for +count+ rows: under FLOOR as 1, and
+    # any as 1 when the scan hides its counts. No row is written as 0,
+    # which says as little: no row breaks the constraint.
+    # @rbs count: Integer
+    # @rbs return: Integer
+    def band: (Integer count) -> Integer
+
     private
+
+    # @rbs constraint: Constraint
+    # @rbs return: Hash[Symbol, untyped]
+    def written: (Constraint constraint) -> Hash[Symbol, untyped]
 
     # @rbs lines: Array[String]
     # @rbs indent: Integer

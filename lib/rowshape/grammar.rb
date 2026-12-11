@@ -24,7 +24,8 @@ module Rowshape
   # is pure: it reads the file alone.
   module Grammar
     # A class name as Ruby spells a constant path.
-    CONSTANT = /\A[A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*\z/ #: Regexp
+    CLASS = "[A-Z][A-Za-z0-9_]*(?:::[A-Z][A-Za-z0-9_]*)*" #: String
+    CONSTANT = /\A#{CLASS}\z/ #: Regexp
     # An error type as the code writes a Symbol: a word, not a message.
     IDENTIFIER = /\A[A-Za-z_][A-Za-z0-9_]*[?!]?\z/ #: Regexp
     # A string audit prints as it is; any other it prints as JSON, so a
@@ -43,13 +44,17 @@ module Rowshape
 
     # Each feature a shape of +table+ holds but the rule, with the classes
     # it admits. The first of two features of one name wins, as a shape
-    # cannot hold both.
+    # cannot hold both. A file whose scan read no columns, the file of
+    # rowshape verdicts, holds no column and no order.
     # @rbs table: Table
+    # @rbs columns: bool
     # @rbs return: Hash[String, ^(String) -> bool]
-    def self.features(table)
+    def self.features(table, columns: true)
       features = {} #: Hash[String, ^(String) -> bool]
-      table.columns.each { |column| features[column.name] ||= ->(klass) { Kinds.admits?(column, klass) } }
-      table.orders.each_key { features[_1] ||= ->(klass) { Order::CLASSES.include?(klass) } }
+      if columns
+        table.columns.each { |column| features[column.name] ||= ->(klass) { Kinds.admits?(column, klass) } }
+        table.orders.each_key { features[_1] ||= ->(klass) { Order::CLASSES.include?(klass) } }
+      end
       table.children.each { features[Count.name(_1)] ||= ->(klass) { Count::CLASSES.include?(klass) } }
       table.parents.each { |parent| parent.names.each { |name| features[name] ||= ->(klass) { parent.admits?(name, klass) } } }
       features
@@ -59,7 +64,8 @@ module Rowshape
     # feature its table does not name, lacks one it names, holds a class
     # the feature does not admit, or holds a count the file would not
     # write. A table read with the rule holds it in every shape or in
-    # none: a table read through a model the scan made has no rule.
+    # none: a table read through a model the scan made has no rule. Each
+    # constraint is held to its forms and its count as a shape's is.
     # @rbs census: Census
     # @rbs scan: Scan
     # @rbs return: void
@@ -69,7 +75,8 @@ module Rowshape
       raise Error, "#{name} counts children, and the scan counted none" if !scan.children && !table.children.empty?
       raise Error, "#{name} reads parents, and the scan read none" if !scan.parents && !table.parents.empty?
 
-      features = features(table)
+      check_constraints(census, scan)
+      features = features(table, columns: scan.columns)
       rule = scan.rule && !features.key?(Feature::RULE)
       ruled = nil #: bool?
       census.counts.each_with_index do |(shape, count), at|
@@ -90,6 +97,29 @@ module Rowshape
         end
         missing = features.keys.find { !names.include?(_1) }
         raise Error, "#{where} lacks #{JSON.generate(missing)}" if missing
+      end
+    end
+
+    # Refuses a constraint of +census+ whose name has no form of a
+    # constraint of its table, whose reason is none a constraint gives, or
+    # whose count the file would not write, and constraints out of order.
+    # @rbs census: Census
+    # @rbs scan: Scan
+    # @rbs return: void
+    def self.check_constraints(census, scan)
+      name = census.table.name
+      names = census.constraints.map(&:name)
+      raise Error, "#{name} constraints are not sorted, or name one twice" unless names == names.uniq.sort
+
+      census.constraints.each do |constraint|
+        where = "#{name} constraint #{JSON.generate(constraint.name)}"
+        raise Error, "#{where} has no form of a constraint of #{name}" unless Constraint.parts(name, constraint.name)
+
+        reason = constraint.reason
+        raise Error, "#{where} is not counted for #{JSON.generate(reason)}, which is no reason rowshape gives" if reason && !Constraint.reason?(reason)
+
+        broken = constraint.broken
+        check_count(where, broken, scan) if broken&.positive?
       end
     end
 
@@ -128,12 +158,29 @@ module Rowshape
         table.parents.each { |parent| parent.columns.each { declared["#{name}.#{parent.state(_1)}"] = _1 } }
         declared.each { |path, column| groups["listed #{path}"].concat(column.listed || []) }
         census.counts.each_key { |shape| audit_shape(groups, table, shape) }
+        census.constraints.each { |constraint| audit_constraint(groups, name, constraint) }
       end
-      order = %w[tables columns associations errors exceptions listed keys]
+      order = %w[tables columns associations constraints errors exceptions listed keys]
       groups.reject { |_, strings| strings.empty? }.sort_by { |group, _| [order.index(group.split.first) || order.size, group] }.map do |group, strings|
         distinct = strings.uniq.sort
         "#{group} #{distinct.size}: #{distinct.map { _1.match?(BARE) ? _1 : JSON.generate(_1) }.join(", ")}"
       end
+    end
+
+    # The names a constraint of +table+ holds: its columns, which a column
+    # the copy lacks can be, the name of a check or an index and the class
+    # of a uniqueness validator a subclass declares, and the exception its
+    # count raised.
+    # @rbs groups: Hash[String, Array[String]]
+    # @rbs table: String
+    # @rbs constraint: Constraint
+    # @rbs return: void
+    def self.audit_constraint(groups, table, constraint)
+      parts = Constraint.parts(table, constraint.name) || {}
+      groups["columns #{table}"].concat(parts.fetch("columns", []) + parts.fetch("scope", []))
+      groups["constraints #{table}"].concat(parts.fetch("index", []) + parts.fetch("check", []) + parts.fetch("model", []))
+      reason = constraint.reason
+      groups["exceptions"] << reason.delete_prefix(Constraint::RAISED) if reason&.start_with?(Constraint::RAISED)
     end
 
     # The error types and exceptions a shape's rule names, and the keys of

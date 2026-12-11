@@ -192,7 +192,7 @@ class CLITest < Minitest::Test
     out, err, status = rowshape("scan", "Member", "Loan", "--counts", "hidden", "--out", path, database: @prod)
     assert_equal [0, "", "wrote #{path}\nloans shapes=7\nmembers shapes=6\n"], [status, err, out]
     assert_equal [1], Rowshape.load(path).tables.values.flat_map { _1.counts.values }.uniq
-    assert_includes File.read(path), %("scan": {"rule":true,"children":true,"parents":true,"counts":"hidden"},)
+    assert_includes File.read(path), %("scan": {"columns":true,"rule":true,"children":true,"parents":true,"counts":"hidden"},)
     now, = scan("now.json", @now)
     out, err, status = rowshape("gaps", path, now)
     assert_equal [1, ""], [status, err]

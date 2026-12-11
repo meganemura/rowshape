@@ -66,6 +66,10 @@ module Rowshape
   # (Source::ActiveRecord.table). A name that names nothing is refused
   # before any row is read: a misspelt name would leave the column in.
   #
+  # columns: false leaves out the class of each column and the orders of
+  # its times, so a shape holds the rule alone, as rowshape verdicts reads
+  # it. The table still declares its columns: the rule names them.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -86,8 +90,9 @@ module Rowshape
   # @rbs pause: Float
   # @rbs counts: :banded | :hidden
   # @rbs except: Array[String]
+  # @rbs columns: bool
   # @rbs return: ShapeFile
-  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?progress: (^(String, Integer) -> void)?, ?from: untyped, ?to: untyped, ?sample: Integer?, ?batch: Integer, ?tables: Array[String], ?failed: (^(String, StandardError) -> void)?, ?checkpoint: Checkpoint?, ?pause: Float, ?counts: :banded | :hidden, ?except: Array[String]) -> ShapeFile
+  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?progress: (^(String, Integer) -> void)?, ?from: untyped, ?to: untyped, ?sample: Integer?, ?batch: Integer, ?tables: Array[String], ?failed: (^(String, StandardError) -> void)?, ?checkpoint: Checkpoint?, ?pause: Float, ?counts: :banded | :hidden, ?except: Array[String], ?columns: bool) -> ShapeFile
 
   # The census of +model+'s rows of +part+, from the place checkpoint kept
   # of it, if any. The place is kept after the progress is said, so a stop
@@ -102,8 +107,9 @@ module Rowshape
   # @rbs checkpoint: Checkpoint?
   # @rbs pause: Float
   # @rbs counts: :banded | :hidden
+  # @rbs columns: bool
   # @rbs return: Census
-  def self.census: (untyped model, Table table, rule: bool, part: Part, batch: Integer, progress: (^(String, Integer) -> void)?, checkpoint: Checkpoint?, pause: Float, ?counts: :banded | :hidden) -> Census
+  def self.census: (untyped model, Table table, rule: bool, part: Part, batch: Integer, progress: (^(String, Integer) -> void)?, checkpoint: Checkpoint?, pause: Float, ?counts: :banded | :hidden, ?columns: bool) -> Census
 
   # The table of each model, one model per table, the first, but the
   # tables except names. A name in keys that is no JSON column of these
@@ -143,13 +149,14 @@ module Rowshape
   def self.features: (Table table, ?rule: bool, ?count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?, ?lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?) -> ^(Array[Features::_Record]) -> Array[Array[Feature]]
 
   # The feature functions of a table, in the order a shape holds their
-  # features.
+  # features. columns: false leaves out the classes of the columns.
   # @rbs table: Table
   # @rbs rule: bool
+  # @rbs columns: bool
   # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
   # @rbs lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?
   # @rbs return: Array[Features::_Function]
-  def self.functions: (Table table, ?rule: bool, ?count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?, ?lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?) -> Array[Features::_Function]
+  def self.functions: (Table table, ?rule: bool, ?columns: bool, ?count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?, ?lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?) -> Array[Features::_Function]
 
   # @rbs path: String
   # @rbs return: ShapeFile

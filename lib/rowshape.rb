@@ -10,6 +10,7 @@ require_relative "rowshape/order"
 require_relative "rowshape/count"
 require_relative "rowshape/parent"
 require_relative "rowshape/shape"
+require_relative "rowshape/constraint"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
 require_relative "rowshape/grammar"
@@ -83,6 +84,10 @@ module Rowshape
   # (Source::ActiveRecord.table). A name that names nothing is refused
   # before any row is read: a misspelt name would leave the column in.
   #
+  # columns: false leaves out the class of each column and the orders of
+  # its times, so a shape holds the rule alone, as rowshape verdicts reads
+  # it. The table still declares its columns: the rule names them.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -103,10 +108,11 @@ module Rowshape
   # @rbs pause: Float
   # @rbs counts: :banded | :hidden
   # @rbs except: Array[String]
+  # @rbs columns: bool
   # @rbs return: ShapeFile
   def self.scan(models, rule: true, keys: [], children: true, parents: true, parent_columns: [], progress: nil, from: nil, to: nil, sample: nil,
-    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0, counts: :banded, except: [])
-    switches = Scan.new(rule:, children:, parents:, counts:)
+    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0, counts: :banded, except: [], columns: true)
+    switches = Scan.new(columns:, rule:, children:, parents:, counts:)
     part = Part.new(from:, to:, sample:)
     plain = tables.map { Source::ActiveRecord.anonymous(_1) }
     report = failed || ->(_, error) { raise error }
@@ -119,7 +125,7 @@ module Rowshape
     built.each_key { Source::ActiveRecord.key_bounds(_1, part) } if part.ranged?
     read = {} #: Hash[String, Census]
     built.each do |model, table|
-      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:, checkpoint:, pause:, counts:)
+      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:, checkpoint:, pause:, counts:, columns:)
     rescue StandardError => e
       note.call(table.name, e)
     end
@@ -139,9 +145,10 @@ module Rowshape
   # @rbs checkpoint: Checkpoint?
   # @rbs pause: Float
   # @rbs counts: :banded | :hidden
+  # @rbs columns: bool
   # @rbs return: Census
-  def self.census(model, table, rule:, part:, batch:, progress:, checkpoint:, pause:, counts: :banded)
-    functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
+  def self.census(model, table, rule:, part:, batch:, progress:, checkpoint:, pause:, counts: :banded, columns: true)
+    functions = functions(table, rule:, columns:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
     names = functions.flat_map(&:names)
     # What a place's counts depend on: the code that classes a row, the
     # columns, children, and parents as the code declares them, and the
@@ -171,7 +178,7 @@ module Rowshape
       end
       checkpoint&.keep(table.name, scan, Checkpoint::Place.new(last: nil, read:, done: true, counts:))
     end
-    Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample: part.sample)
+    Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample: part.sample, constraints: [])
   end
 
   # The table of each model, one model per table, the first, but the
@@ -251,16 +258,17 @@ module Rowshape
   end
 
   # The feature functions of a table, in the order a shape holds their
-  # features.
+  # features. columns: false leaves out the classes of the columns.
   # @rbs table: Table
   # @rbs rule: bool
+  # @rbs columns: bool
   # @rbs count: (^(Array[Features::_Record]) -> Hash[String, Array[Integer]])?
   # @rbs lookup: (^(Array[Features::_Record]) -> Hash[String, Array[Parent::found]])?
   # @rbs return: Array[Features::_Function]
-  def self.functions(table, rule: true, count: nil, lookup: nil)
+  def self.functions(table, rule: true, columns: true, count: nil, lookup: nil)
     raise Error, "#{table.name} has a column named rule, the name of the rule feature; scan it with rule: false" if rule && table.column(Feature::RULE)
 
-    functions = [Features::Columns.new(table)] #: Array[Features::_Function]
+    functions = columns ? [Features::Columns.new(table)] : [] #: Array[Features::_Function]
     unless table.children.empty?
       raise Error, "#{table.name} counts #{table.children.join(", ")}, and no count was given to count them with" unless count
 

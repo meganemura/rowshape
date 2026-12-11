@@ -36,7 +36,7 @@ class GrammarTest < Minitest::Test
 
   def floored(file)
     file.with(tables: file.tables.transform_values do |census|
-      census.with(counts: census.counts.transform_values { _1 < Rowshape::ShapeFile::FLOOR || file.scan.hidden? ? 1 : _1 })
+      census.with(counts: census.counts.transform_values { file.band(_1) }, constraints: census.constraints.map { _1.broken ? _1.with(broken: file.band(_1.broken)) : _1 })
     end)
   end
 
@@ -50,9 +50,9 @@ class GrammarTest < Minitest::Test
 
   # The features a scan gives a row of +table+ whose stored values,
   # children, parent, and errors are drawn.
-  def draw_shape(tc, table, rule)
+  def draw_shape(tc, table, rule, columns: true)
     raw = table.columns.to_h { [_1.name, Draw.raw(tc, _1)] }
-    features = Rowshape::Features::Columns.new(table).of(raw)
+    features = columns ? Rowshape::Features::Columns.new(table).of(raw) : []
     features += table.children.map { Rowshape::Feature.new(column: Rowshape::Count.name(_1), klass: Rowshape::Count.classify(tc.draw(integers(min_value: 0, max_value: 3)))) }
     table.parents.each do |parent|
       found = if tc.draw(booleans)
@@ -68,9 +68,12 @@ class GrammarTest < Minitest::Test
 
   # A file as a scan of drawn rows writes it: columns of every kind with
   # their orders, child counts, parents with their states, and the rule,
-  # as the drawn switches let the scan read them.
+  # as the drawn switches let the scan read them, or the rule alone, as
+  # rowshape verdicts reads it, with drawn constraints.
   def draw_file(tc)
-    scan = Rowshape::Scan.new(rule: tc.draw(booleans), children: tc.draw(booleans), parents: tc.draw(booleans), counts: tc.draw(sampled_from(%i[banded hidden])))
+    verdicts = tc.draw(booleans)
+    counts = tc.draw(sampled_from(%i[banded hidden]))
+    scan = verdicts ? Rowshape::Scan::VERDICTS.with(counts:) : Rowshape::Scan.new(columns: true, rule: tc.draw(booleans), children: tc.draw(booleans), parents: tc.draw(booleans), counts:)
     tables = tc.draw(integers(min_value: 0, max_value: 3)).times.to_h do |at|
       columns = tc.draw(integers(min_value: 0, max_value: 4)).times.map { Draw.column(tc, "c#{_1}") }
       children = scan.children ? tc.draw(integers(min_value: 0, max_value: 2)).times.map { "k#{_1}" } : []
@@ -84,12 +87,33 @@ class GrammarTest < Minitest::Test
       table = Rowshape::Table.new(name: "t#{at}", columns:, children:, parents:)
       # A table read through a model the scan made has no rule.
       rule = scan.rule && tc.draw(booleans)
-      shapes = tc.draw(integers(min_value: 0, max_value: 5)).times.map { draw_shape(tc, table, rule) }
+      shapes = tc.draw(integers(min_value: 0, max_value: 5)).times.map { draw_shape(tc, table, rule, columns: scan.columns) }
       counts = shapes.to_h { [_1, tc.draw(integers(min_value: 1, max_value: 100))] }
-      [table.name, Rowshape::Census.new(table:, counts:, sample: tc.draw(optional(integers(min_value: 2, max_value: 100))))]
+      constraints = verdicts ? draw_constraints(tc, table) : []
+      [table.name, Rowshape::Census.new(table:, counts:, sample: tc.draw(optional(integers(min_value: 2, max_value: 100))), constraints:)]
     end
     unread = tc.draw(integers(min_value: 0, max_value: 2)).times.to_h { ["u#{_1}", Rowshape::Grammar.named(tc.draw(sampled_from(RAISES.compact)))] }
     Rowshape::ShapeFile.new(tables:, unread:, scan:)
+  end
+
+  # Constraints of every form, on the table's columns and on a column the
+  # copy lacks, counted or not, sorted by name as a file holds them.
+  def draw_constraints(tc, table)
+    names = table.columns.map(&:name) + ["gone"]
+    pick = -> { tc.draw(sampled_from(names)) }
+    forms = [
+      -> { "#{table.name} uniqueness #{pick.()}#{" scope #{pick.()}" if tc.draw(booleans)}#{" of Book" if tc.draw(booleans)}" },
+      -> { "#{table.name}.#{pick.()} not null" },
+      -> { "#{table.name} unique #{pick.()},#{pick.()}" },
+      -> { "#{table.name} unique index index_#{pick.()}" },
+      -> { "#{table.name} check #{pick.()}_in_range" },
+      -> { "#{table.name} foreign key #{pick.()}" }
+    ]
+    drawn = Rowshape::Constraint.numbered(tc.draw(integers(min_value: 0, max_value: 4)).times.map { tc.draw(sampled_from(forms)).call }).sort
+    drawn.map do |name|
+      reason = tc.draw(optional(sampled_from(Rowshape::Constraint::REASONS + ["raised ActiveRecord::StatementInvalid"])))
+      Rowshape::Constraint.new(name:, broken: reason ? nil : tc.draw(integers(min_value: 0, max_value: 100)), reason:)
+    end
   end
 
   def test_writing_and_reading_a_file_loses_nothing_but_the_small_counts
@@ -131,11 +155,11 @@ class GrammarTest < Minitest::Test
     assert_equal "ArgumentError", Rowshape::Grammar.named(ANONYMOUS.fetch(0))
   end
 
-  def parse(tables, scan: %q({"rule":true,"children":true,"parents":true,"counts":"banded"})) = Rowshape::ShapeFile.parse(%({"version":6,"scan":#{scan},"tables":{#{tables}}}))
+  def parse(tables, scan: %q({"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"})) = Rowshape::ShapeFile.parse(%({"version":7,"scan":#{scan},"tables":{#{tables}}}))
 
-  MEMBERS = %q("members":{"columns":[{"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},{"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":false}],"children":[],"parents":[],"shapes":[%s]})
+  MEMBERS = %q("members":{"columns":[{"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},{"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":false}],"children":[],"parents":[],"constraints":[%s],"shapes":[%s]})
 
-  def members(*shapes, scan: %q({"rule":true,"children":true,"parents":true,"counts":"banded"})) = parse(format(MEMBERS, shapes.join(",")), scan:)
+  def members(*shapes, scan: %q({"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"}), constraints: []) = parse(format(MEMBERS, constraints.join(","), shapes.join(",")), scan:)
 
   def refusal(&) = assert_raises(Rowshape::Error, &).message
 
@@ -157,25 +181,56 @@ class GrammarTest < Minitest::Test
     shape = %q({"count":%d,"features":[["plan","nil"],["preferences","nil"]]})
     assert members(format(shape, 5))
     assert_equal "members shape 1 has count 3, and a file writes a count under 5 as 1", refusal { members(format(shape, 3)) }
-    hidden = %q({"rule":true,"children":true,"parents":true,"counts":"hidden"})
+    hidden = %q({"columns":true,"rule":true,"children":true,"parents":true,"counts":"hidden"})
     assert_equal "members shape 1 has count 7, and a file that hides its counts writes each as 1", refusal { members(format(shape, 7), scan: hidden) }
     assert_equal "not a rowshape file: table members shape 1 count is 0, not a count", refusal { members(format(shape, 0)) }
   end
 
   def test_a_field_no_shape_file_has_is_refused
     assert_equal 'not a rowshape file: the file has a field "note" that no shape file has', refusal {
-      Rowshape::ShapeFile.parse(%q({"version":6,"scan":{"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{},"note":"Mei"}))
+      Rowshape::ShapeFile.parse(%q({"version":7,"scan":{"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{},"note":"Mei"}))
     }
     assert_equal 'not a rowshape file: table members shape 1 has a field "row" that no shape file has', refusal {
       members(%q({"count":1,"features":[["plan","nil"],["preferences","nil"]],"row":{"plan":"Mei"}}))
     }
     assert_equal 'members error "could not read Mei" names no exception class', refusal { parse(%q("members":{"error":"could not read Mei"})) }
-    assert_equal "not a rowshape file: scan counts is \"exact\", not banded or hidden", refusal { members(scan: %q({"rule":true,"children":true,"parents":true,"counts":"exact"})) }
+    assert_equal "not a rowshape file: scan counts is \"exact\", not banded or hidden", refusal { members(scan: %q({"columns":true,"rule":true,"children":true,"parents":true,"counts":"exact"})) }
   end
 
   def test_a_file_of_no_children_and_no_parents_counts_none_and_reads_none
-    loans = %q("loans":{"columns":[],"children":["renewals"],"parents":[],"shapes":[]})
-    assert_equal "loans counts children, and the scan counted none", refusal { parse(loans, scan: %q({"rule":true,"children":false,"parents":true,"counts":"banded"})) }
+    loans = %q("loans":{"columns":[],"children":["renewals"],"parents":[],"constraints":[],"shapes":[]})
+    assert_equal "loans counts children, and the scan counted none", refusal { parse(loans, scan: %q({"columns":true,"rule":true,"children":false,"parents":true,"counts":"banded"})) }
+  end
+
+  # A constraint's name is one of its forms on its own table's name, its
+  # reason one rowshape gives, and its count banded as a shape's.
+  def test_a_constraint_is_held_to_its_forms_its_reasons_and_its_count
+    verdicts = %q({"columns":false,"rule":true,"children":false,"parents":false,"counts":"banded"})
+    rule = %q({"count":1,"features":[["rule","ok"]]})
+    assert members(rule, scan: verdicts, constraints: [%q({"constraint":"members uniqueness plan scope preferences of Member","broken":0}), %q({"constraint":"members uniqueness plan scope preferences of Member 2","not_counted":"type"}), %q({"constraint":"members.plan not null","not_counted":"no column"})])
+    assert_equal ["members uniqueness name", "members uniqueness plan", "members uniqueness name 2", "members uniqueness name 3"],
+      Rowshape::Constraint.numbered(["members uniqueness name", "members uniqueness plan", "members uniqueness name", "members uniqueness name"])
+    assert_equal 'members constraint "members uniqueness plan 1" has no form of a constraint of members', refusal {
+      members(rule, scan: verdicts, constraints: [%q({"constraint":"members uniqueness plan 1","broken":0})])
+    }
+    assert_equal 'members constraint "members check plan = \'Mei\'" has no form of a constraint of members', refusal {
+      members(rule, scan: verdicts, constraints: [%q({"constraint":"members check plan = 'Mei'","broken":1})])
+    }
+    assert_equal 'members constraint "loans.plan not null" has no form of a constraint of members', refusal {
+      members(rule, scan: verdicts, constraints: [%q({"constraint":"loans.plan not null","broken":1})])
+    }
+    assert_equal 'members constraint "members.plan not null" is not counted for "Mei is unique", which is no reason rowshape gives', refusal {
+      members(rule, scan: verdicts, constraints: [%q({"constraint":"members.plan not null","not_counted":"Mei is unique"})])
+    }
+    assert_equal 'members constraint "members.plan not null" has count 3, and a file writes a count under 5 as 1', refusal {
+      members(rule, scan: verdicts, constraints: [%q({"constraint":"members.plan not null","broken":3})])
+    }
+    assert_equal "members constraints are not sorted, or name one twice", refusal {
+      members(rule, scan: verdicts, constraints: [%q({"constraint":"members.plan not null","broken":0}), %q({"constraint":"members check positive","broken":0})])
+    }
+    assert_equal 'members shape 1 holds "plan", which no column, order, count, or parent of members names', refusal {
+      members(%q({"count":1,"features":[["plan","nil"],["rule","ok"]]}), scan: verdicts)
+    }
   end
 
   def test_audit_lists_every_name_listed_value_and_key
@@ -185,14 +240,20 @@ class GrammarTest < Minitest::Test
       shape(%w[member_id set], ["note", 'object {"due date":string, renewals:number}'], ["member parent", "present"], ["member.plan", "=basic"], ["rule", "note:blank,note:invalid"]) => 7,
       shape(%w[member_id set], %w[note nil], ["member parent", "missing"], ["member.plan", "n/a"], ["rule", "raised ActiveRecord::RecordNotFound"]) => 1
     }
-    file = Rowshape::ShapeFile.new(tables: {"loans" => Rowshape::Census.new(table: loans, counts: shapes)}, unread: {"visits" => "Rowshape::Error"})
+    constraints = [
+      Rowshape::Constraint.new(name: "loans check due_after_lent", broken: nil, reason: "raised ActiveRecord::StatementInvalid"),
+      Rowshape::Constraint.new(name: "loans foreign key shelf_id", broken: 0, reason: nil),
+      Rowshape::Constraint.new(name: "loans uniqueness note scope member_id of Renewal", broken: 2, reason: nil)
+    ]
+    file = Rowshape::ShapeFile.new(tables: {"loans" => Rowshape::Census.new(table: loans, counts: shapes, constraints:)}, unread: {"visits" => "Rowshape::Error"})
     assert_equal [
       "tables 2: loans, visits",
-      "columns loans 2: member_id, note",
+      "columns loans 3: member_id, note, shelf_id",
       "columns loans.member 1: plan",
       "associations loans 1: member",
+      "constraints loans 2: Renewal, due_after_lent",
       "errors loans 1: blank",
-      "exceptions 2: ActiveRecord::RecordNotFound, Rowshape::Error",
+      "exceptions 3: ActiveRecord::RecordNotFound, ActiveRecord::StatementInvalid, Rowshape::Error",
       "listed loans.member.plan 2: basic, plus",
       'keys loans.note 2: "due date", renewals'
     ], Rowshape::Grammar.audit(Rowshape::ShapeFile.parse(file.to_json))

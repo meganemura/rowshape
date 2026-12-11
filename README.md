@@ -311,8 +311,8 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 ```json
 {
-  "version": 6,
-  "scan": {"rule":true,"children":true,"parents":true,"counts":"banded"},
+  "version": 7,
+  "scan": {"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},
   "tables": {
     "members": {
       "columns": [
@@ -327,6 +327,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
       ],
       "children": ["loans"],
       "parents": [],
+      "constraints": [],
       "shapes": [
         {"count":1,"features":[["name","empty"],["plan","=plus"],["status","=active"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","1"],["rule","name:blank"]]},
         {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["status","=closed"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["deleted_at","set"],["created_at <=> deleted_at","before"],["updated_at <=> deleted_at","same"],["loans count","2+"],["rule","fines_cents:less_than_or_equal_to"]]},
@@ -341,7 +342,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 ```
 
 - **A count under 5 is written as 1.** A rare shape can point at one person, and a count from 1 to 4 adds nothing to "rare". A sum of counts from the file is a lower bound. `scan --counts hidden` writes every count as 1, so the file says which shapes the copy holds and not how many rows hold each.
-- `scan` names the switches the scan ran with: whether it ran the rule, counted children, and read parents, and whether its counts are `banded` or `hidden`. They are the person's choices, not the code's, so the file says them once, and `merge` and `gaps` refuse two files whose switches differ.
+- `scan` names the switches the scan ran with: whether its shapes hold the class of each column, whether it ran the rule, counted children, and read parents, and whether its counts are `banded` or `hidden`. They are the person's choices, not the code's, so the file says them once, and `merge` and `gaps` refuse two files whose switches differ.
 - The columns are the code's declarations, not the data. The only values from the database are the `listed` values and the `=value` classes, which the code already holds, and the keys of a JSON column whose `keys` is true, which you named.
 - `children` names the associations whose counts the shapes hold.
 - `parents` names each `belongs_to` whose parent the shapes hold: its foreign key, its type column when it is polymorphic, and the parent's state columns as the parent's own table declares them. Members have none; the library's loans have one:
@@ -352,8 +353,9 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 ]
 ```
 
+- `constraints` names the rules a row can break that its shape does not hold, each with the number of rows that break it. A scan counts none, so its file holds an empty list.
 - Tables and shapes are sorted, one column, parent, or shape per line, so the diff of two scans reads line by line.
-- `version` changes with the layout or the meaning of a class. Every command that reads a file refuses one of another version with its path, `old.json: not a rowshape file: version 5, expected 6`, and a file that is not there with `no file nothing.json`. Scan again.
+- `version` changes with the layout or the meaning of a class. Every command that reads a file refuses one of another version with its path, `old.json: not a rowshape file: version 6, expected 7`, and a file that is not there with `no file nothing.json`. Scan again.
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
 

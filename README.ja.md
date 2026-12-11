@@ -501,8 +501,8 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 ```json
 {
-  "version": 6,
-  "scan": {"rule":true,"children":true,"parents":true,"counts":"banded"},
+  "version": 7,
+  "scan": {"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},
   "tables": {
     "members": {
       "columns": [
@@ -517,6 +517,7 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
       ],
       "children": ["loans"],
       "parents": [],
+      "constraints": [],
       "shapes": [
         {"count":1,"features":[["name","empty"],["plan","=plus"],["status","=active"],["fines_cents","in"],["preferences","object 2+"],["created_at","set"],["updated_at","set"],["deleted_at","nil"],["created_at <=> deleted_at","n/a"],["updated_at <=> deleted_at","n/a"],["loans count","1"],["rule","name:blank"]]},
         {"count":1,"features":[["name","len 2+ [ascii digit space]"],["plan","=basic"],["status","=closed"],["fines_cents",">max"],["preferences","nil"],["created_at","set"],["updated_at","set"],["deleted_at","set"],["created_at <=> deleted_at","before"],["updated_at <=> deleted_at","same"],["loans count","2+"],["rule","fines_cents:less_than_or_equal_to"]]},
@@ -536,7 +537,7 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
   `scan --counts hidden` はすべての件数を 1 と書きます。
   そのときファイルは、コピーにどの形があるかだけを伝え、それぞれの形を何行が持つかは伝えません。
 - `scan` は、スキャンを走らせたときのスイッチです。
-  ルールを走らせたか、子を数えたか、親を読んだか、件数が `banded` か `hidden` かを書きます。
+  形が列ごとの分類を持つか、ルールを走らせたか、子を数えたか、親を読んだか、件数が `banded` か `hidden` かを書きます。
   これはコードではなく人が選ぶものなので、ファイルの先頭に 1 回だけ書きます。
   スイッチの違う 2 つのファイルは、`merge` も `gaps` も断ります。
 - 列はコードの宣言で、データではありません。
@@ -552,10 +553,12 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 ]
 ```
 
+- `constraints` には、形には無いけれど行が破りうる決まりと、それを破る行の数を書きます。
+  スキャンは何も数えないので、スキャンのファイルでは空のリストです。
 - テーブルと形は並べ替えてあり、1 行に 1 つの列か親か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
 - `version` は、ファイルの形か分類の意味が変わると変わります。
-  ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 5, expected 6` のようにパスを付けて断ります。
+  ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 6, expected 7` のようにパスを付けて断ります。
   無いファイルには `no file nothing.json` と伝えます。
   スキャンし直してください。
 

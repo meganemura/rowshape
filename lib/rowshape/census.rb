@@ -6,11 +6,14 @@ module Rowshape
   # suite asks of it. Every query is pure and reads only the counts, so a
   # census read back from a shape file answers the same as the scan did.
   # sample is N when the scan read 1 row in N (Part), and nil when it read
-  # every row.
+  # every row. constraints are the rules a row can break that its shape
+  # does not hold, sorted by name, each with the rows that break it:
+  # rowshape verdicts counts them, and a scan holds none.
   Census = Data.define(
     :table, #: Table
     :counts, #: Hash[Shape, Integer]
-    :sample #: Integer?
+    :sample, #: Integer?
+    :constraints #: Array[Constraint]
   )
 
   class Census
@@ -22,8 +25,9 @@ module Rowshape
     # @rbs table: Table
     # @rbs counts: Hash[Shape, Integer]
     # @rbs sample: Integer?
+    # @rbs constraints: Array[Constraint]
     # @rbs return: void
-    def initialize(table:, counts:, sample: nil)
+    def initialize(table:, counts:, sample: nil, constraints: [])
       @kept = {}
       super
     end
@@ -34,12 +38,12 @@ module Rowshape
     def self.count(table, shapes)
       counts = Hash.new(0) #: Hash[Shape, Integer]
       shapes.each { counts[_1] += 1 }
-      new(table:, counts: counts.to_h, sample: nil)
+      new(table:, counts: counts.to_h, sample: nil, constraints: [])
     end
 
     # @rbs table: Table
     # @rbs return: Census
-    def self.empty(table) = new(table:, counts: {}, sample: nil)
+    def self.empty(table) = new(table:, counts: {}, sample: nil, constraints: [])
 
     # @rbs return: Integer
     def rows = counts.values.sum
@@ -179,14 +183,17 @@ module Rowshape
     # one table read in parts: key ranges, shards, tenants' databases. A
     # count read back from a file is a lower bound (ShapeFile::FLOOR), so a
     # sum of them is one too. Tables that differ do not add up, and nor do
-    # a sample and every row, or samples of other sizes.
+    # a sample and every row, or samples of other sizes. A constraint adds
+    # up as a count does: each part counts the rows of its own that break
+    # it, against the whole table.
     # @rbs other: Census
     # @rbs return: Census
     def +(other)
       what, ours, theirs = difference(other)
       raise Error, "#{table.name} differs: #{what} #{ours} in one, #{theirs} in the other" if what
 
-      with(counts: counts.merge(other.counts) { |_, mine, yours| mine + yours })
+      added = constraints.each_with_index.map { |constraint, at| constraint + other.constraints.fetch(at) }
+      with(counts: counts.merge(other.counts) { |_, mine, yours| mine + yours }, constraints: added)
     end
 
     # The first thing that tells this census's table from +other+'s, as
@@ -194,7 +201,9 @@ module Rowshape
     # table: the same columns, as the code declared them, the same counted
     # children, and the same parents, with the same state columns as their
     # own tables declared them. Two such censuses were read by two scans
-    # that gave a row the same shape.
+    # that gave a row the same shape. Then the constraints: two files that
+    # count other constraints were written by other code, or against
+    # another schema.
     # @rbs other: Census
     # @rbs return: [String, String, String]?
     def difference(other)
@@ -215,6 +224,9 @@ module Rowshape
         columns = columns_difference("parent #{name} ", parent.columns, theirs.fetch(name).columns)
         return columns if columns
       end
+      ours, theirs = constraints.map(&:name), other.constraints.map(&:name)
+      return ["constraints", listed(ours), listed(theirs)] if ours != theirs
+
       nil
     end
 

@@ -226,7 +226,7 @@ module Rowshape
       prod_path, test_path = two(args)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
       decided = decided&.then { Decided.read(_1) }
-      what, ours, theirs = prod.scan.difference(test.scan, %i[rule children parents])
+      what, ours, theirs = prod.scan.difference(test.scan, %i[columns rule children parents])
       raise Error, "scan differs: #{what} #{ours} in #{prod_path}, #{theirs} in #{test_path}" if what
 
       files = [[prod_path, prod], [test_path, test]] #: Array[[String, ShapeFile]]

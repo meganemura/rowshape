@@ -31,8 +31,10 @@ module Rowshape
   # person's choices, not the code's, so two files of other switches are
   # not two states of one code: a merge of them would add counts of other
   # features, and gaps between them would name features one side never
-  # read. Neither is done.
+  # read. Neither is done. columns is false in the file of rowshape
+  # verdicts, whose shapes hold the rule alone.
   Scan = Data.define(
+    :columns, #: bool
     :rule, #: bool
     :children, #: bool
     :parents, #: bool
@@ -41,7 +43,10 @@ module Rowshape
 
   class Scan
     # What a scan reads when it is told nothing.
-    DEFAULT = new(rule: true, children: true, parents: true, counts: :banded) #: Scan
+    DEFAULT = new(columns: true, rule: true, children: true, parents: true, counts: :banded) #: Scan
+
+    # The switches of rowshape verdicts: the rule alone.
+    VERDICTS = new(columns: false, rule: true, children: false, parents: false, counts: :banded) #: Scan
 
     # The first switch of +names+ whose value differs from +other+'s, with
     # both values, or nil when they agree.
@@ -64,7 +69,7 @@ module Rowshape
     # @rbs return: void
     def initialize(tables:, unread: {}, scan: Scan::DEFAULT) = super
 
-    VERSION = 6 #: Integer
+    VERSION = 7 #: Integer
     # A count under FLOOR is written as 1: a shape that few rows have can
     # point at one person.
     FLOOR = 5 #: Integer
@@ -100,12 +105,12 @@ module Rowshape
       raise Error, "not a rowshape file: version #{data["version"].inspect}, expected #{VERSION}" unless data.is_a?(Hash) && data["version"] == VERSION
 
       fields(data, "the file", %w[version scan tables])
-      switches = fields(data.fetch("scan"), "scan", %w[rule children parents counts])
+      switches = fields(data.fetch("scan"), "scan", %w[columns rule children parents counts])
       counts = COUNTS.find { _1.to_s == switches.fetch("counts") } ||
         raise(Error, "not a rowshape file: scan counts is #{JSON.generate(switches.fetch("counts"))}, not banded or hidden")
       scan = Scan.new(
-        rule: flag(switches.fetch("rule"), "scan rule"), children: flag(switches.fetch("children"), "scan children"),
-        parents: flag(switches.fetch("parents"), "scan parents"), counts:
+        columns: flag(switches.fetch("columns"), "scan columns"), rule: flag(switches.fetch("rule"), "scan rule"),
+        children: flag(switches.fetch("children"), "scan children"), parents: flag(switches.fetch("parents"), "scan parents"), counts:
       )
       entries = data.fetch("tables")
       raise Error, "not a rowshape file: tables is no object" unless entries.is_a?(Hash)
@@ -134,7 +139,7 @@ module Rowshape
     # @rbs return: Census
     def self.census(name, entry)
       where = "table #{name}"
-      fields(entry, where, %w[columns children parents shapes], %w[sample])
+      fields(entry, where, %w[columns children parents constraints shapes], %w[sample])
       table = Table.new(
         name:, columns: list(entry.fetch("columns"), "#{where} columns").map { column(_1, where) },
         children: list(entry.fetch("children"), "#{where} children").map { text(_1, "#{where} children") },
@@ -154,7 +159,8 @@ module Rowshape
 
         counts[shape] = positive(data.fetch("count"), "#{place} count")
       end
-      Census.new(table:, counts:, sample: entry.key?("sample") ? positive(entry.fetch("sample"), "#{where} sample") : nil)
+      constraints = list(entry.fetch("constraints"), "#{where} constraints").each_with_index.map { constraint(_1, "#{where} constraint #{_2 + 1}") }
+      Census.new(table:, counts:, sample: entry.key?("sample") ? positive(entry.fetch("sample"), "#{where} sample") : nil, constraints:)
     end
 
     # @rbs data: untyped
@@ -175,6 +181,21 @@ module Rowshape
         name:, kind:, min: integer(data.fetch("min"), "#{place} min"), max: integer(data.fetch("max"), "#{place} max"),
         max_length: integer(data.fetch("max_length"), "#{place} max_length"), listed:, keys: flag(data.fetch("keys"), "#{place} keys")
       )
+    end
+
+    # A constraint is counted, with the rows that break it, or not, with
+    # the reason. Its name's form and the reason are held to the grammar
+    # with the table's census (Grammar.check).
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Constraint
+    def self.constraint(data, where)
+      counted = data.is_a?(Hash) && data.key?("broken")
+      fields(data, where, counted ? %w[constraint broken] : %w[constraint not_counted])
+      name = text(data.fetch("constraint"), "#{where} name")
+      return Constraint.new(name:, broken: count(data.fetch("broken"), "#{where} broken"), reason: nil) if counted
+
+      Constraint.new(name:, broken: nil, reason: text(data.fetch("not_counted"), "#{where} not_counted"))
     end
 
     # @rbs data: untyped
@@ -239,6 +260,14 @@ module Rowshape
       data.is_a?(Integer) && data.positive? ? data : raise(Error, "not a rowshape file: #{where} is #{JSON.generate(data)}, not a count")
     end
 
+    # A number of rows, which can be none.
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Integer
+    def self.count(data, where)
+      data.is_a?(Integer) && !data.negative? ? data : raise(Error, "not a rowshape file: #{where} is #{JSON.generate(data)}, not a count")
+    end
+
     # @rbs data: untyped
     # @rbs where: String
     # @rbs return: bool
@@ -265,12 +294,13 @@ module Rowshape
       read = tables.map do |name, census|
         columns = census.table.columns.map { "        #{JSON.generate(_1.to_h)}" }
         shapes = census.counts.sort_by { |shape, _| shape.key }.map do |shape, count|
-          "        #{JSON.generate({count: count < FLOOR || scan.hidden? ? 1 : count, features: shape.key})}"
+          "        #{JSON.generate({count: band(count), features: shape.key})}"
         end
         children = JSON.generate(census.table.children)
         parents = census.table.parents.map { "        #{JSON.generate(_1.declared)}" }
+        constraints = census.constraints.map { "        #{JSON.generate(written(_1))}" }
         sample = "      \"sample\": #{census.sample},\n" if census.sample
-        [name, "    #{JSON.generate(name)}: {\n#{sample}      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"parents\": #{list(parents, 6)},\n      \"shapes\": #{list(shapes, 6)}\n    }"]
+        [name, "    #{JSON.generate(name)}: {\n#{sample}      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"parents\": #{list(parents, 6)},\n      \"constraints\": #{list(constraints, 6)},\n      \"shapes\": #{list(shapes, 6)}\n    }"]
       end
       failed = unread.map { |name, error| [name, "    #{JSON.generate(name)}: {\n      \"error\": #{JSON.generate(error)}\n    }"] }
       entries = (read + failed).sort_by(&:first).map(&:last)
@@ -281,7 +311,21 @@ module Rowshape
     # @rbs return: void
     def write(path) = ::File.write(path, to_json)
 
+    # The count a file writes for +count+ rows: under FLOOR as 1, and
+    # any as 1 when the scan hides its counts. No row is written as 0,
+    # which says as little: no row breaks the constraint.
+    # @rbs count: Integer
+    # @rbs return: Integer
+    def band(count) = count.positive? && (count < FLOOR || scan.hidden?) ? 1 : count
+
     private
+
+    # @rbs constraint: Constraint
+    # @rbs return: Hash[Symbol, untyped]
+    def written(constraint)
+      broken = constraint.broken
+      broken ? {constraint: constraint.name, broken: band(broken)} : {constraint: constraint.name, not_counted: constraint.reason}
+    end
 
     # @rbs lines: Array[String]
     # @rbs indent: Integer

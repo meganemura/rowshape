@@ -174,7 +174,7 @@ class PartsTest < Minitest::Test
       assert_equal "loans differs: parent member columns plan, status in #{loans}, plan, status, deleted_at in #{deleted}",
         assert_raises(Rowshape::Error) { Rowshape.merge([loans, deleted]) }.message
       old = File.join(dir, "old.json").tap { File.write(_1, %({"version":1,"tables":{}})) }
-      assert_equal "#{old}: not a rowshape file: version 1, expected 6", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
+      assert_equal "#{old}: not a rowshape file: version 1, expected 7", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
       error = assert_raises(Rowshape::Error) { Rowshape.scan([Member]).table("members") + Rowshape.scan([Member], keys: ["members.preferences"]).table("members") }
       assert_equal "members differs: column preferences keys false in one, true in the other", error.message
       census = Rowshape.load(loans).table("loans")
@@ -183,6 +183,21 @@ class PartsTest < Minitest::Test
       error = assert_raises(Rowshape::Error) { census + census.with(table: census.table.with(parents: [older])) }
       assert_equal %(loans differs: parent member column status listed ["active","closed"] in one, ["active"] in the other), error.message
     end
+  end
+
+  # Each part counts the rows of its own that break a constraint, so the
+  # counts add up. A part that could not count one leaves it not counted,
+  # and parts that count other constraints were read by other code.
+  def test_constraints_of_parts_add_up
+    members = Rowshape.scan([Member], columns: false, children: false, parents: false).table("members")
+    unique = Rowshape::Constraint.new(name: "members uniqueness name", broken: 2, reason: nil)
+    null = Rowshape::Constraint.new(name: "members.preferences not null", broken: 3, reason: nil)
+    first = members.with(constraints: [unique, null])
+    second = members.with(constraints: [unique.with(broken: 0), null.with(broken: nil, reason: "raised ActiveRecord::StatementInvalid")])
+    assert_equal [unique, null.with(broken: nil, reason: "raised ActiveRecord::StatementInvalid")], (first + second).constraints
+    assert_equal [unique.with(broken: 4), null.with(broken: 6)], (first + first).constraints
+    error = assert_raises(Rowshape::Error) { first + members.with(constraints: [unique]) }
+    assert_equal "members differs: constraints members uniqueness name, members.preferences not null in one, members uniqueness name in the other", error.message
   end
 
   # Ranges laid end to end, of any page size, read each row once, in key

@@ -5,7 +5,9 @@ module Rowshape
   # suite asks of it. Every query is pure and reads only the counts, so a
   # census read back from a shape file answers the same as the scan did.
   # sample is N when the scan read 1 row in N (Part), and nil when it read
-  # every row.
+  # every row. constraints are the rules a row can break that its shape
+  # does not hold, sorted by name, each with the rows that break it:
+  # rowshape verdicts counts them, and a scan holds none.
   class Census < Data
     attr_reader table(): Table
 
@@ -13,12 +15,14 @@ module Rowshape
 
     attr_reader sample(): Integer?
 
-    def self.new: (Table table, Hash[Shape, Integer] counts, Integer? sample) -> instance
-                | (table: Table, counts: Hash[Shape, Integer], sample: Integer?) -> instance
+    attr_reader constraints(): Array[Constraint]
 
-    def self.members: () -> [ :table, :counts, :sample ]
+    def self.new: (Table table, Hash[Shape, Integer] counts, Integer? sample, Array[Constraint] constraints) -> instance
+                | (table: Table, counts: Hash[Shape, Integer], sample: Integer?, constraints: Array[Constraint]) -> instance
 
-    def members: () -> [ :table, :counts, :sample ]
+    def self.members: () -> [ :table, :counts, :sample, :constraints ]
+
+    def members: () -> [ :table, :counts, :sample, :constraints ]
   end
 
   class Census
@@ -30,8 +34,9 @@ module Rowshape
     # @rbs table: Table
     # @rbs counts: Hash[Shape, Integer]
     # @rbs sample: Integer?
+    # @rbs constraints: Array[Constraint]
     # @rbs return: void
-    def initialize: (table: Table, counts: Hash[Shape, Integer], ?sample: Integer?) -> void
+    def initialize: (table: Table, counts: Hash[Shape, Integer], ?sample: Integer?, ?constraints: Array[Constraint]) -> void
 
     # @rbs table: Table
     # @rbs shapes: Enumerable[Shape]
@@ -129,7 +134,9 @@ module Rowshape
     # one table read in parts: key ranges, shards, tenants' databases. A
     # count read back from a file is a lower bound (ShapeFile::FLOOR), so a
     # sum of them is one too. Tables that differ do not add up, and nor do
-    # a sample and every row, or samples of other sizes.
+    # a sample and every row, or samples of other sizes. A constraint adds
+    # up as a count does: each part counts the rows of its own that break
+    # it, against the whole table.
     # @rbs other: Census
     # @rbs return: Census
     def +: (Census other) -> Census
@@ -139,7 +146,9 @@ module Rowshape
     # table: the same columns, as the code declared them, the same counted
     # children, and the same parents, with the same state columns as their
     # own tables declared them. Two such censuses were read by two scans
-    # that gave a row the same shape.
+    # that gave a row the same shape. Then the constraints: two files that
+    # count other constraints were written by other code, or against
+    # another schema.
     # @rbs other: Census
     # @rbs return: [String, String, String]?
     def difference: (Census other) -> [ String, String, String ]?
