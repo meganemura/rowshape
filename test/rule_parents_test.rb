@@ -34,6 +34,13 @@ class RuleParentsTest < Minitest::Test
     validate { errors.add(:placed_at, :not_a_book) unless item.is_a?(Book) }
   end
 
+  # A loan as plain ActiveRecord declares it: no validator names its
+  # member, so the rule has no parent to read.
+  class Borrowed < ActiveRecord::Base
+    self.table_name = "loans"
+    belongs_to :member, optional: true
+  end
+
   def loads(&block)
     names = Hash.new(0)
     subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| names[payload[:name]] += 1 if payload[:name].to_s.end_with?(" Load") }
@@ -51,6 +58,14 @@ class RuleParentsTest < Minitest::Test
     queries = loads { census = Rowshape.scan([Lent], batch: 3).table("loans") }
     assert_equal({"ok" => 6, "returned_at:member_closed" => 1}, verdicts(census))
     assert_equal({"Member Load" => 3}, queries)
+  end
+
+  def test_a_parent_no_validator_names_is_not_loaded
+    Library.legacy!
+    census = nil
+    queries = loads { census = Rowshape.scan([Borrowed], batch: 3).table("loans") }
+    assert_equal({"ok" => 7}, verdicts(census))
+    assert_equal({}, queries)
   end
 
   # A parent of a class the code no longer has cannot be loaded for the

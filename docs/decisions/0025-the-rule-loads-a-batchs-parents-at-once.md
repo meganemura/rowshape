@@ -14,6 +14,8 @@ Measured on the billing stand-in at `--scale 0.01` on Postgres 16 over TCP on th
 
 After the change the same scan of the line items sent two queries per batch of 1,000 and took 9.9 seconds, and the whole copy took 15.0 seconds; both wrote the same file, byte for byte, as before.
 
+**Only a parent that a validator names is loaded.** A required `belongs_to` adds a presence validator on the association, so a Rails app loads each parent; the library app requires none, and no validation of its loans reads a member. Loading each batch's members anyway made `bench/scan.rb`'s scan with the rule, children, and parents a seventh slower on SQLite: 13,813 to 15,093 rows a second against 16,199 to 16,813 before this change, two runs each in turn. With the parents no validator names left out, the head read 14,798 to 16,687 rows a second and the base 15,646 to 16,047. A block validator that reads an optional parent reads it row by row, as before this change.
+
 ## Rejected
 
 - **Skipping the presence validators of `belongs_to`, as uniqueness validators are skipped** ([0022](0022-a-uniqueness-validator-does-not-query-while-the-rule-is-read.md)). The error of a required `belongs_to` is on the association, not on a column, so no verdict holds it; but a validator the app writes, such as a subscription that may not be active under a closed account, reads the parent too, and would still send a query per row.
@@ -22,5 +24,5 @@ After the change the same scan of the line items sent two queries per batch of 1
 
 ## Consequences
 
-- `test/rule_parents_test.rb` holds that the rule sends one query per association and batch, that its verdicts are those of the row's own reads, that a parent of a class the code no longer has is read by its own row, and that the rows of its batch are loaded in halves.
+- `test/rule_parents_test.rb` holds that the rule sends one query per association and batch, that its verdicts are those of the row's own reads, that a parent of a class the code no longer has is read by its own row, that the rows of its batch are loaded in halves, and that a parent no validator names is not loaded.
 - Each batch holds the parents of its rows while the rule reads them, at most one per row and association.

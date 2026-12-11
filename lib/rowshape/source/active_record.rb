@@ -527,6 +527,12 @@ module Rowshape
       # give. A parent that cannot be loaded for the batch, such as a row of
       # a class the code no longer has, is left for each record to read as
       # the app does, and so is a polymorphic one whose type names no model.
+      #
+      # Only a parent a validator names is loaded: a required belongs_to
+      # adds one. The library app requires none, its validations read no
+      # parent, and loading each batch's members anyway made its scan with
+      # the rule a seventh slower on SQLite. A block that reads an optional
+      # parent reads it row by row, as before.
       # @rbs model: untyped
       # @rbs batch: Array[Row]
       # @rbs return: void
@@ -535,6 +541,8 @@ module Rowshape
         return if records.empty?
 
         model.reflect_on_all_associations(:belongs_to).each do |reflection|
+          next if model.validators_on(reflection.name).empty?
+
           owners = reflection.polymorphic? ? records.select { model_named(model, _1[reflection.foreign_type]) } : records
           preload(owners, reflection.name)
         end
