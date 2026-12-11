@@ -309,7 +309,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "tables": {
     "members": {
       "columns": [
@@ -398,11 +398,11 @@ $ rowshape scan --all --table legacy_fines --out prod.json
 reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
 visits: Rowshape::Error: visits has no primary key, and a scan pages by it
 wrote prod.json
-cards rows=6 shapes=2
-holds rows=6 shapes=1
+cards rows=6 shapes=5
+holds rows=7 shapes=6
 items rows=5 shapes=5
 legacy_fines rows=2 shapes=2
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 reviews error ActiveRecord::StatementInvalid
 visits error Rowshape::Error
@@ -431,7 +431,7 @@ members rows=3 shapes=3
 $ rowshape scan Member Loan --from 4 --out prod-2.json
 $ rowshape merge prod-1.json prod-2.json --out prod.json
 wrote prod.json
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
@@ -448,7 +448,7 @@ $ rowshape scan Member Loan --resume --batch 1 --pause 500 --out prod.json
 stopped: run the same command to go on from prod.json.checkpoint
 $ rowshape scan Member Loan --resume --out prod.json
 wrote prod.json
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
@@ -465,7 +465,7 @@ The folder holds what a shape file does not: the exact counts, and the key of th
 ```
 $ rowshape scan Member Loan --sample 2 --out prod-sample.json
 wrote prod-sample.json
-loans rows=2 shapes=2 sample=1/2
+loans rows=3 shapes=3 sample=1/2
 members rows=2 shapes=2 sample=1/2
 $ rowshape gaps prod-sample.json test.json
 loans sample 1/2 in prod-sample.json: a shape few rows hold can be missing
@@ -474,7 +474,7 @@ loans feature borrowed_at <=> returned_at after rows=1
 ...
 ```
 
-A sample is for a first look at a table too large to read soon: its common shapes, and how long the whole scan will take. It is the wrong tool for what rowshape is for. The rows an older version left are most often few, and a shape that k rows hold is missing from a sample of 1 in N with a chance of about e^(-k/N): a shape of one row is missing from a sample of 1 in 100 99 times in 100. Above, the sample kept 4 of the 11 rows, and `gaps` printed 9 of the 16 feature and pair lines of the whole copy's: no padded name, no unlisted plan, and no lost loan that was returned. On the library copy of 800,000 rows that `bench/scan.rb` reads, a sample of 1 in 100 took 3.3 seconds where the whole scan took 28.9, and held 336 of its 1,017 shapes. A sample on the tests' side makes `gaps` name shapes the tests do make. Read every row, in parts and merged if need be, before you decide that production holds no row of a shape ([docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md](docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md)).
+A sample is for a first look at a table too large to read soon: its common shapes, and how long the whole scan will take. It is the wrong tool for what rowshape is for. The rows an older version left are most often few, and a shape that k rows hold is missing from a sample of 1 in N with a chance of about e^(-k/N): a shape of one row is missing from a sample of 1 in 100 99 times in 100. Above, the sample kept 5 of the 13 rows, and `gaps` printed 12 of the 21 feature and pair lines of the whole copy's: no padded name, no unlisted plan, and no lost loan that was returned. On the library copy of 800,000 rows that `bench/scan.rb` reads, a sample of 1 in 100 took 3.3 seconds where the whole scan took 28.9, and held 336 of its 1,017 shapes. A sample on the tests' side makes `gaps` name shapes the tests do make. Read every row, in parts and merged if need be, before you decide that production holds no row of a shape ([docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md](docs/decisions/0011-a-sample-is-chosen-by-key-and-named-first.md)).
 
 ## Ruby
 

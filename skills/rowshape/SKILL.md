@@ -72,11 +72,11 @@ DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan --all 
 reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
 visits: Rowshape::Error: visits has no primary key, and a scan pages by it
 wrote tmp/all.json
-cards rows=6 shapes=2
-holds rows=6 shapes=1
+cards rows=6 shapes=5
+holds rows=7 shapes=6
 items rows=5 shapes=5
 legacy_fines rows=2 shapes=2
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 reviews error ActiveRecord::StatementInvalid
 visits error Rowshape::Error
@@ -117,7 +117,7 @@ bundle exec rowshape merge tmp/prod-1.json tmp/prod-2.json --out tmp/prod.json
 
 ```text
 wrote tmp/prod.json
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 

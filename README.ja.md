@@ -490,7 +490,7 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "tables": {
     "members": {
       "columns": [
@@ -627,11 +627,11 @@ $ rowshape scan --all --table legacy_fines --out prod.json
 reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
 visits: Rowshape::Error: visits has no primary key, and a scan pages by it
 wrote prod.json
-cards rows=6 shapes=2
-holds rows=6 shapes=1
+cards rows=6 shapes=5
+holds rows=7 shapes=6
 items rows=5 shapes=5
 legacy_fines rows=2 shapes=2
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 reviews error ActiveRecord::StatementInvalid
 visits error Rowshape::Error
@@ -678,7 +678,7 @@ members rows=3 shapes=3
 $ rowshape scan Member Loan --from 4 --out prod-2.json
 $ rowshape merge prod-1.json prod-2.json --out prod.json
 wrote prod.json
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
@@ -714,7 +714,7 @@ $ rowshape scan Member Loan --resume --batch 1 --pause 500 --out prod.json
 stopped: run the same command to go on from prod.json.checkpoint
 $ rowshape scan Member Loan --resume --out prod.json
 wrote prod.json
-loans rows=5 shapes=5
+loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
@@ -753,7 +753,7 @@ members rows=6 shapes=6
 ```
 $ rowshape scan Member Loan --sample 2 --out prod-sample.json
 wrote prod-sample.json
-loans rows=2 shapes=2 sample=1/2
+loans rows=3 shapes=3 sample=1/2
 members rows=2 shapes=2 sample=1/2
 $ rowshape gaps prod-sample.json test.json
 loans sample 1/2 in prod-sample.json: a shape few rows hold can be missing
@@ -767,7 +767,7 @@ loans feature borrowed_at <=> returned_at after rows=1
 rowshape の本来の目的には向きません。
 古い版が残した行はたいてい少なく、k 行が持つ形は、N 行に 1 行の抜き出しから、おおよそ e^(-k/N) の割合で漏れます。
 1 行だけの形は、100 行に 1 行の抜き出しなら、100 回に 99 回は漏れます。
-上の例では、抜き出しは 11 行のうち 4 行を残し、`gaps` はコピー全体の特徴とペアの 16 行のうち 9 行だけを出しました。
+上の例では、抜き出しは 13 行のうち 5 行を残し、`gaps` はコピー全体の特徴とペアの 21 行のうち 12 行だけを出しました。
 空白の付いた名前も、一覧にないプランも、紛失したのに返却された貸し出しも出ていません。
 `bench/scan.rb` が読む 80 万行の図書館アプリのコピーでは、100 行に 1 行の抜き出しは、全体のスキャンが 28.9 秒かかるところを 3.3 秒で終え、1,017 の形のうち 336 を持っていました。
 テスト側を抜き出すと、`gaps` は、テストが作っている形まで挙げます。
