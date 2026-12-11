@@ -14,7 +14,7 @@ module Rowshape
                            [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
                            [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
              rowshape merge FILE... --out FILE
-           rowshape audit FILE
+             rowshape audit FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N] [--all]
