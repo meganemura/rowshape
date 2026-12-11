@@ -266,18 +266,32 @@ module Loop
   def kinds(lines) = lines.group_by { |line| KINDS.find { _2.match?(line) }&.first || "difference" }.transform_values(&:size)
 
   # Where each line of the answer key is in a run of gaps: a feature or a
-  # pair it prints, a pair it prints only with --all, or nowhere.
-  def found(line, printed, all)
-    return "printed" if printed.any? { _1 == line || _1.start_with?("#{line} rows=") }
-    return "--all" if all.any? { _1 == line || _1.start_with?("#{line} rows=") }
+  # pair it prints, a pair one it prints echoes, or nowhere.
+  def found(line, printed, echoes)
+    shown = ->(key) { printed.any? { _1 == key || _1.start_with?("#{key} rows=") } }
+    return "printed" if shown.(line)
+    return "echo of: #{echoes[line]}" if echoes[line] && shown.(echoes[line])
 
     "missing"
   end
 
-  def grade(printed, all)
+  # Each pair of gaps PROD TEST by the line that gaps prints for its rows.
+  def echoes(prod, test)
+    prod, test = Rowshape.load(prod), Rowshape.load(test)
+    prod.tables.each_with_object({}) do |(name, census), map|
+      other = test.tables[name] or next
+      gap = census.gap(other)
+      gap.grouped(false).each do |group|
+        shown = gap.key(census.simplest(group))
+        group.each { map[gap.key(_1)] = shown }
+      end
+    end
+  end
+
+  def grade(printed, echoes)
     counts = ActiveRecord::Base.with_connection { AnswerKey.counts(_1) }
     counts.flat_map do |kind, rows|
-      lines = kind.lines.empty? ? [["(no line: #{kind.compare.join(", ")} in compare)", "-"]] : kind.lines.map { [_1, found(_1, printed, all)] }
+      lines = kind.lines.empty? ? [["(no line: #{kind.compare.join(", ")} in compare)", "-"]] : kind.lines.map { [_1, found(_1, printed, echoes)] }
       lines.map { |line, where| [kind.name, rows, line, where] }
     end
   end
@@ -296,16 +310,15 @@ module Loop
     runner.run(Job.new(name: "gaps", env:, argv: rowshape("gaps", File.join(dir, "merged.json"), test)),
       Job.new(name: "gaps-all", env:, argv: rowshape("gaps", "--all", File.join(dir, "merged.json"), test)),
       Job.new(name: "scan-sample", env:, argv: scan("--all", "--table", "legacy_charges", "--except", APART, "--sample", "100", "--resume", "--progress", "--out", sample)))
-    runner.run(Job.new(name: "gaps-sample", env:, argv: rowshape("gaps", sample, test)),
-      Job.new(name: "gaps-sample-all", env:, argv: rowshape("gaps", "--all", sample, test)))
+    runner.run(Job.new(name: "gaps-sample", env:, argv: rowshape("gaps", sample, test)))
     runner.run(Job.new(name: "gaps-decided", env:, argv: rowshape("gaps", File.join(dir, "merged.json"), test, "--decided", DECIDED))) if File.exist?(DECIDED)
 
     out = ->(name) { File.readlines("#{runner.record(name)["runs"].last["log"]}.out", chomp: true) }
     printed, all = out.("gaps"), out.("gaps-all")
     FileUtils.cp("#{runner.record("gaps")["runs"].last["log"]}.out", File.join(dir, "gaps.txt"))
     suite_log = File.read("#{runner.record("suite")["runs"].last["log"]}.out")[/^\d+ runs, .*$/]
-    graded = grade(printed, all)
-    sampled = grade(out.("gaps-sample"), out.("gaps-sample-all"))
+    graded = grade(printed, echoes(File.join(dir, "merged.json"), test))
+    sampled = grade(out.("gaps-sample"), echoes(sample, test))
     rows = graded.zip(sampled).map { |(name, count, line, where), (*, at)| [name, count, line, where, at] }
     report = [format("suite: %s, %.1f s with the recorder", suite_log, seconds(runner.record("suite"))),
       "gaps: #{printed.size} lines #{kinds(printed)}; --all: #{all.size} lines #{kinds(all)}",
