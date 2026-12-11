@@ -259,3 +259,53 @@ Each finding of the run, with what was done about it. A fix in the gem is its ow
 | 5 | 3,252 subscriptions have an account that `Account`'s default scope hides. The scan reads the parent without the scope, `present`, and the rule leaves out the `account` error a required `belongs_to` gives, as it leaves out every error that reads another row; the code reads `subscription.account` as nil, and `Invoice.draft_for` raises on it. No line of `gaps` shows them unless `--parents subscriptions.account.deleted_at` names the scope's column, which shows `account.deleted_at set`. | A limit, in the README and the skill, as `docs/decisions/0008-a-rows-parent-is-a-feature.md` chose. |
 | 5 | `compare --declared` printed 8 lines the table did not declare, each a combination of an old error with a new one, such as `invoices rule currency:blank,paid_at:greater_than_or_equal_to: 0 -> 46`. A verdict is the set of a row's errors, so a team that declares what its change means still meets the combinations only on the copy. | Left as it is, as the skill says a row moves from line to line; declaring a line per combination, with `any` where an old line only shrinks, passes. Counting each error apart would be a change of the file's shape. |
 | 3 | 498 lines to decide on the first run, 124 of them in the 19 tables the suite makes rows of one shape or none. The pairs, 234, come after each table's features; ordering them by lift would have moved the zero-item invoices from 8th to 17th of 46. | Kept: no fix of the ranking or grouping, as step 3 measures. |
+
+## The run again, after three fixes
+
+Three findings above were kept as limits at first and then fixed: a parent the code cannot see is `hidden`, `gaps` reads one table at a time and prints a feature line for its echoes, and `compare` prints a line per error. Steps 3 and 5 were run again on the same copy with shape files of version 8.
+
+Step 3. `gaps` printed 239 feature lines where it had printed 264, with the 234 pair lines unchanged; `--all` prints 272 features and 438 pairs. Every kind of the answer key is still a printed line or an echo of one. `gaps --summary` is the first screen, one line per table, the most rows first:
+
+```text
+disputes unread=ActiveRecord::StatementInvalid
+line_items rows=9968191 features=18 pairs=48
+invoices rows=1042918 features=27 pairs=46
+payments rows=902166 features=6 pairs=1
+usage_records rows=346591 features=8 pairs=0
+subscription_events rows=278386 features=9 pairs=0
+audit_events rows=220208 features=6 pairs=0
+memberships rows=186401 features=9 pairs=2
+webhook_deliveries rows=167619 features=5 pairs=0
+users rows=148738 features=7 pairs=8
+subscriptions rows=117952 features=35 pairs=65
+accounts rows=99838 features=11 pairs=42
+```
+
+`gaps merged.json test.json invoices` then prints the 73 lines of that one table. The first reading is still 473 lines over 30 tables; what changed is that a team takes them a table at a time, and `TABLE *` in the decided file sets a table aside with a reason.
+
+Step 5. `verdicts` took 605.9 s for the base and 612.3 s for the head. `compare` printed 13 lines where it had printed 19, one per error or constraint:
+
+```text
+invoices error paid_at:greater_than_or_equal_to: 0 -> 898
+invoices unique tenant_id,number: 0 -> 898
+invoices.currency not null: 0 -> 61550
+line_items check line_item_quantity_in_range: 0 -> 2889
+line_items error period_end:before_start: 1-4 -> 0
+line_items error period_end:greater_than_or_equal_to: 0 -> 1-4
+line_items foreign key invoice_id: 0 -> 5101
+subscriptions error current_period_end:blank: 0 -> 9801
+subscriptions error current_period_start:blank: 0 -> 9801
+subscriptions error quantity:greater_than_or_equal_to: 301 -> 324
+subscriptions error raised NoMethodError: 9801 -> 0
+subscriptions error state:closed_account: 0 -> 311
+subscriptions.current_period_start not null: 0 -> 9908
+```
+
+The 898 invoices paid before issued are one line now, where they were four. `declared.md`, one row per rule the change adds, meets 12 of them, and `compare --declared` prints the one line it did not foresee:
+
+```text
+subscriptions error quantity:greater_than_or_equal_to: 301 -> 324
+12 declared
+```
+
+That line is a fact about the change, not about combinations: 23 rows whose validator raised before are validated now, and their quantity is below the bound. `--combinations` still prints the 14 verdict lines.
