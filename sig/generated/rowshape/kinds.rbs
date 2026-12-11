@@ -7,6 +7,10 @@ module Rowshape
   # value of a class is build with every choice at its least, and the
   # hegeltest generator is build with every choice drawn, so a value from
   # either falls back into its class by the code that defined the class.
+  #
+  # Each entry also says which classes its column admits: the closed set
+  # classify can give, written beside it, so a file that holds any other
+  # text in a class is refused when it is read (Grammar).
   module Kinds
     interface _Choices
       def integer: (Integer low, Integer high) -> Integer
@@ -16,6 +20,8 @@ module Rowshape
 
     interface _Entry
       def classify: (Column column, untyped raw) -> String
+
+      def admits?: (Column column, String klass) -> bool
 
       def build: (Column column, String klass, _Choices choose) -> untyped
     end
@@ -52,6 +58,11 @@ module Rowshape
 
       # @rbs column: Column
       # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
+
+      # @rbs column: Column
+      # @rbs klass: String
       # @rbs choose: _Choices
       # @rbs return: Integer
       def self.build: (Column column, String klass, _Choices choose) -> Integer
@@ -85,6 +96,11 @@ module Rowshape
       # @rbs time: ::Time?
       # @rbs return: String
       def self.of: (::Time? time) -> String
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
 
       # @rbs column: Column
       # @rbs klass: String
@@ -133,6 +149,11 @@ module Rowshape
 
       # @rbs column: Column
       # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
+
+      # @rbs column: Column
+      # @rbs klass: String
       # @rbs choose: _Choices
       # @rbs return: bool
       def self.build: (Column column, String klass, _Choices choose) -> bool
@@ -151,6 +172,13 @@ module Rowshape
       # @rbs raw: untyped
       # @rbs return: String
       def self.classify: (Column column, untyped raw) -> String
+
+      # A class names a bound only when the column has one, and the bands
+      # of 0, 1, and 2 only when it has none.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
 
       # @rbs column: Column
       # @rbs klass: String
@@ -218,6 +246,13 @@ module Rowshape
       # @rbs return: String
       def self.classify: (Column column, untyped raw) -> String
 
+      # A class is admitted only as classify writes it: a band the column
+      # can have, the kinds in FIND's order, each once, one space apart.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
+
       # Every choice at its least gives the shortest string of the class:
       # one character of each kind, one inner space between two of them,
       # and one trailing space for a pad.
@@ -261,6 +296,13 @@ module Rowshape
       # @rbs raw: untyped
       # @rbs return: String
       def self.classify: (Column column, untyped raw) -> String
+
+      # =value only for a value the code lists: the one place a value of a
+      # row is a class, and only because the code holds it already.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
 
       # @rbs column: Column
       # @rbs klass: String
@@ -336,6 +378,20 @@ module Rowshape
       # @rbs return: String
       def self.keyed: (Hash[untyped, untyped] object) -> String
 
+      # An object's keys only where the column keeps them, and only as
+      # keyed writes them: sorted, each once, a name bare and any other key
+      # as a JSON string, so no text can pass for a key that is not one.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
+
+      # The keys of a keyed class, each with its value's type, or nil for
+      # any other class.
+      # @rbs klass: String
+      # @rbs return: Array[[String, String]]?
+      def self.entries: (String klass) -> Array[[ String, String ]]?
+
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
@@ -390,6 +446,11 @@ module Rowshape
 
       # @rbs column: Column
       # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Column column, String klass) -> bool
+
+      # @rbs column: Column
+      # @rbs klass: String
       # @rbs choose: _Choices
       # @rbs return: Integer
       def self.build: (Column column, String klass, _Choices choose) -> Integer
@@ -405,6 +466,13 @@ module Rowshape
     # @rbs raw: untyped
     # @rbs return: String
     def self.classify: (Column column, untyped raw) -> String
+
+    # Whether +klass+ is a class classify can give a value of +column+:
+    # nil for any column, and one of its kind's classes.
+    # @rbs column: Column
+    # @rbs klass: String
+    # @rbs return: bool
+    def self.admits?: (Column column, String klass) -> bool
 
     # @rbs column: Column
     # @rbs klass: String

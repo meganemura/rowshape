@@ -138,7 +138,19 @@ module Rowshape
     class Rule
       INVALID: String
 
+      OK: String
+
+      RAISED: String
+
       NAMES: Array[String]
+
+      # Whether +klass+ is a class verdict can give a row of +table+: ok,
+      # raised and the name of an exception class, or the errors on the
+      # table's own columns, sorted, each a column and an error type.
+      # @rbs table: Table
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?: (Table table, String klass) -> bool
 
       @columns: Array[String]
 
@@ -161,6 +173,13 @@ module Rowshape
 
       # A validator that raises on an old row is a shape too, and one
       # such row must not stop the scan of the rest.
+      #
+      # An error type is a word of the code, except where the code made it
+      # from text: errors.add(:name, :"#{name} is taken") is a Symbol that
+      # holds the row's value, so a type that is no identifier is invalid,
+      # as a message is. A class made with Class.new has no name, and its
+      # inspect holds an address, so it is named by its first named
+      # ancestor.
       # @rbs record: _Record
       # @rbs return: String
       def verdict: (_Record record) -> String

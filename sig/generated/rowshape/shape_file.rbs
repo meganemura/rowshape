@@ -91,17 +91,64 @@ module Rowshape
     # @rbs return: ShapeFile
     def self.load: (String path) -> ShapeFile
 
+    # Reads a file of this version, and refuses anything else in it: a
+    # field the layout does not have, a value of another type, a count
+    # the file would not write, and a class outside the grammar
+    # (Grammar.check). The file is the one thing that leaves the copy, so
+    # its reader is where its contract is kept: a file edited by hand, or
+    # written by a scan with a bug, is refused before any command reads it.
     # @rbs text: String
     # @rbs return: ShapeFile
     def self.parse: (String text) -> ShapeFile
 
-    # @rbs data: Hash[String, untyped]
-    # @rbs return: Column
-    def self.column: (Hash[String, untyped] data) -> Column
+    # @rbs name: String
+    # @rbs entry: untyped
+    # @rbs return: Census
+    def self.census: (String name, untyped entry) -> Census
 
-    # @rbs data: Hash[String, untyped]
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Column
+    def self.column: (untyped data, String where) -> Column
+
+    # @rbs data: untyped
+    # @rbs where: String
     # @rbs return: Parent
-    def self.parent: (Hash[String, untyped] data) -> Parent
+    def self.parent: (untyped data, String where) -> Parent
+
+    # +data+, an object of the +required+ fields, and of +optional+ ones.
+    # A field no shape file has could hold any text, so it is refused.
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs required: Array[String]
+    # @rbs optional: Array[String]
+    # @rbs return: Hash[String, untyped]
+    def self.fields: (untyped data, String where, Array[String] required, ?Array[String] optional) -> Hash[String, untyped]
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Array[untyped]
+    def self.list: (untyped data, String where) -> Array[untyped]
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: String
+    def self.text: (untyped data, String where) -> String
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Integer?
+    def self.integer: (untyped data, String where) -> Integer?
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Integer
+    def self.positive: (untyped data, String where) -> Integer
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: bool
+    def self.flag: (untyped data, String where) -> bool
 
     # @rbs name: String
     # @rbs return: Census

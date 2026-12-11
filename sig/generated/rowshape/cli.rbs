@@ -65,6 +65,16 @@ module Rowshape
     # @rbs return: ^(String, Integer) -> void
     def self.progress: (IO err, ?^() -> Float clock) -> ^(String, Integer) -> void
 
+    # Reads FILE against the grammar of a shape file, which every command
+    # does as it reads one, and prints the strings that are no word of
+    # rowshape's own: what a person reads before the file leaves the copy.
+    # A file outside the grammar is refused, with exit code 1, as every
+    # command refuses it.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.audit: (Array[String] args, untyped out) -> Integer
+
     # The smallest row of each shape of the cover, with the shape it keeps,
     # and its count unless the file hid them.
     # @rbs args: Array[String]

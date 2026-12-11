@@ -87,54 +87,163 @@ module Rowshape
       end
     end
 
+    # Reads a file of this version, and refuses anything else in it: a
+    # field the layout does not have, a value of another type, a count
+    # the file would not write, and a class outside the grammar
+    # (Grammar.check). The file is the one thing that leaves the copy, so
+    # its reader is where its contract is kept: a file edited by hand, or
+    # written by a scan with a bug, is refused before any command reads it.
     # @rbs text: String
     # @rbs return: ShapeFile
     def self.parse(text)
       data = JSON.parse(text)
       raise Error, "not a rowshape file: version #{data["version"].inspect}, expected #{VERSION}" unless data.is_a?(Hash) && data["version"] == VERSION
 
-      switches = data.fetch("scan")
+      fields(data, "the file", %w[version scan tables])
+      switches = fields(data.fetch("scan"), "scan", %w[rule children parents counts])
+      counts = COUNTS.find { _1.to_s == switches.fetch("counts") } ||
+        raise(Error, "not a rowshape file: scan counts is #{JSON.generate(switches.fetch("counts"))}, not banded or hidden")
       scan = Scan.new(
-        rule: switches.fetch("rule") == true, children: switches.fetch("children") == true, parents: switches.fetch("parents") == true,
-        counts: COUNTS.find { _1.to_s == switches.fetch("counts") } || raise(Error, "not a rowshape file: counts #{switches.fetch("counts")}")
+        rule: flag(switches.fetch("rule"), "scan rule"), children: flag(switches.fetch("children"), "scan children"),
+        parents: flag(switches.fetch("parents"), "scan parents"), counts:
       )
       entries = data.fetch("tables")
-      unread = entries.select { |_, entry| entry.key?("error") }.to_h { |name, entry| [String(name), String(entry.fetch("error"))] }
-      tables = entries.reject { |name, _| unread.key?(name) }.to_h do |name, entry|
-        table = Table.new(
-          name:, columns: entry.fetch("columns").map { column(_1) }, children: entry.fetch("children").map { String(_1) },
-          parents: entry.fetch("parents").map { parent(_1) }
-        )
-        counts = entry.fetch("shapes").to_h do |shape|
-          [Shape.new(features: shape.fetch("features").map { |column, klass| Feature.new(column: String(column), klass: String(klass)) }), Integer(shape.fetch("count"))]
+      raise Error, "not a rowshape file: tables is no object" unless entries.is_a?(Hash)
+
+      unread = {} #: Hash[String, String]
+      tables = {} #: Hash[String, Census]
+      entries.each do |name, entry|
+        if entry.is_a?(Hash) && entry.key?("error")
+          error = fields(entry, "table #{name}", %w[error]).fetch("error")
+          raise Error, "#{name} error #{JSON.generate(error)} names no exception class" unless error.is_a?(String) && error.match?(Grammar::CONSTANT)
+
+          unread[name] = error
+        else
+          census = census(name, entry)
+          Grammar.check(census, scan)
+          tables[name] = census
         end
-        [String(name), Census.new(table:, counts:, sample: entry["sample"]&.then { Integer(_1) })]
       end
       new(tables:, unread:, scan:)
-    rescue JSON::ParserError, KeyError, TypeError, ArgumentError, NoMethodError => e
+    rescue JSON::ParserError => e
       raise Error, "not a rowshape file: #{e.message}"
     end
 
-    # @rbs data: Hash[String, untyped]
+    # @rbs name: String
+    # @rbs entry: untyped
+    # @rbs return: Census
+    def self.census(name, entry)
+      where = "table #{name}"
+      fields(entry, where, %w[columns children parents shapes], %w[sample])
+      table = Table.new(
+        name:, columns: list(entry.fetch("columns"), "#{where} columns").map { column(_1, where) },
+        children: list(entry.fetch("children"), "#{where} children").map { text(_1, "#{where} children") },
+        parents: list(entry.fetch("parents"), "#{where} parents").map { parent(_1, where) }
+      )
+      counts = {} #: Hash[Shape, Integer]
+      list(entry.fetch("shapes"), "#{where} shapes").each_with_index do |data, at|
+        place = "#{where} shape #{at + 1}"
+        fields(data, place, %w[count features])
+        features = list(data.fetch("features"), "#{place} features").map do |pair|
+          raise Error, "not a rowshape file: #{place} holds #{JSON.generate(pair)}, not a feature and its class" unless pair.is_a?(Array) && pair.size == 2 && pair.all?(String)
+
+          Feature.new(column: pair.fetch(0), klass: pair.fetch(1))
+        end
+        shape = Shape.new(features:)
+        raise Error, "not a rowshape file: #{place} is a shape #{name} holds before it" if counts.key?(shape)
+
+        counts[shape] = positive(data.fetch("count"), "#{place} count")
+      end
+      Census.new(table:, counts:, sample: entry.key?("sample") ? positive(entry.fetch("sample"), "#{where} sample") : nil)
+    end
+
+    # @rbs data: untyped
+    # @rbs where: String
     # @rbs return: Column
-    def self.column(data)
-      kind = data.fetch("kind").to_s.to_sym
-      raise Error, "column #{data["name"]} has an unknown kind #{kind}" unless Kinds::ENTRIES.key?(kind)
+    def self.column(data, where)
+      named = data.is_a?(Hash) && data["name"].is_a?(String) ? "#{where} column #{data["name"]}" : "#{where} column"
+      fields(data, named, %w[name kind min max max_length listed keys])
+      name = text(data.fetch("name"), "#{where} column name")
+      place = "#{where} column #{name}"
+      kind = Kinds::ENTRIES.keys.find { _1.to_s == data.fetch("kind") }
+      raise Error, "not a rowshape file: #{place} has an unknown kind #{JSON.generate(data.fetch("kind"))}" unless kind
+
+      listed = data.fetch("listed")
+      raise Error, "not a rowshape file: #{place} listed is #{JSON.generate(listed)}, not a list of text" unless listed.nil? || (listed.is_a?(Array) && listed.all?(String))
 
       Column.new(
-        name: String(data.fetch("name")), kind:, min: data.fetch("min"), max: data.fetch("max"),
-        max_length: data.fetch("max_length"), listed: data.fetch("listed"), keys: data.fetch("keys") == true
+        name:, kind:, min: integer(data.fetch("min"), "#{place} min"), max: integer(data.fetch("max"), "#{place} max"),
+        max_length: integer(data.fetch("max_length"), "#{place} max_length"), listed:, keys: flag(data.fetch("keys"), "#{place} keys")
       )
     end
 
-    # @rbs data: Hash[String, untyped]
+    # @rbs data: untyped
+    # @rbs where: String
     # @rbs return: Parent
-    def self.parent(data)
+    def self.parent(data, where)
+      named = data.is_a?(Hash) && data["name"].is_a?(String) ? "#{where} parent #{data["name"]}" : "#{where} parent"
+      fields(data, named, %w[name foreign_key foreign_type columns])
+      name = text(data.fetch("name"), "#{where} parent name")
+      place = "#{where} parent #{name}"
       type = data.fetch("foreign_type")
       Parent.new(
-        name: String(data.fetch("name")), foreign_key: String(data.fetch("foreign_key")), foreign_type: type.nil? ? nil : String(type),
-        columns: data.fetch("columns").map { column(_1) }
+        name:, foreign_key: text(data.fetch("foreign_key"), "#{place} foreign_key"), foreign_type: type.nil? ? nil : text(type, "#{place} foreign_type"),
+        columns: list(data.fetch("columns"), "#{place} columns").map { column(_1, place) }
       )
+    end
+
+    # +data+, an object of the +required+ fields, and of +optional+ ones.
+    # A field no shape file has could hold any text, so it is refused.
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs required: Array[String]
+    # @rbs optional: Array[String]
+    # @rbs return: Hash[String, untyped]
+    def self.fields(data, where, required, optional = [])
+      raise Error, "not a rowshape file: #{where} is no object" unless data.is_a?(Hash)
+
+      missing = required.find { !data.key?(_1) }
+      raise Error, "not a rowshape file: #{where} has no #{missing}" if missing
+
+      other = data.keys.find { !required.include?(_1) && !optional.include?(_1) }
+      raise Error, "not a rowshape file: #{where} has a field #{JSON.generate(other)} that no shape file has" if other
+
+      data
+    end
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Array[untyped]
+    def self.list(data, where)
+      data.is_a?(Array) ? data : raise(Error, "not a rowshape file: #{where} is no list")
+    end
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: String
+    def self.text(data, where)
+      data.is_a?(String) && !data.empty? ? data : raise(Error, "not a rowshape file: #{where} is #{JSON.generate(data)}, not a name")
+    end
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Integer?
+    def self.integer(data, where)
+      data.nil? || data.is_a?(Integer) ? data : raise(Error, "not a rowshape file: #{where} is #{JSON.generate(data)}, not an integer")
+    end
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: Integer
+    def self.positive(data, where)
+      data.is_a?(Integer) && data.positive? ? data : raise(Error, "not a rowshape file: #{where} is #{JSON.generate(data)}, not a count")
+    end
+
+    # @rbs data: untyped
+    # @rbs where: String
+    # @rbs return: bool
+    def self.flag(data, where)
+      [true, false].include?(data) ? data : raise(Error, "not a rowshape file: #{where} is #{JSON.generate(data)}, not true or false")
     end
 
     # @rbs name: String

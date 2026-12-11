@@ -13,6 +13,8 @@ module Rowshape
     # on none, one, and many.
     MANY: String
 
+    CLASSES: Array[String]
+
     # How far past 2 a drawn count of 2+ runs. A test makes each child it
     # is told to, so a wide band would make every case slow.
     SPAN: Integer

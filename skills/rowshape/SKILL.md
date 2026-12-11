@@ -430,6 +430,28 @@ wrote tmp/prod.json
 loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
+- Every string of the file is a word of rowshape's own, a name the code declares, or one of the two exceptions above, and every command refuses a file that holds anything else, with the table, the feature, and the text: `tmp/edited.json: members plan has no class "Mei Tanaka"`. `rowshape audit FILE` lists the names, the listed values, and the JSON keys, grouped and counted, with no app and no database. Show its output to the owner of the data before the file leaves the machine that holds the copy: the grammar cannot tell a list the code builds from the database at boot, such as `inclusion: {in: Plan.pluck(:name)}`, from one written in the code, nor a JSON key that is a person's from one that is a name.
+
+```sh
+bundle exec rowshape audit tmp/prod.json   # scanned with --keys members.preferences
+```
+
+```text
+tables 2: loans, members
+columns loans 8: borrowed_at, created_at, lost, member_id, renewals, returned_at, title, updated_at
+columns loans.member 2: plan, status
+columns members 8: created_at, deleted_at, fines_cents, name, plan, preferences, status, updated_at
+associations loans 1: member
+associations members 1: loans
+errors loans 1: greater_than_or_equal_to
+errors members 4: blank, inclusion, less_than_or_equal_to, too_long
+listed loans.member.plan 2: basic, plus
+listed loans.member.status 2: active, closed
+listed members.plan 2: basic, plus
+listed members.status 2: active, closed
+keys members.preferences 2: language, newsletter
+```
+
 - The file from a company's database stays where that database's rules say. Read it before it leaves the machine that holds the copy, and commit it only when the owner of the data agrees. A `row` line holds no value from the database, so a test that holds one needs no shape file.
 - `rowshape results` prints each row's features with its id. Ids point at real rows, so its output stays on the machine that holds the copy.
 

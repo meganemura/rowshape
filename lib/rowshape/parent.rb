@@ -37,6 +37,7 @@ module Rowshape
     # is the row's, so the class never holds it.
     UNKNOWN = "unknown type" #: String
     SUFFIX = " parent" #: String
+    CLASSES = [NONE, PRESENT, MISSING, UNKNOWN].freeze #: Array[String]
 
     # @rbs return: String
     def feature = "#{name}#{SUFFIX}"
@@ -52,6 +53,19 @@ module Rowshape
     # columns as plain Hashes.
     # @rbs return: Hash[Symbol, untyped]
     def declared = {**to_h, columns: columns.map(&:to_h)}
+
+    # Whether +klass+ is a class classify can give the feature +name+ of
+    # this parent: its own, or a state column's, which is n/a where the
+    # row has no parent.
+    # @rbs name: String
+    # @rbs klass: String
+    # @rbs return: bool
+    def admits?(name, klass)
+      return CLASSES.include?(klass) if name == feature
+
+      column = columns.find { state(_1) == name }
+      !column.nil? && (klass == NONE || Kinds.admits?(column, klass))
+    end
 
     # The row's columns that find the parent, which every feature of the
     # parent reads.
@@ -76,7 +90,7 @@ module Rowshape
     # @rbs return: found
     def build(classes, choose)
       klass = classes.fetch(feature)
-      raise Error, "#{feature} has no class #{klass}" unless [NONE, PRESENT, MISSING, UNKNOWN].include?(klass)
+      raise Error, "#{feature} has no class #{klass}" unless CLASSES.include?(klass)
 
       present = klass == PRESENT
       wrong = columns.find { (classes.fetch(state(_1)) == NONE) == present }

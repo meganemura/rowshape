@@ -12,6 +12,7 @@ require_relative "rowshape/parent"
 require_relative "rowshape/shape"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
+require_relative "rowshape/grammar"
 require_relative "rowshape/part"
 require_relative "rowshape/checkpoint"
 require_relative "rowshape/features"
@@ -110,7 +111,7 @@ module Rowshape
     unread = {} #: Hash[String, String]
     note = lambda do |name, error|
       report.call(name, error)
-      unread[name] = String(error.class.name)
+      unread[name] = Grammar.named(error.class)
     end
     built = tables(models + plain, keys:, children:, parents:, parent_columns:, except:, failed: note)
     built.each_key { Source::ActiveRecord.key_bounds(_1, part) } if part.ranged?

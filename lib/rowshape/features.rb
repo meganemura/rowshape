@@ -168,8 +168,28 @@ module Rowshape
     # added with no type.
     class Rule
       INVALID = "invalid" #: String
+      OK = "ok" #: String
+      RAISED = "raised " #: String
 
       NAMES = [Feature::RULE].freeze #: Array[String]
+
+      # Whether +klass+ is a class verdict can give a row of +table+: ok,
+      # raised and the name of an exception class, or the errors on the
+      # table's own columns, sorted, each a column and an error type.
+      # @rbs table: Table
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(table, klass)
+        return true if klass == OK
+        return klass.delete_prefix(RAISED).match?(Grammar::CONSTANT) if klass.start_with?(RAISED)
+
+        names = table.columns.map(&:name)
+        errors = klass.split(",", -1)
+        !errors.empty? && errors == errors.uniq.sort && errors.all? do |error|
+          column, _, type = error.rpartition(":")
+          names.include?(column) && (type == INVALID || type.match?(Grammar::IDENTIFIER))
+        end
+      end
 
       # @rbs @columns: Array[String]
 
@@ -194,18 +214,25 @@ module Rowshape
 
       # A validator that raises on an old row is a shape too, and one
       # such row must not stop the scan of the rest.
+      #
+      # An error type is a word of the code, except where the code made it
+      # from text: errors.add(:name, :"#{name} is taken") is a Symbol that
+      # holds the row's value, so a type that is no identifier is invalid,
+      # as a message is. A class made with Class.new has no name, and its
+      # inspect holds an address, so it is named by its first named
+      # ancestor.
       # @rbs record: _Record
       # @rbs return: String
       def verdict(record)
-        return "ok" if record.valid?
+        return OK if record.valid?
 
         own = record.errors.filter_map do |error|
           type = error.type
-          "#{error.attribute}:#{type.is_a?(Symbol) ? type : INVALID}" if type != :taken && @columns.include?(error.attribute.to_s)
+          "#{error.attribute}:#{type.is_a?(Symbol) && type.match?(Grammar::IDENTIFIER) ? type : INVALID}" if type != :taken && @columns.include?(error.attribute.to_s)
         end
-        own.empty? ? "ok" : own.uniq.sort.join(",")
+        own.empty? ? OK : own.uniq.sort.join(",")
       rescue StandardError => e
-        "raised #{e.class}"
+        "#{RAISED}#{Grammar.named(e.class)}"
       end
     end
   end

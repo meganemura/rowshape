@@ -17,6 +17,8 @@ module Rowshape
     # Either time is missing or reads as no time.
     NONE: String
 
+    CLASSES: Array[String]
+
     DAY: Integer
 
     # A step between two ranks is at least a day and a second. A date

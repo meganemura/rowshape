@@ -14,6 +14,7 @@ module Rowshape
                            [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
                            [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
              rowshape merge FILE... --out FILE
+           rowshape audit FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -29,6 +30,7 @@ module Rowshape
       case command
       when "scan" then scan(args, out, err)
       when "merge" then merge(args, out)
+      when "audit" then audit(args, out)
       when "rows" then rows(args, out)
       when "gaps" then gaps(args, out)
       when "absent" then absent(args, out)
@@ -156,6 +158,21 @@ module Rowshape
           err.puts "#{table} rows=#{rows} rows/s=#{((rows - start) / (now - began)).round}"
         end
       end
+    end
+
+    # Reads FILE against the grammar of a shape file, which every command
+    # does as it reads one, and prints the strings that are no word of
+    # rowshape's own: what a person reads before the file leaves the copy.
+    # A file outside the grammar is refused, with exit code 1, as every
+    # command refuses it.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.audit(args, out)
+      raise Usage unless args.size == 1
+
+      Grammar.audit(Rowshape.load(args.fetch(0))).each { out.puts _1 }
+      0
     end
 
     # The smallest row of each shape of the cover, with the shape it keeps,

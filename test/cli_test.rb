@@ -234,6 +234,31 @@ class CLITest < Minitest::Test
     refute_path_exists missing
   end
 
+  def test_audit_lists_the_names_listed_values_and_keys_and_refuses_text_outside_the_grammar
+    path = File.join(@dir, "prod.json")
+    assert_equal 0, rowshape("scan", "Member", "Loan", "--keys", "members.preferences", "--out", path, database: @prod).last
+    assert_equal [<<~TEXT, "", 0], rowshape("audit", path)
+      tables 2: loans, members
+      columns loans 8: borrowed_at, created_at, lost, member_id, renewals, returned_at, title, updated_at
+      columns loans.member 2: plan, status
+      columns members 8: created_at, deleted_at, fines_cents, name, plan, preferences, status, updated_at
+      associations loans 1: member
+      associations members 1: loans
+      errors loans 1: greater_than_or_equal_to
+      errors members 4: blank, inclusion, less_than_or_equal_to, too_long
+      listed loans.member.plan 2: basic, plus
+      listed loans.member.status 2: active, closed
+      listed members.plan 2: basic, plus
+      listed members.status 2: active, closed
+      keys members.preferences 2: language, newsletter
+    TEXT
+    edited = File.join(@dir, "edited.json")
+    File.write(edited, File.read(path).sub('["plan","=plus"]', '["plan","Mei Tanaka"]'))
+    assert_equal ["", "#{edited}: members plan has no class \"Mei Tanaka\"\n", 1], rowshape("audit", edited)
+    assert_equal ["", "#{edited}: members plan has no class \"Mei Tanaka\"\n", 1], rowshape("gaps", edited, path)
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("audit")
+  end
+
   def test_scan_with_progress_writes_the_same_file
     path = File.join(@dir, "progress.json")
     out, err, status = rowshape("scan", "Member", "Loan", "--progress", "--out", path)

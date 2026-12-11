@@ -111,7 +111,8 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 
 シェイプファイルには、データベースの値を入れません。
 例外は、取りうる値をコードが列挙している列(enum や inclusion バリデーション)の値と、`--keys` で名前を挙げた JSON の列のキーだけです。
-コミットする前にファイルを読んで確かめ、それからテストで読み込んでください。
+コミットする前に `rowshape audit` をファイルに走らせ、挙がったものを読んで確かめてください(「ファイルに入れてよいもの」を参照)。
+それからテストで読み込んでください。
 
 `Rowshape::Hegel.rows` は、行を引く hegeltest のジェネレーターです。
 引いた行は、どれも覆う形のどれか 1 つに入ります。
@@ -354,8 +355,10 @@ $ rowshape rows prod.json loans
 - `rule` の特徴は、`ok` か、今のバリデーションがその行の列について報告する `attribute:error` を並べたものです。
   `taken` と関連のエラーは、ほかの行によるので除きます。
   バリデーションが例外を出したときは `raised ErrorClass` になります。
+  例外のクラスに名前が無いときは、継承元のうち名前のある最初のクラスの名前になります。
   エラーの種類がシンボルでないときは `attribute:invalid` になります。
   たとえば `errors.add(:name, "#{name} is reserved")` の種類はメッセージで、値を含むことがあるからです。
+  `:"#{name} is reserved"` のように識別子でないシンボルも、同じ理由で `invalid` になります。
 - 複数のクラスが使うテーブルの継承の列(`type`、またはモデルの `inheritance_column`)は、列挙された string です。
   リストは、モデルと、コードが定義する各サブクラスの名前です。
   そのため、コードにもう無いクラスの行は `not listed` になります。
@@ -554,6 +557,53 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) に、このファイルを唯一の契約にした理由、値を分類にするのは列挙された列だけにした理由、覆う単位を形全体ではなくペアにした理由を書いています。
 
+### ファイルに入れてよいもの
+
+シェイプファイルの文字列は、どれも次の 3 つのどれかです。
+rowshape 自身の語(種類や、`nil`、`set`、`len 2+ [ascii]`、`before`、`2+`、`missing` のような分類)。
+コードが宣言する名前(テーブル、列、関連、例外のクラス、バリデーションのエラーの種類)。
+宣言した 2 つの例外(コードが列挙する列の値と、`--keys` で挙げた JSON の列のキー)。
+それ以外を含むファイルは、どのコマンドもテーブルと特徴と文字列を挙げて断ります。
+そのため、手で書き換えたファイルや、バグのあるスキャンが書いたファイルは読みません。
+
+```
+$ rowshape audit edited.json
+edited.json: members plan has no class "Mei Tanaka"
+```
+
+レイアウトに無い項目や、ファイルが書かない件数も断ります。
+件数を丸めるファイルの 2 から 4、件数を隠すファイルの 1 以外がそれです。
+
+`rowshape audit FILE` は、2 つめと 3 つめにあたる文字列をすべて、まとめて数えて表示します。
+テーブル、列、関連、エラーの種類、例外を先に、続けて列ごとに列挙された値、最後に JSON の列ごとのキーです。
+ファイルだけを読み、アプリもデータベースも使いません。
+ファイルが文法に従っていれば 0 で、従っていなければ断る理由を出して 1 で終わります。
+
+```
+$ rowshape scan Member Loan --keys members.preferences --out prod.json
+$ rowshape audit prod.json
+tables 2: loans, members
+columns loans 8: borrowed_at, created_at, lost, member_id, renewals, returned_at, title, updated_at
+columns loans.member 2: plan, status
+columns members 8: created_at, deleted_at, fines_cents, name, plan, preferences, status, updated_at
+associations loans 1: member
+associations members 1: loans
+errors loans 1: greater_than_or_equal_to
+errors members 4: blank, inclusion, less_than_or_equal_to, too_long
+listed loans.member.plan 2: basic, plus
+listed loans.member.status 2: active, closed
+listed members.plan 2: basic, plus
+listed members.status 2: active, closed
+keys members.preferences 2: language, newsletter
+```
+
+ファイルがコピーのあるマシンを出る前に、これを読んでください。
+コードが宣言する名前がデータかどうかは、文法では見分けられません。
+`inclusion: {in: Plan.pluck(:name)}` のように、起動時にデータベースからリストを作るコードなら、そのリストはテーブルの値です。
+JSON の列のキーが名前か人のデータかも、データの持ち主にしか決められません。
+空白やカンマや改行を含む文字列は JSON で表示するので、見ればわかります。
+文法と、それが見つけた 2 か所(スキャンが書くべきでない文字列を書いていたところ)は、[docs/decisions/0018-the-file-has-a-closed-grammar.md](docs/decisions/0018-the-file-has-a-closed-grammar.md) に書いています。
+
 ### テーブルや列を外す
 
 分類は値より伝えることが少なくても、何も伝えないわけではありません。
@@ -603,6 +653,7 @@ usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule]
                      [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
                      [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
+       rowshape audit FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -840,6 +891,7 @@ file.write("prod.json")
 file.scan                              # the switches it ran with: rule, children, parents, counts
 Rowshape.scan([Member, Loan], counts: :hidden)   # every count written as 1
 Rowshape.scan([Member, Loan], except: ["members.name", "loans.member.plan"])   # in no shape, and not named in the file
+Rowshape::Grammar.audit(Rowshape.load("prod.json"))   # the lines rowshape audit prints; load refuses a file outside the grammar
 Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state column the code does not list; parents: false reads no parent
 
 every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })

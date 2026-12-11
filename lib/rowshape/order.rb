@@ -14,6 +14,7 @@ module Rowshape
     AFTER = "after" #: String
     # Either time is missing or reads as no time.
     NONE = "n/a" #: String
+    CLASSES = [BEFORE, SAME, AFTER, NONE].freeze #: Array[String]
 
     DAY = 86_400 #: Integer
     # A step between two ranks is at least a day and a second. A date

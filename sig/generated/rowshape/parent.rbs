@@ -50,6 +50,8 @@ module Rowshape
 
     SUFFIX: String
 
+    CLASSES: Array[String]
+
     # @rbs return: String
     def feature: () -> String
 
@@ -64,6 +66,14 @@ module Rowshape
     # columns as plain Hashes.
     # @rbs return: Hash[Symbol, untyped]
     def declared: () -> Hash[Symbol, untyped]
+
+    # Whether +klass+ is a class classify can give the feature +name+ of
+    # this parent: its own, or a state column's, which is n/a where the
+    # row has no parent.
+    # @rbs name: String
+    # @rbs klass: String
+    # @rbs return: bool
+    def admits?: (String name, String klass) -> bool
 
     # The row's columns that find the parent, which every feature of the
     # parent reads.

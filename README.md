@@ -70,7 +70,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 
 ## Use the shapes in a test
 
-The shape file holds no value from the database, except the values of a column whose values the code lists (an enum or an inclusion validator), and the keys of a JSON column you name with `--keys`. Read the file before you commit it, then load it in the tests.
+The shape file holds no value from the database, except the values of a column whose values the code lists (an enum or an inclusion validator), and the keys of a JSON column you name with `--keys`. Run `rowshape audit` on the file and read what it lists before you commit it (see "What a file may hold"), then load it in the tests.
 
 `Rowshape::Hegel.rows` is a hegeltest generator of rows, each inside one of the covering shapes. Say the app shows each member's initial with `def initial = name[0].upcase`:
 
@@ -245,7 +245,7 @@ The kind of a column comes from its type and its declarations in the model. Each
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
 - Every column of the primary key is left out.
-- The `rule` feature is `ok`, or the sorted `attribute:error` that today's validations report on the row's own columns. `taken` and errors on associations are left out, because they depend on other rows. A validation that raises gives `raised ErrorClass`. An error whose type is no symbol, such as one a validator adds as `errors.add(:name, "#{name} is reserved")`, gives `attribute:invalid`, because that type is a message that can hold the value.
+- The `rule` feature is `ok`, or the sorted `attribute:error` that today's validations report on the row's own columns. `taken` and errors on associations are left out, because they depend on other rows. A validation that raises gives `raised ErrorClass`, or the name of the first named class it descends from when its class has none. An error whose type is no symbol, such as one a validator adds as `errors.add(:name, "#{name} is reserved")`, gives `attribute:invalid`, because that type is a message that can hold the value, and so does a symbol that is no identifier, such as `:"#{name} is reserved"`.
 - The inheritance column of a table of several classes (`type`, or the model's `inheritance_column`) is a listed string. The list is the names of the model and of each subclass the code defines, so a row of a class the code no longer has is `not listed`. Each row is read as its own class, so the rule runs that class's validations, and the rule of a row that names no class of the code is `raised ActiveRecord::SubclassNotFound`, what a find of it raises. Scan the base class: a subclass reads its own rows only.
 - An attribute the model `encrypts` is of the kind other, `nil` or `set`, because the length and characters of ciphertext say nothing of the value. Its class needs no key. The rule reads the value, so where the app's keys are missing, the rule of each row that holds one is `raised ActiveRecord::Encryption::Errors::Configuration`.
 - A `serialize`d or `store` column is classed by its type, as the database holds it: a text column by the length and characters of the YAML or JSON its coder wrote, not by the value the model reads back.
@@ -355,6 +355,39 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
 
+### What a file may hold
+
+Every string of a shape file is one of three things: a word of rowshape's own, such as a kind or a class (`nil`, `set`, `len 2+ [ascii]`, `before`, `2+`, `missing`); a name the code declares (a table, a column, an association, an exception class, a validation error's type); or one of the two declared exceptions, a value the code lists for a column and a key of a JSON column named with `--keys`. Every command refuses a file that holds anything else, with the table, the feature, and the text, so a file edited by hand, or one written by a scan with a bug, is not read:
+
+```
+$ rowshape audit edited.json
+edited.json: members plan has no class "Mei Tanaka"
+```
+
+It also refuses a field the layout does not have, and a count a file would not write: 2 to 4 in a file of banded counts, and any but 1 in one that hides them.
+
+`rowshape audit FILE` lists every string of the second and third kinds, grouped and counted: tables, columns, associations, error types, and exceptions, then the values each column lists, then the keys of each JSON column. It reads the file alone, with no app and no database. It exits 0 when the file holds to the grammar, and 1 with the refusal when it does not:
+
+```
+$ rowshape scan Member Loan --keys members.preferences --out prod.json
+$ rowshape audit prod.json
+tables 2: loans, members
+columns loans 8: borrowed_at, created_at, lost, member_id, renewals, returned_at, title, updated_at
+columns loans.member 2: plan, status
+columns members 8: created_at, deleted_at, fines_cents, name, plan, preferences, status, updated_at
+associations loans 1: member
+associations members 1: loans
+errors loans 1: greater_than_or_equal_to
+errors members 4: blank, inclusion, less_than_or_equal_to, too_long
+listed loans.member.plan 2: basic, plus
+listed loans.member.status 2: active, closed
+listed members.plan 2: basic, plus
+listed members.status 2: active, closed
+keys members.preferences 2: language, newsletter
+```
+
+Read it before the file leaves the machine that holds the copy. The grammar cannot tell whether a name the code declares is data: a list the code builds from the database at boot, such as `inclusion: {in: Plan.pluck(:name)}`, is a list of values from a table, and only the owner of the data can say whether the keys of a JSON column are names or people's data. A string with a space, a comma, or a line break is printed as JSON, so it shows. [docs/decisions/0018-the-file-has-a-closed-grammar.md](docs/decisions/0018-the-file-has-a-closed-grammar.md) records the grammar and the two places it showed a scan writing text it should not.
+
 ### Leave a table or a column out
 
 A class says less than a value, but it still says something: the length of a name, or the scripts a column of free text is written in. `--except NAME` keeps a table, a column, or a feature out of the file. It takes a table, `members`; a column, `members.name`; an association, `members.loans` for a child count or `loans.member` for a parent; or a parent's state column, `loans.member.plan`. What it names is in no shape, and its name is not in the file. A feature that reads it goes with it: a time's orders with the other times, a parent whose foreign key, type column, or table is left out, a child count whose child table or foreign key is left out, and the rule's errors on the column. The validations still run, but a row whose only error is on a column left out is `ok`.
@@ -388,6 +421,7 @@ usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule]
                      [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
                      [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
+       rowshape audit FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
        rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -512,6 +546,7 @@ file.write("prod.json")
 file.scan                              # the switches it ran with: rule, children, parents, counts
 Rowshape.scan([Member, Loan], counts: :hidden)   # every count written as 1
 Rowshape.scan([Member, Loan], except: ["members.name", "loans.member.plan"])   # in no shape, and not named in the file
+Rowshape::Grammar.audit(Rowshape.load("prod.json"))   # the lines rowshape audit prints; load refuses a file outside the grammar
 Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state column the code does not list; parents: false reads no parent
 
 every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })

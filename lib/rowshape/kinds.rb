@@ -8,6 +8,10 @@ module Rowshape
   # value of a class is build with every choice at its least, and the
   # hegeltest generator is build with every choice drawn, so a value from
   # either falls back into its class by the code that defined the class.
+  #
+  # Each entry also says which classes its column admits: the closed set
+  # classify can give, written beside it, so a file that holds any other
+  # text in a class is refused when it is read (Grammar).
   module Kinds
     # @rbs!
     #   interface _Choices
@@ -17,6 +21,7 @@ module Rowshape
     #
     #   interface _Entry
     #     def classify: (Column column, untyped raw) -> String
+    #     def admits?: (Column column, String klass) -> bool
     #     def build: (Column column, String klass, _Choices choose) -> untyped
     #   end
 
@@ -50,6 +55,11 @@ module Rowshape
 
       # @rbs column: Column
       # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass) = klass == SET
+
+      # @rbs column: Column
+      # @rbs klass: String
       # @rbs choose: _Choices
       # @rbs return: Integer
       def self.build(column, klass, choose) = choose.integer(1, HIGH)
@@ -80,6 +90,11 @@ module Rowshape
       # @rbs time: ::Time?
       # @rbs return: String
       def self.of(time) = time ? SET : NOT_TIME
+
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass) = [SET, NOT_TIME].include?(klass)
 
       # @rbs column: Column
       # @rbs klass: String
@@ -159,6 +174,11 @@ module Rowshape
 
       # @rbs column: Column
       # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass) = %w[true false].include?(klass)
+
+      # @rbs column: Column
+      # @rbs klass: String
       # @rbs choose: _Choices
       # @rbs return: bool
       def self.build(column, klass, choose) = klass == "true"
@@ -189,6 +209,17 @@ module Rowshape
         return "neg" if value.negative?
 
         value < 2 ? value.to_s : "2+"
+      end
+
+      # A class names a bound only when the column has one, and the bands
+      # of 0, 1, and 2 only when it has none.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass)
+        min, max = column.min, column.max
+        bands = min || max ? [("<min" if min), ("min" if min), "in", ("max" if max), (">max" if max)].compact : %w[neg 0 1 2+]
+        klass == NOT_INTEGER || bands.include?(klass)
       end
 
       # @rbs column: Column
@@ -303,6 +334,20 @@ module Rowshape
         "len #{length} [#{kinds.join(" ")}]#{" pad" if text != stripped}"
       end
 
+      # A class is admitted only as classify writes it: a band the column
+      # can have, the kinds in FIND's order, each once, one space apart.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass)
+        return true if [NOT_UTF8, "empty"].include?(klass)
+
+        match = SHAPE.match(klass) or return false
+        band, kinds = match[:band].to_s, match[:kinds].to_s.split(" ")
+        bands = ["1", "2+", *(">#{column.max_length}" if column.max_length)]
+        bands.include?(band) && kinds == FIND.keys & kinds && klass == "len #{band} [#{kinds.join(" ")}]#{match[:pad]}"
+      end
+
       # Every choice at its least gives the shortest string of the class:
       # one character of each kind, one inner space between two of them,
       # and one trailing space for a pad.
@@ -403,6 +448,17 @@ module Rowshape
           return Number::NOT_INTEGER unless raw
         end
         list(column).include?(raw.to_s) ? "=#{raw}" : NOT_LISTED
+      end
+
+      # =value only for a value the code lists: the one place a value of a
+      # row is a class, and only because the code holds it already.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass)
+        return true if klass == NOT_LISTED || (column.kind == :integer && klass == Number::NOT_INTEGER)
+
+        klass.start_with?("=") && list(column).include?(klass.delete_prefix("="))
       end
 
       # @rbs column: Column
@@ -509,6 +565,40 @@ module Rowshape
         "object {#{entries.map { |key, type| "#{key.match?(NAME) ? key : JSON.generate(key)}:#{type}" }.join(", ")}}"
       end
 
+      # An object's keys only where the column keeps them, and only as
+      # keyed writes them: sorted, each once, a name bare and any other key
+      # as a JSON string, so no text can pass for a key that is not one.
+      # @rbs column: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass)
+        return true if klass == NOT_JSON || TYPES.first(4).include?(klass)
+
+        container = CONTAINER.match(klass)
+        return container[:type] == "array" || !column.keys if container
+        return false unless column.keys
+        return true if klass == CAPPED
+
+        entries = entries(klass) or return false
+        keys = entries.map(&:first)
+        written = entries.map { |key, type| "#{key.match?(NAME) ? key : JSON.generate(key)}:#{type}" }
+        keys.size <= MANY && keys == keys.sort && klass == "object {#{written.join(", ")}}"
+      rescue JSON::ParserError
+        false
+      end
+
+      # The keys of a keyed class, each with its value's type, or nil for
+      # any other class.
+      # @rbs klass: String
+      # @rbs return: Array[[String, String]]?
+      def self.entries(klass)
+        match = KEYED.match(klass) or return
+        match[:entries].to_s.scan(ENTRY).map do |entry|
+          key, _, type = entry.to_s.rpartition(":")
+          [key.start_with?('"') ? JSON.parse(key).to_s : key, type]
+        end
+      end
+
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
@@ -520,12 +610,7 @@ module Rowshape
         when "string" then JSON.generate(value("string", choose))
         when "bool", "number" then value(klass, choose)
         when CAPPED then object(items(MANY + 1, MANY + 1 + SPAN, choose))
-        when KEYED
-          entries = ::Regexp.last_match(:entries).to_s.scan(ENTRY).map(&:to_s)
-          entries.to_h do |entry|
-            key, _, type = entry.rpartition(":")
-            [key.start_with?('"') ? JSON.parse(key).to_s : key, value(type, choose)]
-          end
+        when KEYED then entries(klass).to_a.to_h { |key, type| [key, value(type, choose)] }
         else
           match = CONTAINER.match(klass) or raise Error, "#{column.name} has no JSON class #{klass}"
           size = match[:size] == "2+" ? 2 : Integer(match[:size])
@@ -604,6 +689,11 @@ module Rowshape
 
       # @rbs column: Column
       # @rbs klass: String
+      # @rbs return: bool
+      def self.admits?(column, klass) = klass == SET
+
+      # @rbs column: Column
+      # @rbs klass: String
       # @rbs choose: _Choices
       # @rbs return: Integer
       def self.build(column, klass, choose) = 0
@@ -627,6 +717,13 @@ module Rowshape
     # @rbs raw: untyped
     # @rbs return: String
     def self.classify(column, raw) = raw.nil? ? NIL : entry(column).classify(column, raw)
+
+    # Whether +klass+ is a class classify can give a value of +column+:
+    # nil for any column, and one of its kind's classes.
+    # @rbs column: Column
+    # @rbs klass: String
+    # @rbs return: bool
+    def self.admits?(column, klass) = klass == NIL || entry(column).admits?(column, klass)
 
     # @rbs column: Column
     # @rbs klass: String

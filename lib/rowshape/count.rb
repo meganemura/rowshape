@@ -12,6 +12,7 @@ module Rowshape
     # The same bands as a JSON container's size: code most often branches
     # on none, one, and many.
     MANY = "2+" #: String
+    CLASSES = ["0", "1", MANY].freeze #: Array[String]
     # How far past 2 a drawn count of 2+ runs. A test makes each child it
     # is told to, so a wide band would make every case slow.
     SPAN = 3 #: Integer
@@ -30,8 +31,8 @@ module Rowshape
     # @rbs return: Integer
     def self.build(association, klass, choose)
       case klass
-      when "0" then 0
-      when "1" then 1
+      when CLASSES.fetch(0) then 0
+      when CLASSES.fetch(1) then 1
       when MANY then choose.integer(2, 2 + SPAN)
       else raise Error, "#{name(association)} has no class #{klass}"
       end
