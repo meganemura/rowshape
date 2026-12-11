@@ -4,5 +4,5 @@
 # command names the database in LIBRARY_DATABASE: a file on SQLite, or a
 # database's name on the server ROWSHAPE_DATABASE names.
 require "active_record"
-require_relative "../library"
+require_relative "../catalog"
 ActiveRecord::Base.establish_connection(Library.config(ENV.fetch("LIBRARY_DATABASE")))

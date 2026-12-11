@@ -5,6 +5,10 @@ module ActiveRecord
   class Base
     def self.while_preventing_writes: [T] () { () -> T } -> T
   end
+
+  # Raised when a row names a class the inheritance column does not list.
+  class SubclassNotFound < StandardError
+  end
 end
 
 module ActiveModel

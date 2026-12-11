@@ -167,6 +167,19 @@ For each `feature` and `candidate pair` line, decide one of three, and write dow
 
 On the library app: `members feature name empty` is 1, because every page that lists members reads that name. `loans feature borrowed_at <=> returned_at after` is 2, and 1 too where the code sums the days a loan was out. `loans candidate pair lost true + returned_at set` is no chance: today's code never returns a lost loan, and production holds one that was returned, so it is 1 or 2.
 
+A table of several classes lists the names of the classes the code defines in its inheritance column, and reads each row as its own class. Scan the base class, `Item` here, not a subclass, which reads its own rows only. On the library app's catalog of books, discs, and other items, where older code left a scroll:
+
+```text
+items feature pages 0 rows=1
+items feature rule pages:greater_than rows=1
+items feature rule raised ActiveRecord::SubclassNotFound rows=1
+items feature type not listed rows=1
+items row rule=pages:greater_than {"type":"Book","title":"aa","pages":0,"minutes":null,"tags":"aa"}
+items row rule=raised ActiveRecord::SubclassNotFound {"type":"a","title":"a a","pages":null,"minutes":null,"tags":null}
+```
+
+`rule=pages:greater_than` is a validation of `Book` alone. `type not listed` with `raised ActiveRecord::SubclassNotFound` is a row of a class the code no longer has: every query that loads it raises, so a page that lists items fails. That is 1 or 2, never chance.
+
 ### 5. Plant the row in a test and see it fail
 
 Copy the JSON of a `row` line into the test as it is. It holds the least value of each class and no value from the database, so it can live in the test file, and the test needs no shape file. Point each reference (a column whose name ends in `_id`, which the line fills with 1) at a row the test made, and plant it:
@@ -322,6 +335,7 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 ## What rowshape does not see
 
 - A value inside a class. Two names of the same length and kinds of character are one class, so a bug that needs one exact value is not found.
+- What an encrypted or a serialized column holds. An attribute the model `encrypts` is `nil` or `set`, and its class needs no key; without the app's keys, the rule of each row that holds one is `raised ActiveRecord::Encryption::Errors::Configuration`. A `serialize`d or `store` column is the class of the text its coder wrote. A row built from a shape holds `0` or text such as `aa` there, which the model cannot read back, so set such an attribute through the model where the test reads it.
 - Rows across tables, beyond how many children a row has through each `has_many` and `has_one`. What the children hold, and a `through:` or polymorphic (`as:`) association, are not read.
 - Three features at once. The cover holds every pair; draw from `census.counts.keys` for a bug that needs three.
 - A table with no model, a column of a kind it does not know (a float, a binary: only `nil` or `set`), and rows the scan was not pointed at.

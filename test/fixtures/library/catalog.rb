@@ -10,6 +10,7 @@ require_relative "library"
 # backup older than the reviews table.
 
 class Item < ActiveRecord::Base
+  serialize :tags, coder: JSON
   validates :title, presence: true
 end
 
@@ -55,6 +56,7 @@ module Catalog
         t.string :title, null: false
         t.integer :pages
         t.integer :minutes
+        t.text :tags
       end
       create_table :cards, id: false, force: true do |t|
         t.string :number, primary_key: true
@@ -83,7 +85,7 @@ module Catalog
     ActiveRecord::Encryption.configure(**KEYS)
     Library.on(2) do
       items = [
-        Book.create!(title: "Dune", pages: 412),
+        Book.create!(title: "Dune", pages: 412, tags: ["sf", "desert"]),
         Book.create!(title: "砂の女", pages: 256),
         Disc.create!(title: "Kind of Blue", minutes: 46),
         Item.create!(title: "Map of the town")

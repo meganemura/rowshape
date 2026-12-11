@@ -186,8 +186,12 @@ The kind of a column comes from its type and its declarations in the model. Each
 - In a row, a JSON value is what `JSON.parse` gives (a Hash, an Array, a number, or a boolean), except a JSON string and JSON null, which stay JSON text (`"\"\""` and `"null"`): a bare Ruby string in a row is JSON text, and `nil` is no value. `Model.instantiate(row)` reads every class, and `Rowshape.plant(Model, row)` writes every class.
 - A boolean is read the way ActiveModel reads it: `0`, `"0"`, `"f"`, `"false"`, and `"off"` are false.
 - A bound given as a method or a lambda is not a bound: it is not a fact of the code until it runs.
-- The primary key is left out.
+- Every column of the primary key is left out.
 - The `rule` feature is `ok`, or the sorted `attribute:error` that today's validations report on the row's own columns. `taken` and errors on associations are left out, because they depend on other rows. A validation that raises gives `raised ErrorClass`.
+- The inheritance column of a table of several classes (`type`, or the model's `inheritance_column`) is a listed string. The list is the names of the model and of each subclass the code defines, so a row of a class the code no longer has is `not listed`. Each row is read as its own class, so the rule runs that class's validations, and the rule of a row that names no class of the code is `raised ActiveRecord::SubclassNotFound`, what a find of it raises. Scan the base class: a subclass reads its own rows only.
+- An attribute the model `encrypts` is of the kind other, `nil` or `set`, because the length and characters of ciphertext say nothing of the value. Its class needs no key. The rule reads the value, so where the app's keys are missing, the rule of each row that holds one is `raised ActiveRecord::Encryption::Errors::Configuration`.
+- A `serialize`d or `store` column is classed by its type, as the database holds it: a text column by the length and characters of the YAML or JSON its coder wrote, not by the value the model reads back.
+- A row built from a shape holds `0` in an encrypted column and text such as `aa` in a serialized one, which the model cannot read back. A test that reads such an attribute sets it through the model. See [docs/decisions/0009-a-row-is-read-as-its-own-class-and-ciphertext-is-there-or-not.md](docs/decisions/0009-a-row-is-read-as-its-own-class-and-ciphertext-is-there-or-not.md).
 
 ### The keys of a JSON column
 
@@ -275,7 +279,7 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 
 Pairs whose two features the same two sets of rows hold are one line, as in `gaps`. `echoes=3` says that three more pairs name the same two sets of rows: here, a lost loan is never returned, and each order of the returned time says it again. The one loan with `renewals max` is also the one with `title len 2+ [ja]`, so the first line's pair with the title is an echo too. `absent --all` prints each pair on a line of its own.
 
-`results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
+`results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. The id of a row whose key is several columns is an array of its values. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
 `--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--progress` prints a line to stderr at most once a second, `members rows=104000 rows/s=20344`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. A scan keeps no place to resume from: if it stops, run it again. On a library copy of 800,000 rows, the scan read 22,788 rows a second with the rule and 65,106 without it, on a shared 4-CPU machine: about 7 minutes for 10 million rows with the rule, half of it the app's own validations, and under 3 minutes without it ([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md)).
 

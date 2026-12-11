@@ -29,10 +29,17 @@ module Rowshape
       # reads the row, as a find does, so a callback that runs on a find
       # runs there, and not inside the rule, which turns an error into the
       # row's verdict.
+      #
+      # A row whose inheritance column names no class of the code cannot be
+      # built at all: a find of it raises SubclassNotFound. That is the
+      # shape of the row, not a fault of the app, so the error is kept and
+      # raised by each question asked of the record, and the rule's verdict
+      # on the row is the error, as for a validator that raises.
       class Row
         # @rbs @model: untyped
         # @rbs @values: Hash[String, untyped]
         # @rbs @record: untyped
+        # @rbs @unbuilt: Exception?
 
         # @rbs model: untyped
         # @rbs values: Hash[String, untyped]
@@ -41,7 +48,9 @@ module Rowshape
         def initialize(model, values, record)
           @model = model
           @values = values
-          @record = model.instantiate(values) if record
+          @record = nil
+          @unbuilt = nil
+          build if record
         end
 
         # @rbs return: Hash[String, untyped]
@@ -60,7 +69,22 @@ module Rowshape
 
         # The record a read of the row by the model gives.
         # @rbs return: untyped
-        def record = @record ||= @model.instantiate(@values)
+        def record
+          build unless @record || @unbuilt
+          unbuilt = @unbuilt
+          raise unbuilt if unbuilt
+
+          @record
+        end
+
+        private
+
+        # @rbs return: void
+        def build
+          @record = @model.instantiate(@values)
+        rescue ::ActiveRecord::SubclassNotFound => e
+          @unbuilt = e
+        end
       end
 
       # created_at and updated_at stay: a time's order with them is a
@@ -113,19 +137,26 @@ module Rowshape
         end
       end
 
-      # Each row of +model+ in key order, as {table:, id:, key:}. +function+
-      # takes each batch of records and gives one key per record, in order.
-      # A tool that compares the copy before and after a change reads the
-      # same stream with its own function. The records are read as the scan
-      # reads its rows, so a row gives the same classes in both.
+      # Each row of +model+ in key order, as {table:, id:, key:}, where id
+      # is the key's value, or its values when the key is several columns.
+      # +function+ takes each batch of Rows, the ones the scan reads, and
+      # gives one key per row, in order; a function that needs the model's
+      # record asks a row for its record. A tool that compares the copy
+      # before and after a change reads the same stream with its own
+      # function. Handing it the scan's rows, not records, gives a row the
+      # same classes in both, and gives a row that no record can be built
+      # from its rule's verdict, where building the records stopped there.
       # @rbs model: untyped
-      # @rbs function: ^(Array[untyped]) -> Array[untyped]
+      # @rbs function: ^(Array[Row]) -> Array[untyped]
       # @rbs &block: (Hash[Symbol, untyped]) -> void
       # @rbs return: void
       def self.each_result(model, function, &block)
+        key = key(model)
         each_batch(model, records: true) do |rows|
-          records = rows.map(&:record)
-          records.zip(function.call(records)) { |record, key| block.call({table: model.table_name, id: record.id, key:}) }
+          rows.zip(function.call(rows)) do |row, result|
+            id = key.map { row.read_attribute(_1) }
+            block.call({table: model.table_name, id: id.one? ? id.fetch(0) : id, key: result})
+          end
         end
       end
 
@@ -298,7 +329,7 @@ module Rowshape
       def self.column(model, column, references, keys)
         name = column.name.to_s
         validators = model.validators_on(name)
-        kind = kind(column, name, references)
+        kind = encrypted?(model, name) ? :other : kind(column, name, references)
         min, max = kind == :integer ? bounds(validators) : [nil, nil]
         Column.new(
           name:, kind:, min:, max:,
@@ -362,12 +393,33 @@ module Rowshape
       # @rbs validators: Array[untyped]
       # @rbs return: Array[String]?
       def self.listed(model, name, validators)
+        return classes(model) if name == model.inheritance_column.to_s
+
         enum = model.defined_enums[name]
         return enum.values.map(&:to_s) if enum
 
         list = validators.grep(::ActiveModel::Validations::InclusionValidator).first&.options&.[](:in)
         list.map(&:to_s) if list.is_a?(Array) || list.is_a?(Set)
       end
+
+      # The names the inheritance column of a table of several classes
+      # holds for the classes the code defines: the model's own, then each
+      # concrete subclass's by name. They are names of code, as an enum's
+      # values are, so a stored name no class has is not listed.
+      # @rbs model: untyped
+      # @rbs return: Array[String]
+      def self.classes(model)
+        subclasses = model.descendants.reject { _1.abstract_class? || _1.name.nil? }.sort_by(&:name)
+        [model, *subclasses].map { String(_1.sti_name) }
+      end
+
+      # An attribute the model encrypts holds ciphertext, whose length and
+      # characters say nothing of the value, so it is only there or not.
+      # Its class needs no key.
+      # @rbs model: untyped
+      # @rbs name: String
+      # @rbs return: bool
+      def self.encrypted?(model, name) = model.respond_to?(:encrypted_attributes) && model.encrypted_attributes&.include?(name.to_sym) || false
 
       # @rbs value: untyped
       # @rbs return: bool

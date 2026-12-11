@@ -263,10 +263,26 @@ $ rowshape rows prod.json loans
   `0`、`"0"`、`"f"`、`"false"`、`"off"` は false です。
 - メソッドやラムダで書いた範囲は、範囲として扱いません。
   走らせるまでコードの事実にならないからです。
-- 主キーは除きます。
+- 主キーの列は、複数あればすべて除きます。
 - `rule` の特徴は、`ok` か、今のバリデーションがその行の列について報告する `attribute:error` を並べたものです。
   `taken` と関連のエラーは、ほかの行によるので除きます。
   バリデーションが例外を出したときは `raised ErrorClass` になります。
+- 複数のクラスが使うテーブルの継承の列(`type`、またはモデルの `inheritance_column`)は、列挙された string です。
+  リストは、モデルと、コードが定義する各サブクラスの名前です。
+  そのため、コードにもう無いクラスの行は `not listed` になります。
+  各行はそれ自身のクラスとして読むので、ルールはそのクラスのバリデーションを走らせます。
+  コードのどのクラスも指さない行のルールは、その行を find したときに出る `raised ActiveRecord::SubclassNotFound` です。
+  基底クラスをスキャンしてください。
+  サブクラスは自分の行しか読みません。
+- モデルが `encrypts` する属性は other の種類で、`nil` か `set` です。
+  暗号文の長さや文字は、値について何も言わないからです。
+  この分類に鍵は要りません。
+  ルールは値を読むので、アプリの鍵が無いところでは、値を持つ行のルールが `raised ActiveRecord::Encryption::Errors::Configuration` になります。
+- `serialize` や `store` の列は、データベースが持つとおりに、列の型で分類します。
+  text の列なら、モデルが読み戻す値ではなく、コーダーが書いた YAML や JSON の長さと文字で分類します。
+- 形から作った行は、暗号化された列に `0` を、シリアライズされた列に `aa` のようなテキストを持ち、モデルはそれを読み戻せません。
+  そうした属性を読むテストは、モデルを通して値を入れてください。
+  [docs/decisions/0009-a-row-is-read-as-its-own-class-and-ciphertext-is-there-or-not.md](docs/decisions/0009-a-row-is-read-as-its-own-class-and-ciphertext-is-there-or-not.md) を見てください。
 
 ### JSON の列のキー
 
@@ -408,6 +424,7 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 
 `results` は、1 行ごとに `{"table":..., "id":..., "key":[...]}` の JSON を 1 行出します。
 キーはその行の特徴です。
+主キーが複数の列なら、id はその値の配列です。
 変更の前後でコピーを比べるツールが、同じ流れを読みます。
 行の id を含むので、出力はコピーのあるマシンの外に出さないでください。
 

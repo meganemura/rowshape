@@ -44,6 +44,15 @@ class ScanCLITest < Minitest::Test
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Member", "--from", "--out", path("x.json"))
   end
 
+  # The app's environment holds no encryption key, as a copy read on a
+  # machine without the app's credentials has none. The holder's class
+  # needs none, and the rule, which reads the holder, gives the error.
+  def test_an_encrypted_column_needs_no_key_and_the_rule_says_what_a_missing_key_raises
+    assert_equal ["wrote #{path("cards.json")}\ncards rows=6 shapes=2\n", "", 0], rowshape("scan", "Card", "--out", path("cards.json"))
+    assert_equal [%w[nil holder:blank], ["set", "raised ActiveRecord::Encryption::Errors::Configuration"]],
+      Rowshape.load(path("cards.json")).table("cards").counts.keys.map { _1.to_h.values_at("holder", "rule") }.sort
+  end
+
   # A sample is named on its tables when it is written, and gaps names it
   # before anything else.
   def test_a_sample_is_named_before_the_gaps

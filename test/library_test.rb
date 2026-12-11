@@ -204,7 +204,7 @@ class LibraryTest < Minitest::Test
 
   def test_each_result_streams_ids_and_keys_in_id_order
     results = []
-    Rowshape::Source::ActiveRecord.each_result(Loan, ->(batch) { batch.map(&:title) }) { results << _1 }
+    Rowshape::Source::ActiveRecord.each_result(Loan, ->(batch) { batch.map { _1.record.title } }) { results << _1 }
     assert_equal [1, 2, 3, 4, 5], results.map { _1[:id] }
     assert_equal({table: "loans", id: 1, key: "Dune"}, results.first)
   end
