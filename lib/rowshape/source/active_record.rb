@@ -536,10 +536,31 @@ module Rowshape
 
         model.reflect_on_all_associations(:belongs_to).each do |reflection|
           owners = reflection.polymorphic? ? records.select { model_named(model, _1[reflection.foreign_type]) } : records
-          ::ActiveRecord::Associations::Preloader.new(records: owners, associations: reflection.name).call
-        rescue StandardError
-          nil
+          preload(owners, reflection.name)
         end
+      end
+
+      # The fewest records with_parents loads apart once a load of more has
+      # failed: below it each record reads its own parent.
+      SPLIT = 16 #: Integer
+
+      # Loads the parent +name+ of each of +owners+, and where one parent
+      # cannot be loaded, the parents of each half of them, so the few rows
+      # whose parent is of a class the code no longer has cost a few loads
+      # of halves, not a load for each row of each batch they are in. On
+      # the billing stand-in, four plans of such a class put one in nearly
+      # every batch of subscriptions.
+      # @rbs owners: Array[untyped]
+      # @rbs name: Symbol
+      # @rbs return: void
+      def self.preload(owners, name)
+        ::ActiveRecord::Associations::Preloader.new(records: owners, associations: name).call
+      rescue StandardError
+        return if owners.size < SPLIT
+
+        half = owners.size / 2
+        preload(owners.first(half), name)
+        preload(owners.drop(half), name)
       end
 
       # The columns of +model+'s primary key, which a scan pages by. A table

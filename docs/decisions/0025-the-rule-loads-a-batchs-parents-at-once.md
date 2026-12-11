@@ -10,7 +10,7 @@ Measured on the billing stand-in at `--scale 0.01` on Postgres 16 over TCP on th
 
 **Before the rule reads a batch, the scan loads the parent of each of its records through each `belongs_to` with one query per association**, as an `includes` of the app's would (`Source::ActiveRecord.with_parents`, through ActiveRecord's own preloader). The record then holds the parent its own reader gives: the association's scope and the parent's default scope apply as they do when the record reads it, so each verdict is the one the row's own reads give.
 
-**A parent the batch cannot load is left for each record to read, as before.** A parent row of a class the code no longer has raises `SubclassNotFound` for the whole batch's load, and a polymorphic type that names no model has no table to read; those rows read their own parent when a validation asks, so their verdict is the error the app raises on them.
+**Where a parent cannot be loaded, each half of the batch is loaded apart, down to 16 rows, which read their own parents as before.** A parent row of a class the code no longer has raises `SubclassNotFound` for the whole batch's load, and a polymorphic type that names no model has no table to read; the rows beside such a row read their own parent when a validation asks, so their verdict is the error the app raises on them. Four plans of a removed class put such a row in nearly every batch of the stand-in's subscriptions: the first form of this change, which left the whole batch to its rows, still sent 5,004 plan loads for 5,000 subscriptions; loading halves sent 763, and the scan of 20,000 subscriptions went from 12.0 to 15.1 seconds to 6.7 to 7.4 (three runs each, in turn), with the same file.
 
 After the change the same scan of the line items sent two queries per batch of 1,000 and took 9.9 seconds, and the whole copy took 15.0 seconds; both wrote the same file, byte for byte, as before.
 
@@ -22,5 +22,5 @@ After the change the same scan of the line items sent two queries per batch of 1
 
 ## Consequences
 
-- `test/rule_parents_test.rb` holds that the rule sends one query per association and batch, that its verdicts are those of the row's own reads, and that a parent of a class the code no longer has is read by its own row.
+- `test/rule_parents_test.rb` holds that the rule sends one query per association and batch, that its verdicts are those of the row's own reads, that a parent of a class the code no longer has is read by its own row, and that the rows of its batch are loaded in halves.
 - Each batch holds the parents of its rows while the rule reads them, at most one per row and association.

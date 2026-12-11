@@ -64,4 +64,17 @@ class RuleParentsTest < Minitest::Test
     assert_equal({"placed_at:not_a_book" => 2, "ok" => 4, "raised ActiveRecord::SubclassNotFound" => 1}, verdicts(census))
     assert_equal({"Member Load" => 1, "Item Load" => 8}, queries)
   end
+
+  # Of a batch of many rows, only the few beside the one whose parent
+  # cannot be loaded read their own parents: the others are loaded in
+  # halves of the batch.
+  def test_a_parent_that_cannot_be_loaded_costs_a_few_loads_of_its_batch
+    Catalog.today!
+    Catalog.legacy!
+    Library.on(18) { 40.times { |at| Hold.create!(member_id: 4, item: Book.create!(title: "Atlas #{at}", pages: 10), placed_at: Time.current) } }
+    census = nil
+    queries = loads { census = Rowshape.scan([Held], batch: 100).table("holds") }
+    assert_equal({"placed_at:not_a_book" => 2, "ok" => 44, "raised ActiveRecord::SubclassNotFound" => 1}, verdicts(census))
+    assert_equal({"Member Load" => 1, "Item Load" => 16}, queries)
+  end
 end

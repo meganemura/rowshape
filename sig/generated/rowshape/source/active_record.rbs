@@ -357,6 +357,21 @@ module Rowshape
       # @rbs return: void
       def self.with_parents: (untyped model, Array[Row] batch) -> void
 
+      # The fewest records with_parents loads apart once a load of more has
+      # failed: below it each record reads its own parent.
+      SPLIT: Integer
+
+      # Loads the parent +name+ of each of +owners+, and where one parent
+      # cannot be loaded, the parents of each half of them, so the few rows
+      # whose parent is of a class the code no longer has cost a few loads
+      # of halves, not a load for each row of each batch they are in. On
+      # the billing stand-in, four plans of such a class put one in nearly
+      # every batch of subscriptions.
+      # @rbs owners: Array[untyped]
+      # @rbs name: Symbol
+      # @rbs return: void
+      def self.preload: (Array[untyped] owners, Symbol name) -> void
+
       # The columns of +model+'s primary key, which a scan pages by. A table
       # with none is refused: paging by any other column can skip a row or
       # read it twice, and paging by an offset reads the table again for
