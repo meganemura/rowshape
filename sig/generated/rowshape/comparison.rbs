@@ -1,0 +1,84 @@
+# Generated from lib/rowshape/comparison.rb with RBS::Inline
+
+module Rowshape
+  # Two censuses of one table whose files two versions of the code wrote:
+  # production scanned last month, and the tests scanned with today's
+  # code, or two scans of production a month apart. Each names a feature
+  # by the code that read it, so a class can mean other values on the
+  # other side: "max" of a column whose bound moved from 5000 to 9000,
+  # "not listed" of a column that lists one more value. A plain compare of
+  # the classes made such a feature a gap where the tests made the very
+  # rows it names, and made a column only one side has a gap on every row.
+  #
+  # So the differences of the declarations are named first, one line
+  # each, and the classes are compared only where both sides mean the
+  # same values by them (comparable). A feature that only one side has is
+  # no gap: the other side could not have held it. Comparison reads the
+  # two censuses alone.
+  module Comparison
+    PROD: String
+
+    TEST: String
+
+    # The attributes of a column that change what its classes mean, but
+    # the list, which is named value by value.
+    ATTRIBUTES: Array[Symbol]
+
+    # Each way +theirs+, the census of the second file, declares the table
+    # unlike +ours+, one line each, in the order the table declares its
+    # columns, children, and parents: a column, a child count, or a parent
+    # only one side has; an attribute of a column or a parent whose value
+    # differs; a value only one side's list holds; and a rule only one
+    # side ran, where both sides hold shapes.
+    # @rbs ours: Census
+    # @rbs theirs: Census
+    # @rbs return: Array[String]
+    def self.differences: (Census ours, Census theirs) -> Array[String]
+
+    # Whether a feature of +ours+ means on +theirs+ the values it means
+    # here: its column, order, child count, or parent is on both sides,
+    # and its class names no bound, limit, list, or keys that moved
+    # (Kinds.comparable?). A rule is compared where both sides ran one,
+    # and a rule that names an error on a column declared otherwise, or
+    # on a column only one side has, is not: the error came from the
+    # validation that declaration came from. Nor is "ok" where a column
+    # both sides have is declared otherwise.
+    # @rbs ours: Census
+    # @rbs theirs: Census
+    # @rbs return: ^(Feature) -> bool
+    def self.comparable: (Census ours, Census theirs) -> ^(Feature) -> bool
+
+    # The columns a rule's class names an error on.
+    # @rbs klass: String
+    # @rbs return: Array[String]
+    def self.errors: (String klass) -> Array[String]
+
+    # Whether the census's shapes hold the rule, or nil when it holds no
+    # shape to tell by.
+    # @rbs census: Census
+    # @rbs return: bool?
+    def self.ruled: (Census census) -> bool?
+
+    # @rbs prefix: String
+    # @rbs ours: Array[Column]
+    # @rbs theirs: Array[Column]
+    # @rbs return: Array[String]
+    def self.columns: (String prefix, Array[Column] ours, Array[Column] theirs) -> Array[String]
+
+    # @rbs what: String
+    # @rbs ours: Array[String]
+    # @rbs theirs: Array[String]
+    # @rbs return: Array[String]
+    def self.only: (String what, Array[String] ours, Array[String] theirs) -> Array[String]
+
+    # @rbs value: untyped
+    # @rbs return: String
+    def self.shown: (untyped value) -> String
+
+    # A listed value as audit prints one: bare, or as JSON where a space or
+    # a comma would blur where it ends.
+    # @rbs value: String
+    # @rbs return: String
+    def self.word: (String value) -> String
+  end
+end

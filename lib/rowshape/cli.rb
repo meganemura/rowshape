@@ -205,6 +205,12 @@ module Rowshape
     # the parents, are refused: a feature one side never read would be a
     # gap, or no gap, by the switch alone. Their counts may differ: only
     # PROD's are printed, and none when PROD hid them.
+    #
+    # Files of two versions of the code are compared: each way TEST
+    # declares a table unlike PROD is a line before the gaps, and the
+    # command exits 1 for it, and a feature is a gap only where both
+    # declare it alike (Comparison). Two scans of production a month apart,
+    # the newer as PROD, give the drift of its rows.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -222,10 +228,12 @@ module Rowshape
       files.each do |path, file|
         file.tables.sort.each { |name, census| out.puts "#{name} sample 1/#{census.sample} in #{path}: a shape few rows hold can be missing" if census.sample }
       end
-      known = prod.tables.reject { |name, _| test.unread.key?(name) }
-      gaps = known.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
+      known = prod.tables.reject { |name, _| test.unread.key?(name) }.sort.map { |name, census| [census, test.tables[name] || Census.empty(census.table)] } #: Array[[Census, Census]]
+      differences = known.flat_map { |ours, theirs| Comparison.differences(ours, theirs) }
+      differences.each { out.puts _1 }
+      gaps = known.map { |ours, theirs| ours.gap(theirs, comparable: Comparison.comparable(ours, theirs)) }
       gaps.each { |gap| gap.lines(all:, counts: !prod.scan.hidden?).each { out.puts _1 } }
-      gaps.all?(&:empty?) && prod.unread.empty? && test.unread.empty? ? 0 : 1
+      gaps.all?(&:empty?) && differences.empty? && prod.unread.empty? && test.unread.empty? ? 0 : 1
     end
 
     # Pairs of common features no row holds together, one line per fact.

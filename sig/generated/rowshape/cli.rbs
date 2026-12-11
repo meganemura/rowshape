@@ -94,6 +94,12 @@ module Rowshape
     # the parents, are refused: a feature one side never read would be a
     # gap, or no gap, by the switch alone. Their counts may differ: only
     # PROD's are printed, and none when PROD hid them.
+    #
+    # Files of two versions of the code are compared: each way TEST
+    # declares a table unlike PROD is a line before the gaps, and the
+    # command exits 1 for it, and a feature is a gap only where both
+    # declare it alike (Comparison). Two scans of production a month apart,
+    # the newer as PROD, give the drift of its rows.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer

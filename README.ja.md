@@ -646,6 +646,90 @@ members rows=6 shapes=6
 与えないと、`Rowshape.plant` はデータベースの `NotNullViolation` で止まります。
 特徴がそれを読むものと一緒に外れる理由は、[docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) に書いています。
 
+## 2 つの版のコードが書いたファイル
+
+本番は誰かがコピーに触れられるときに、そのときデプロイされていたコードでスキャンします。
+テストは今日のブランチのコードでスキャンします。
+すると 2 つのファイルは、同じテーブルを 2 つの版のコードとして宣言します。
+分類の意味も、それぞれの側の宣言に従います。
+上限が 5000 から 9000 に動いた列の `max` や、リストに値が 1 つ増えた列の `not listed` がそうです。
+`gaps` は宣言の違いを先に 1 行ずつ挙げ、残りは両側が分類で同じ値を指すところだけを比べます。
+
+`test/fixtures/library/next.rb` は、1 か月後の図書館アプリです。
+`plan` に `gold` が加わり、延滞金は 9000 まで認め、会員にニックネームがあります。
+本番を最初の例と同じく先月のコードでスキャンし、テストを 1 か月後のコードでスキャンすると、次のようになります。
+
+```
+$ rowshape gaps prod.json test.json
+loans.member.plan listed +gold only in TEST
+members.plan listed +gold only in TEST
+members.fines_cents max 5000 in PROD, 9000 in TEST
+members column nickname only in TEST
+...
+members feature name empty rows=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1
+members feature preferences string rows=1
+members feature rule name:blank rows=1
+members feature rule name:too_long rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
+members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+```
+
+`...` は `loans` の行です。
+貸出は変わっていないので、最初の例と同じ行が並びます。
+
+- 違いの行は、テーブルと、それを持つ側を挙げます。
+  片側にしか無い列、`children`、`parent`。
+  分類の意味を動かす属性(`kind`、`min`、`max`、`max_length`、`keys`、親の `foreign_key` と `foreign_type`)。
+  片側のリストにしか無い値(テーブルの列でも、親の状態の列でも同じです)。
+  片側だけがルールを走らせたときの `rule only in PROD` です。
+- 最初の例にあった `fines_cents >max`、`plan not listed`、その 2 つの列についてのルールのエラーは、ここにはありません。
+  上限 5000 での `>max` は、6000 と 12000 を見分けられません。
+  `not listed` は `gold` のプランで、テストのコードはそれをリストに持っています。
+  数の帯は上下限が同じときだけ、文字列の長さは上限が同じときだけ比べます。
+  `not listed` は両方のリストが同じ値を持つときだけ、`=value` は相手のリストにその値があるときに比べます。
+  `nil` と、種類が同じなら `not integer`、`empty`、`not utf-8` は、両側で同じ意味です。
+  別の宣言を持つ列についてのルールのエラーは比べません。
+  両側にある列のどれかの宣言が違うときは、`rule ok` も比べません。
+  `ok` はすべてのバリデーションの判定だからです。
+- 片側にしか持てない特徴は抜けではありません。
+  本番のどの行もニックネームを持ちませんが、`nickname` の行はありません。
+- `row` の行は、本番自身の形を、本番のコードの宣言どおりに作ったものです。
+  `"fines_cents":5001` は先月の上限での `>max` の最小値で、`deleted_at set + loans count 2+` を示すためにまだ出ます。
+
+違いがあると、抜けと同じく `gaps` は 1 で終わります。
+別の版の rowshape が書いたファイルは今までどおり断ります。
+スイッチの違うファイルも断ります。
+それはコードではなく、人の選択で別の特徴を持つからです。
+
+### 2 回の本番スキャンのあいだの変化
+
+本番の 2 回のスキャンを新しい方を先にして比べると、その月に何が増えたかの報告になります。
+1 か月後のコピーで、コードがニックネームと貸出のある gold の会員も作ったときは、次のとおりです。
+
+```
+$ rowshape gaps prod-now.json prod.json
+loans.member.plan listed +gold only in PROD
+members.plan listed +gold only in PROD
+members.fines_cents max 9000 in PROD, 5000 in TEST
+members column nickname only in PROD
+loans candidate pair lost false + renewals min rows=1 echoes=3
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"gold","status":"active"}}
+members candidate pair loans count 1 + name len 2+ [ascii] rows=1 echoes=1
+members row rule=ok {"name":"aa","plan":"gold","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null,"nickname":"aa"} children={"loans":"1"}
+```
+
+違いの行は、コードが今は宣言していて以前はしていなかったことを示します。
+抜けは、新しい会員とその貸出です。
+古いコードが残した gold の会員は今では `=gold` で `ok` になり、延滞金 9000 の会員は今では `max` で `ok` になりました。
+どちらも変わったのはコードだけなので、抜けにはなりません。
+どの分類を比べるか、片側にしか無い特徴がなぜ抜けにならないかは、[docs/decisions/0019-files-of-two-versions-of-the-code.md](docs/decisions/0019-files-of-two-versions-of-the-code.md) に書いています。
+
 ## ほかのコマンド
 
 ```
@@ -904,6 +988,9 @@ members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)       # every absent pair, with the count it would have
 members.absent_lines(min_expected: 5)       # one line per set of rows, as absent prints them; all: true gives each pair a line
 (members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
+tests = Rowshape.load("test.json").table("members")
+Rowshape::Comparison.differences(members, tests)                                    # the difference lines of two versions of the code
+members.gap(tests, comparable: Rowshape::Comparison.comparable(members, tests)).lines   # the gaps where both sides mean the same values, as gaps prints them
 
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 

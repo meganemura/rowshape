@@ -414,6 +414,60 @@ members rows=6 shapes=6
 
 The file does not say what was left out, because that would put the names in it. Parts that left out other names do not merge, and a place kept by such a scan is refused, by the columns that differ. A row built from the file has no value for a column left out: give it one in the test when the column is `NOT NULL` with no default, or `Rowshape.plant` stops at the database's `NotNullViolation`. [docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) records why each feature that reads a name goes with it.
 
+## Files of two versions of the code
+
+Production is scanned when someone can reach the copy, with the code deployed then, and the tests are scanned with the code of today's branch. The two files then declare a table as two versions of the code do, and a class means what its own side's declarations say: `max` of a column whose bound moved from 5000 to 9000, `not listed` of a column whose list gained a value. `gaps` names each difference of the declarations first, one line each, and compares the rest only where both sides mean the same values by a class.
+
+`test/fixtures/library/next.rb` is the library app one month on: `plan` lists `gold`, fines may reach 9000, and a member has a nickname. Production scanned with last month's code, as in the first example, and the tests scanned with the code one month on:
+
+```
+$ rowshape gaps prod.json test.json
+loans.member.plan listed +gold only in TEST
+members.plan listed +gold only in TEST
+members.fines_cents max 5000 in PROD, 9000 in TEST
+members column nickname only in TEST
+...
+members feature name empty rows=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1
+members feature preferences string rows=1
+members feature rule name:blank rows=1
+members feature rule name:too_long rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members row rule=name:blank {"name":"","plan":"plus","status":"active","fines_cents":1,"preferences":{"a":null,"b":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
+members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+```
+
+The `...` stands for the `loans` lines, which are the first example's, because loans did not change.
+
+- A difference line names the table and the side that has it: a column, `children`, or `parent` only one side has; an attribute that moves what a class means (`kind`, `min`, `max`, `max_length`, `keys`, and a parent's `foreign_key` and `foreign_type`); a value only one side's list holds, for a table's columns and a parent's state columns alike; and `rule only in PROD` where one side ran the rule and the other did not.
+- The first example's `fines_cents >max`, `plan not listed`, and the rule errors on those two columns are not here: under 5000, `>max` cannot tell 6000 from 12000, and `not listed` was a plan of `gold`, which the tests' code lists. A number's bands are compared only where its bounds are the same, a string's lengths where its limit is, `not listed` where both lists hold the same values, and `=value` wherever the other list holds the value. `nil`, and where the kind is the same `not integer`, `empty`, and `not utf-8`, mean the same on both sides. A rule error on a column declared otherwise is not compared, and neither is `rule ok` where a column both sides have is declared otherwise, because `ok` is the verdict of every validation.
+- A feature only one side can hold is no gap: no `nickname` line, though every row of production lacks one.
+- The row lines are production's own shapes, as its code declared them. The row with `"fines_cents":5001`, the least value of `>max` under last month's bound, is still shown, for `deleted_at set + loans count 2+`.
+
+A difference makes `gaps` exit 1, as a gap does. Files of another version of rowshape are still refused, and so are files whose switches differ: those hold other features by the person's choice, not the code's.
+
+### Drift between two scans of production
+
+Two scans of production, the newer first, are a report of what the month brought. On a copy one month on, where the code also made a gold member with a nickname and a loan:
+
+```
+$ rowshape gaps prod-now.json prod.json
+loans.member.plan listed +gold only in PROD
+members.plan listed +gold only in PROD
+members.fines_cents max 9000 in PROD, 5000 in TEST
+members column nickname only in PROD
+loans candidate pair lost false + renewals min rows=1 echoes=3
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"gold","status":"active"}}
+members candidate pair loans count 1 + name len 2+ [ascii] rows=1 echoes=1
+members row rule=ok {"name":"aa","plan":"gold","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null,"nickname":"aa"} children={"loans":"1"}
+```
+
+The difference lines say what the code declares now that it did not. The gaps are the new member and its loan. The gold member older code left, now `=gold` and `ok`, and the member whose fines of 9000 are now `max` and `ok`, are no gaps, because only the code changed for them. [docs/decisions/0019-files-of-two-versions-of-the-code.md](docs/decisions/0019-files-of-two-versions-of-the-code.md) records which classes are compared and why a feature only one side has is no gap.
+
 ## Other commands
 
 ```
@@ -559,6 +613,9 @@ members.rejected                       # the shapes today's validations reject
 members.absent_pairs(min_expected: 5)       # every absent pair, with the count it would have
 members.absent_lines(min_expected: 5)       # one line per set of rows, as absent prints them; all: true gives each pair a line
 (members - Rowshape.load("test.json").table("members")).lines   # the gap lines; lines(all: true) gives each pair a line
+tests = Rowshape.load("test.json").table("members")
+Rowshape::Comparison.differences(members, tests)                                    # the difference lines of two versions of the code
+members.gap(tests, comparable: Rowshape::Comparison.comparable(members, tests)).lines   # the gaps where both sides mean the same values, as gaps prints them
 
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 

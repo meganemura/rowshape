@@ -259,6 +259,73 @@ class CLITest < Minitest::Test
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("audit")
   end
 
+  # The library app one month on lists gold, lets fines reach 9000, and
+  # gives a member a nickname (fixtures/library/next.rb).
+  NEXT = File.join(APP, "next")
+
+  def next!(database)
+    _, err, status = Open3.capture3({"LIBRARY_DATABASE" => database}, RbConfig.ruby, "-e", 'require "./config/environment"; Library.next!', chdir: NEXT)
+    assert status.success?, err
+    database
+  end
+
+  def scan_next(name, database)
+    path = File.join(@dir, name)
+    assert_equal ["", 0], rowshape("scan", "Member", "Loan", "--out", path, database:, chdir: NEXT).values_at(1, 2)
+    path
+  end
+
+  # Last month's code read the copy and today's code the tests: gold is
+  # not listed in one and =gold in the other, and 9000 is >max in one and
+  # max in the other, so neither class is compared, and nor is a rule
+  # that names an error on either column.
+  def test_gaps_between_files_of_two_versions_of_the_code_names_each_difference_and_compares_the_rest
+    prod, = scan("prod.json", @prod)
+    tests = scan_next("today.json", next!(seed("today") { Library.today! }))
+    out, err, status = rowshape("gaps", prod, tests)
+    assert_equal [1, ""], [status, err]
+    assert_equal <<~TEXT, out.lines.grep_v(/ row /).join
+      loans.member.plan listed +gold only in TEST
+      members.plan listed +gold only in TEST
+      members.fines_cents max 5000 in PROD, 9000 in TEST
+      members column nickname only in TEST
+      loans feature borrowed_at <=> returned_at after rows=1
+      loans feature member parent missing rows=1
+      loans feature member.plan n/a rows=1
+      loans feature member.status n/a rows=1
+      loans feature renewals <min rows=1
+      loans feature returned_at <=> created_at before rows=1
+      loans feature returned_at <=> updated_at before rows=1
+      loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans candidate pair lost true + returned_at set rows=1 echoes=3
+      loans candidate pair member.status =closed + returned_at nil rows=1 echoes=10
+      members feature name empty rows=1
+      members feature name len 2+ [ascii] pad rows=1
+      members feature name len >20 [ascii] rows=1
+      members feature preferences string rows=1
+      members feature rule name:blank rows=1
+      members feature rule name:too_long rows=1
+      members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+    TEXT
+  end
+
+  # Two scans of production a month apart, the newer as PROD: what the
+  # code declares now, and the shapes the month brought.
+  def test_gaps_between_two_scans_of_production_is_the_drift_of_its_rows
+    prod, = scan("prod.json", @prod)
+    newer = scan_next("newer.json", next!(seed("newer") { Library.today!; Library.legacy! }))
+    out, err, status = rowshape("gaps", newer, prod)
+    assert_equal [1, ""], [status, err]
+    assert_equal <<~TEXT, out.lines.grep_v(/ row /).join
+      loans.member.plan listed +gold only in PROD
+      members.plan listed +gold only in PROD
+      members.fines_cents max 9000 in PROD, 5000 in TEST
+      members column nickname only in PROD
+      loans candidate pair lost false + renewals min rows=1 echoes=3
+      members candidate pair loans count 1 + name len 2+ [ascii] rows=1 echoes=1
+    TEXT
+  end
+
   def test_scan_with_progress_writes_the_same_file
     path = File.join(@dir, "progress.json")
     out, err, status = rowshape("scan", "Member", "Loan", "--progress", "--out", path)

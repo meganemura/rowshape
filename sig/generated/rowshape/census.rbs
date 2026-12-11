@@ -149,6 +149,16 @@ module Rowshape
     # @rbs return: Gap
     def -: (Census other) -> Gap
 
+    # What this census has and +other+ does not, of the features
+    # +comparable+ says other can hold: a feature it cannot, of a column
+    # only this side has or a class whose bound moved (Comparison), is no
+    # gap, and nor is a pair that holds one. The shapes that show the
+    # gaps are this census's own, whole.
+    # @rbs other: Census
+    # @rbs comparable: ^(Feature) -> bool
+    # @rbs return: Gap
+    def gap: (Census other, ?comparable: ^(Feature) -> bool) -> Gap
+
     private
 
     # The first thing that tells +ours+ from +theirs+, columns of a table

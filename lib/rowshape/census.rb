@@ -221,11 +221,21 @@ module Rowshape
     # What this census has and +other+ does not.
     # @rbs other: Census
     # @rbs return: Gap
-    def -(other)
+    def -(other) = gap(other)
+
+    # What this census has and +other+ does not, of the features
+    # +comparable+ says other can hold: a feature it cannot, of a column
+    # only this side has or a class whose bound moved (Comparison), is no
+    # gap, and nor is a pair that holds one. The shapes that show the
+    # gaps are this census's own, whole.
+    # @rbs other: Census
+    # @rbs comparable: ^(Feature) -> bool
+    # @rbs return: Gap
+    def gap(other, comparable: ->(_) { true })
       known = other.singles
       theirs = other.pairs
-      features = singles.reject { |feature, _| known.key?(feature) }
-      pairs = self.pairs.reject { |pair, _| theirs.key?(pair) || pair.any? { !known.key?(_1) } }
+      features = singles.reject { |feature, _| known.key?(feature) || !comparable.call(feature) }
+      pairs = self.pairs.reject { |pair, _| theirs.key?(pair) || pair.any? { !known.key?(_1) || !comparable.call(_1) } }
       shapes = choose(features.keys.map { [_1] } + pairs.keys)
       Gap.new(census: self, features: features.sort_by { _1.first.to_a }.to_h, pairs: pairs.sort_by { |pair, _| pair.map(&:to_a) }.to_h, shapes:)
     end

@@ -11,7 +11,10 @@ module Rowshape
   #
   # Each entry also says which classes its column admits: the closed set
   # classify can give, written beside it, so a file that holds any other
-  # text in a class is refused when it is read (Grammar).
+  # text in a class is refused when it is read (Grammar). And it says
+  # which of its classes mean the same values where two versions of the
+  # code declare the column of one kind differently (Comparison): a class
+  # that names a bound means another range where the bound moved.
   module Kinds
     # @rbs!
     #   interface _Choices
@@ -22,6 +25,7 @@ module Rowshape
     #   interface _Entry
     #     def classify: (Column column, untyped raw) -> String
     #     def admits?: (Column column, String klass) -> bool
+    #     def comparable?: (Column ours, Column theirs, String klass) -> bool
     #     def build: (Column column, String klass, _Choices choose) -> untyped
     #   end
 
@@ -57,6 +61,12 @@ module Rowshape
       # @rbs klass: String
       # @rbs return: bool
       def self.admits?(column, klass) = klass == SET
+
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass) = true
 
       # @rbs column: Column
       # @rbs klass: String
@@ -95,6 +105,12 @@ module Rowshape
       # @rbs klass: String
       # @rbs return: bool
       def self.admits?(column, klass) = [SET, NOT_TIME].include?(klass)
+
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass) = true
 
       # @rbs column: Column
       # @rbs klass: String
@@ -177,6 +193,12 @@ module Rowshape
       # @rbs return: bool
       def self.admits?(column, klass) = %w[true false].include?(klass)
 
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass) = true
+
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
@@ -221,6 +243,14 @@ module Rowshape
         bands = min || max ? [("<min" if min), ("min" if min), "in", ("max" if max), (">max" if max)].compact : %w[neg 0 1 2+]
         klass == NOT_INTEGER || bands.include?(klass)
       end
+
+      # Every band but not integer is drawn from the bounds, so it means
+      # other numbers where they moved.
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass) = klass == NOT_INTEGER || (ours.min == theirs.min && ours.max == theirs.max)
 
       # @rbs column: Column
       # @rbs klass: String
@@ -348,6 +378,14 @@ module Rowshape
         bands.include?(band) && kinds == FIND.keys & kinds && klass == "len #{band} [#{kinds.join(" ")}]#{match[:pad]}"
       end
 
+      # A length band runs up to the length limit, so it holds other
+      # strings where the limit moved.
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass) = [NOT_UTF8, "empty"].include?(klass) || ours.max_length == theirs.max_length
+
       # Every choice at its least gives the shortest string of the class:
       # one character of each kind, one inner space between two of them,
       # and one trailing space for a pad.
@@ -459,6 +497,20 @@ module Rowshape
         return true if klass == NOT_LISTED || (column.kind == :integer && klass == Number::NOT_INTEGER)
 
         klass.start_with?("=") && list(column).include?(klass.delete_prefix("="))
+      end
+
+      # =value is the value on any list that holds it, and not listed is
+      # every value the list leaves out, so it means the same only where
+      # both lists hold the same values.
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass)
+        return true if klass == Number::NOT_INTEGER
+        return list(ours).sort == list(theirs).sort if klass == NOT_LISTED
+
+        list(theirs).include?(klass.delete_prefix("="))
       end
 
       # @rbs column: Column
@@ -587,6 +639,14 @@ module Rowshape
         false
       end
 
+      # An object's class names its keys on one side and its size on the
+      # other where only one side keeps them.
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass) = !klass.start_with?("object") || ours.keys == theirs.keys
+
       # The keys of a keyed class, each with its value's type, or nil for
       # any other class.
       # @rbs klass: String
@@ -692,6 +752,12 @@ module Rowshape
       # @rbs return: bool
       def self.admits?(column, klass) = klass == SET
 
+      # @rbs ours: Column
+      # @rbs theirs: Column
+      # @rbs klass: String
+      # @rbs return: bool
+      def self.comparable?(ours, theirs, klass) = true
+
       # @rbs column: Column
       # @rbs klass: String
       # @rbs choose: _Choices
@@ -724,6 +790,21 @@ module Rowshape
     # @rbs klass: String
     # @rbs return: bool
     def self.admits?(column, klass) = klass == NIL || entry(column).admits?(column, klass)
+
+    # Whether +klass+, a class of +ours+, means the same values of
+    # +theirs+, the column as other code declares it: nil always, and
+    # another class only where both are of one kind and its entry says
+    # the declarations that differ do not move it.
+    # @rbs ours: Column
+    # @rbs theirs: Column
+    # @rbs klass: String
+    # @rbs return: bool
+    def self.comparable?(ours, theirs, klass)
+      return true if klass == NIL
+
+      # The kind and whether the code lists the values choose the entry.
+      ours.kind == theirs.kind && ours.listed.nil? == theirs.listed.nil? && entry(ours).comparable?(ours, theirs, klass)
+    end
 
     # @rbs column: Column
     # @rbs klass: String

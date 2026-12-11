@@ -188,6 +188,17 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 
 `gaps` exits 1 when there is a gap and 0 with no output when there is none. A file it cannot read stops it with exit code 1 and the file's path: `no file tmp/test.json` for a file that is not there, and `tmp/old.json: not a rowshape file: version 5, expected 6` for a file an older rowshape wrote. Scan again with this one; `rows`, `absent`, and `merge` say the same. Files whose scans read other features are refused too: `scan differs: rule true in tmp/prod.json, false in tmp/test.json` says the tests' side was scanned with `--no-rule`. Scan both sides with the same `--no-rule`, `--no-children`, and `--no-parents`.
 
+When production was scanned with older code than the tests, the files declare a table as two versions of the code do, and `gaps` names each difference first. On the library app, with production scanned last month and the tests with the code one month on (`plan` lists `gold`, fines may reach 9000, members have a nickname), the output starts:
+
+```text
+loans.member.plan listed +gold only in TEST
+members.plan listed +gold only in TEST
+members.fines_cents max 5000 in PROD, 9000 in TEST
+members column nickname only in TEST
+```
+
+Read these lines first: each is code that changed between the two scans. The gaps after them are compared only where both sides mean the same values by a class. `fines_cents >max` and `plan not listed` are gone from that run, because the bound and the list moved, and `rule ok` is not compared on `members`, because a validation moved. A column only one side has, such as `nickname`, is no gap. So when a difference line names a column you are deciding on, scan production again with today's code before you decide that the tests lack a class of it. A difference makes `gaps` exit 1 even with no gap.
+
 ### 4. Decide each line
 
 For each `feature` and `candidate pair` line, decide one of three, and write down which and why:
@@ -413,6 +424,29 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 `lost true + returned_at set` is a rule: today's code never returns a lost loan. A rule like that is a candidate for a database constraint (`CHECK (NOT (lost AND returned_at IS NOT NULL))`) or a narrower type (one `state` column in place of `lost` and `returned_at`). Before you propose one, scan the copy and run `gaps`: here production holds one lost loan that was returned, the `candidate pair` line above, so the constraint would refuse a row production has.
 
 A pair can be absent by chance. `expected=` is the number of rows that would hold the pair if the two features were independent, and below 5 it is weak: the other three lines above are five loans that happen not to meet. `--min-expected` is that least number (default 5). Two features that read one column are never paired, and neither are two features that read one foreign key, such as a parent `present` and its key `nil`. A pair of `rule ok` and a class the validations refuse is absent by construction, not by a rule of the data. The pairs that the same two sets of rows hold are one line with `echoes=N`, and `absent --all` prints each.
+
+## What the month brought
+
+Two scans of production, the newer as the first file, are a drift report: the difference lines say what the code declares now that it did not, and the gaps are the shapes production holds now and did not then.
+
+```sh
+bundle exec rowshape gaps tmp/prod-now.json tmp/prod.json
+```
+
+On the library app one month on, where today's code made a gold member with a nickname and a loan:
+
+```text
+loans.member.plan listed +gold only in PROD
+members.plan listed +gold only in PROD
+members.fines_cents max 9000 in PROD, 5000 in TEST
+members column nickname only in PROD
+loans candidate pair lost false + renewals min rows=1 echoes=3
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"gold","status":"active"}}
+members candidate pair loans count 1 + name len 2+ [ascii] rows=1 echoes=1
+members row rule=ok {"name":"aa","plan":"gold","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null,"nickname":"aa"} children={"loans":"1"}
+```
+
+The gaps are the new member and its loan, shapes the tests may not make yet: run step 2 and step 3 against them. A row whose class moved only because the code changed, such as the gold member older code left, now `=gold` and `ok`, is no gap. A gap here that no deploy explains is a row something other than the code wrote: an import, a console, a manual fix. Report it as step 6 says.
 
 ## What the shape file holds
 
