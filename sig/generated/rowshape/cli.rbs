@@ -22,6 +22,14 @@ module Rowshape
     # A table that cannot be read is said on err with its error, at once,
     # and named in the file and on out; the others are read and written,
     # and the command exits 1.
+    #
+    # --resume keeps the scan's place in FILE.checkpoint beside the file,
+    # goes on from the place kept there, and deletes it once the file is
+    # written with every table read. A scan without --resume refuses to
+    # start where a place is kept: one that forgot the flag would read
+    # again for hours what the scan that stopped had read. --pause waits
+    # MS milliseconds after each batch. Ctrl-C stops the scan with exit
+    # code 130, as a shell gives a command an interrupt stopped.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs err: IO
@@ -46,9 +54,9 @@ module Rowshape
     # A line on +err+ at most once a second: the table, the rows read from
     # it so far, and the rows per second since its scan began. A copy of
     # millions of rows takes minutes, and a scan that says nothing for
-    # minutes cannot be told from one that hangs. It keeps no place to
-    # resume from: a scan holds only counts, and a second scan reads the
-    # copy again from the start.
+    # minutes cannot be told from one that hangs. A table's scan begins
+    # with its first call, which a resumed scan makes with the rows read
+    # before it stopped, so the rate counts the rows this run read.
     # @rbs err: IO
     # @rbs clock: ^() -> Float
     # @rbs return: ^(String, Integer) -> void

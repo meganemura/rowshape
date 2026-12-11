@@ -117,4 +117,49 @@ class ScanCLITest < Minitest::Test
     assert_equal ["", "visits was not read: Rowshape::Error\n", 1], rowshape("rows", path("prod.json"), "visits")
     assert_equal ["wrote #{path("merged.json")}\nmembers rows=6 shapes=6\nvisits error Rowshape::Error\n", "", 1], rowshape("merge", path("prod.json"), "--out", path("merged.json"))
   end
+
+  # A scan stopped midway goes on with --resume from the place it kept
+  # beside the file, writes the file of one scan, and deletes the place. A
+  # scan without --resume refuses to start where a place is kept.
+  def test_a_scan_stopped_midway_goes_on_with_resume
+    rowshape("scan", "Member", "Loan", "--out", path("whole.json"))
+    # The copy as it is: Library.connect would make its tables again.
+    ActiveRecord::Base.establish_connection(Library.config(@prod))
+    stop = ->(table, read) { raise Interrupt if table == "loans" && read > 2 }
+    assert_raises(Interrupt) { Rowshape.scan([Member, Loan], batch: 2, progress: stop, checkpoint: Rowshape::Checkpoint.new(path("prod.json.checkpoint"))) }
+    ActiveRecord::Base.remove_connection
+    assert_equal %w[loans.json members.json], Dir.children(path("prod.json.checkpoint")).sort
+    refusal = "#{path("prod.json.checkpoint")} holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again\n"
+    assert_equal ["", refusal, 1], rowshape("scan", "Member", "Loan", "--out", path("prod.json"))
+    assert_equal ["wrote #{path("prod.json")}\nloans rows=5 shapes=5\nmembers rows=6 shapes=6\n", "", 0], rowshape("scan", "Member", "Loan", "--resume", "--pause", "1", "--out", path("prod.json"))
+    assert_equal File.read(path("whole.json")), File.read(path("prod.json"))
+    refute File.exist?(path("prod.json.checkpoint"))
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Member", "--pause", "0", "--out", path("x.json"))
+  end
+
+  # A place is kept while a table was not read, so a second run reads that
+  # table alone.
+  def test_a_resumed_scan_reads_again_only_the_table_it_could_not_read
+    out, _, status = rowshape("scan", "Member", "Visit", "--resume", "--out", path("prod.json"))
+    assert_equal ["wrote #{path("prod.json")}\nmembers rows=6 shapes=6\nvisits error Rowshape::Error\n", 1], [out, status]
+    assert_equal %w[members.json], Dir.children(path("prod.json.checkpoint"))
+    assert_equal ["wrote #{path("prod.json")}\nmembers rows=6 shapes=6\n", "", 0], rowshape("scan", "Member", "--resume", "--progress", "--out", path("prod.json"))
+    refute File.exist?(path("prod.json.checkpoint"))
+  end
+
+  # Ctrl-C stops a scan with 130 and says how to go on, and the same
+  # command goes on from the place the stopped one kept.
+  def test_an_interrupted_scan_says_how_to_go_on
+    rowshape("scan", "Member", "Loan", "--out", path("whole.json"))
+    command = [RbConfig.ruby, EXE, "scan", "Member", "Loan", "--resume", "--batch", "1", "--pause", "200", "--out", path("prod.json")]
+    Open3.popen3({"LIBRARY_DATABASE" => @prod}, *command, chdir: APP) do |stdin, stdout, stderr, thread|
+      stdin.close
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
+      sleep 0.05 until File.exist?(path("prod.json.checkpoint/members.json")) || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+      Process.kill("INT", thread.pid)
+      assert_equal ["", "stopped: run the same command to go on from #{path("prod.json.checkpoint")}\n", 130], [stdout.read, stderr.read, thread.value.exitstatus]
+    end
+    assert_equal ["wrote #{path("prod.json")}\nloans rows=5 shapes=5\nmembers rows=6 shapes=6\n", "", 0], rowshape("scan", "Member", "Loan", "--resume", "--out", path("prod.json"))
+    assert_equal File.read(path("whole.json")), File.read(path("prod.json"))
+  end
 end

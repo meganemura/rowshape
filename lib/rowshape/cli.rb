@@ -12,6 +12,7 @@ module Rowshape
     USAGE = <<~TEXT #: String
       usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children]
                            [--keys TABLE.COLUMN]... [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N]
+                           [--resume] [--pause MS]
              rowshape merge FILE... --out FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -49,6 +50,14 @@ module Rowshape
     # A table that cannot be read is said on err with its error, at once,
     # and named in the file and on out; the others are read and written,
     # and the command exits 1.
+    #
+    # --resume keeps the scan's place in FILE.checkpoint beside the file,
+    # goes on from the place kept there, and deletes it once the file is
+    # written with every table read. A scan without --resume refuses to
+    # start where a place is kept: one that forgot the flag would read
+    # again for hours what the scan that stopped had read. --pause waits
+    # MS milliseconds after each batch. Ctrl-C stops the scan with exit
+    # code 130, as a shell gives a command an interrupt stopped.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs err: IO
@@ -58,19 +67,33 @@ module Rowshape
       children = !args.delete("--no-children")
       progress = !args.delete("--progress").nil? || err.tty?
       all = !args.delete("--all").nil?
+      resume = !args.delete("--resume").nil?
       keys = values(args, "--keys")
       tables = values(args, "--table")
       path = value(args, "--out") or raise Usage
       from, to = %w[--from --to].map { |flag| value(args, flag)&.then { Integer(_1, 10, exception: false) || _1 } }
       sample = count(args, "--sample")
       batch = count(args, "--batch") || Source::ActiveRecord::BATCH
+      pause = count(args, "--pause") || 0
       raise Usage if args.empty? && !all && tables.empty?
+
+      checkpoint = Checkpoint.new("#{path}.checkpoint")
+      raise Error, "#{checkpoint.path} holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again" if !resume && checkpoint.exist?
 
       models = models(args)
       models += Source::ActiveRecord.models if all
       failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message}" }
-      file = Rowshape.scan(models, rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:)
-      wrote(file, path, out)
+      file = begin
+        Rowshape.scan(models, rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:,
+          checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0)
+      rescue Interrupt
+        # A stop the person asked for: no backtrace, and the way on.
+        err.puts(resume && checkpoint.exist? ? "stopped: run the same command to go on from #{checkpoint.path}" : "stopped")
+        return 130
+      end
+      status = wrote(file, path, out)
+      checkpoint.clear if resume && file.unread.empty?
+      status
     end
 
     # The files of parts of one copy, as one file whose counts add up.
@@ -103,21 +126,24 @@ module Rowshape
     # A line on +err+ at most once a second: the table, the rows read from
     # it so far, and the rows per second since its scan began. A copy of
     # millions of rows takes minutes, and a scan that says nothing for
-    # minutes cannot be told from one that hangs. It keeps no place to
-    # resume from: a scan holds only counts, and a second scan reads the
-    # copy again from the start.
+    # minutes cannot be told from one that hangs. A table's scan begins
+    # with its first call, which a resumed scan makes with the rows read
+    # before it stopped, so the rate counts the rows this run read.
     # @rbs err: IO
     # @rbs clock: ^() -> Float
     # @rbs return: ^(String, Integer) -> void
     def self.progress(err, clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
       began = said = clock.call
+      current = nil #: String?
+      start = 0
       lambda do |table, rows|
         now = clock.call
-        if rows.zero?
+        if table != current || rows.zero?
+          current, start = table, rows
           began = said = now
         elsif now - said >= 1
           said = now
-          err.puts "#{table} rows=#{rows} rows/s=#{(rows / (now - began)).round}"
+          err.puts "#{table} rows=#{rows} rows/s=#{((rows - start) / (now - began)).round}"
         end
       end
     end

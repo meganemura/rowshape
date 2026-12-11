@@ -261,6 +261,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 ```
 usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children]
                            [--keys TABLE.COLUMN]... [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N]
+                           [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -281,7 +282,7 @@ Pairs whose two features the same two sets of rows hold are one line, as in `gap
 
 `results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. The id of a row whose key is several columns is an array of its values. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
-`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--progress` prints a line to stderr at most once a second, `members rows=104000 rows/s=20344`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. A scan keeps no place to resume from: if it stops, run it again. On a library copy of 800,000 rows, the scan read 22,788 rows a second with the rule and 65,106 without it, on a shared 4-CPU machine: about 7 minutes for 10 million rows with the rule, half of it the app's own validations, and under 3 minutes without it ([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md)).
+`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--progress` prints a line to stderr at most once a second, `members rows=104000 rows/s=20344`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. `--resume` keeps the scan's place, so a scan that stops goes on from it (see "A large copy"). On a library copy of 800,000 rows, the scan read 22,788 rows a second with the rule and 65,106 without it, on a shared 4-CPU machine: about 7 minutes for 10 million rows with the rule, half of it the app's own validations, and under 3 minutes without it ([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md)).
 
 ## A large copy
 
@@ -338,6 +339,25 @@ members rows=6 shapes=6
 Here `prod.json` is the file of one scan of the copy, byte for byte. A count in a file is a lower bound, because a count under 5 is written as 1, and a merge adds the counts the files hold. So a merged count never says that more rows hold a shape than do, and never passes the count one scan writes. It is that count wherever no part holds the shape 2 to 4 times ([docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md](docs/decisions/0007-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md)).
 
 Files that describe a table differently, read by other code, with other `--keys`, or with other children counted, do not add up, and `merge` refuses them: `members differs: column preferences keys false in prod-1.json, true in keyed.json`. A file says nothing of the range it read, so keep the ranges laid end to end: two files of overlapping ranges count the rows they share twice.
+
+### Stop, and go on
+
+`--resume` keeps the scan's place in a folder beside the file, `prod.json.checkpoint`: for each table, the key of the last row read, the rows read, whether the table is done, and the count of each set of classes so far. A table's place is written whole under another name and renamed over the last one, at most once a second and when the table is done, so a scan stopped at any moment, by Ctrl-C, a kill, or a lost connection, leaves a place it reached. Run the same command again: a table that is done is not read again, and a table begun is read from the row after the last key kept. Ctrl-C stops the scan with exit code 130 and says so:
+
+```
+$ rowshape scan Member Loan --resume --batch 1 --pause 500 --out prod.json
+stopped: run the same command to go on from prod.json.checkpoint
+$ rowshape scan Member Loan --resume --out prod.json
+wrote prod.json
+loans rows=5 shapes=5
+members rows=6 shapes=6
+```
+
+The file is the file of one scan that never stopped. When it is written with every table read, the folder is deleted. A table that could not be read keeps its place, so the next run with `--resume` reads that table alone. A scan without `--resume` refuses to start beside a kept place, `prod.json.checkpoint holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again`, so a forgotten flag does not read hours of rows again. A place kept by a scan of other features, columns, or rows, such as one with `--no-rule` or another `--from`, is refused by what differs. Go on only against the same copy: a place says nothing of which copy it read.
+
+The folder holds what a shape file does not: the exact counts, and the key of the last row read, which can be a value of a row, such as a code or an email that is a key. Keep it on the machine that holds the copy. Keeping a place costs little: on the library copy of 800,000 rows with the rule off, a place of the loans table, 369 shapes, is 40 kB and takes 0.46 ms to keep, and a place kept after every batch of 1,000 rows was 0.3% of the scan, within the noise. At the same cost per shape, a table of 12,000 shapes would take a batch's time to keep a place, so a place is kept once a second ([docs/decisions/0011-a-scan-keeps-its-place-beside-the-file.md](docs/decisions/0011-a-scan-keeps-its-place-beside-the-file.md)).
+
+`--pause MS` waits MS milliseconds after each batch, so a scan of a replica leaves room for the queries of others. `--batch N` sets the rows each query reads.
 
 ### A sample, and when it is the wrong tool
 

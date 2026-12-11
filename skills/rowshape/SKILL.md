@@ -95,7 +95,15 @@ members rows=39000 rows/s=19085
 loans rows=576000 rows/s=26849
 ```
 
-A scan keeps no place to resume from. If it stops, run it again from the start. That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
+That copy took 35 seconds with the rule and 12 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
+
+Scan a large copy with `--resume`. It keeps the scan's place in a folder beside the file, and the same command run again goes on from it: a table that is done is not read again, and a table begun is read after the last key kept. Ctrl-C stops the scan with exit code 130 and says how to go on:
+
+```text
+stopped: run the same command to go on from tmp/prod.json.checkpoint
+```
+
+The file of a scan that stopped and went on is the file of one scan that never stopped, and the folder is deleted once the file is written with every table read. A scan without `--resume` refuses to start beside a kept place. The folder holds exact counts and the key of the last row read, which can be a value of a row: it stays on the machine that holds the copy, as `results` does. `--pause MS` waits after each batch, for a replica that serves others.
 
 The scan pages each table by its primary key: a number, a string such as a uuid, or several columns. A table with no primary key is refused with its name. `--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out, and a key of several columns is bounded by its first column. `--batch N` sets the rows each query reads (default 1000).
 

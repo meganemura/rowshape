@@ -1,6 +1,6 @@
 # Benchmarks
 
-Three instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
+Four instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
 
 ## The scan
 
@@ -18,6 +18,14 @@ It checks the work as it times it. Each run must exit 0 and read every row, and 
 - `--record` writes the digests of this checkout's shape files into `bench/shapes.sha256`. Record only from a revision whose files you trust.
 
 The time includes loading the app and ActiveRecord, as a person waits for it. The script times that part alone, on a database with no rows, and prints it as `boot`.
+
+## What keeping a place costs
+
+```sh
+bundle exec ruby bench/checkpoint.rb
+```
+
+Times the scan of the scan benchmark's database with no checkpoint, with a place kept at most once a second for each table (the default of `--resume`), and with a place kept after every batch, in turn, in one process, and prints the median of each against the first. Then it times one keep of the loans table's place alone and prints its size and its shapes. Every scan must write the same file, or the script exits 1. The rule is off by default, where a scan is fastest and a place costs the most of it; `--rule` turns it on. `--members N --loans N --seed N` and `--runs N` work as above.
 
 ## The generator
 

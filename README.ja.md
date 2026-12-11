@@ -393,6 +393,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ```
 usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children]
                            [--keys TABLE.COLUMN]... [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N]
+                           [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -433,8 +434,7 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 `--progress` を付けると、スキャンは 1 秒に 1 回まで、`members rows=104000 rows/s=20344` のような行を stderr に出します。
 テーブル、そこまでに読んだ行数、そのテーブルを読み始めてからの毎秒の行数です。
 stderr が端末のときは、付けなくても出します。
-スキャンは途中から再開する場所を残しません。
-止まったときは、もう一度はじめから走らせてください。
+`--resume` を付けると、スキャンは場所を残し、止まっても続きから読めます(「大きなコピー」を見てください)。
 図書館アプリの 80 万行のコピーでは、共有の 4 CPU のマシンで、スキャンはルールありで毎秒 22,788 行、ルールなしで毎秒 65,106 行を読みました。
 1,000 万行なら、ルールありで約 7 分、ルールなしで 3 分足らずです。
 ルールありの時間の半分は、アプリ自身のバリデーションです([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md))。
@@ -458,7 +458,7 @@ Rails のアプリは先に丸ごと読み込むので、まだどのコード�
 ほかのテーブルは読んで書き出し、最後にコマンドは 1 で終わります。
 ファイルには、そのテーブルのそれ以外のものを何も入れません。
 エラーの前に読んだ行はテーブル全体のように読めてしまい、エラーのメッセージにはデータベースが行の値を入れることがあるからです。
-ライブラリーのアプリのカタログには、主キーの無いテーブル `visits`、コピーにテーブルの無いモデル `reviews`、古いコードが書いてどのモデルも読まないテーブル `legacy_fines` があります。
+図書館アプリのカタログには、主キーの無いテーブル `visits`、コピーにテーブルの無いモデル `reviews`、古いコードが書いてどのモデルも読まないテーブル `legacy_fines` があります。
 
 ```
 $ rowshape scan --all --table legacy_fines --out prod.json
@@ -530,6 +530,47 @@ members rows=6 shapes=6
 ファイルは自分が読んだ範囲を記録しません。
 範囲は端をつないでください。
 重なった範囲の 2 つのファイルは、重なった行を 2 回数えます。
+
+### 止めて、続ける
+
+`--resume` は、スキャンの場所を、ファイルの隣のフォルダー `prod.json.checkpoint` に残します。
+テーブルごとに、最後に読んだ行のキー、読んだ行の数、テーブルを読み終えたか、そこまでの分類の組ごとの数を残します。
+テーブルの場所は、別の名前で丸ごと書いてから前の場所の上に名前を変えて置き、1 秒に 1 回まで、そしてテーブルを読み終えたときに書きます。
+そのため、Ctrl-C、kill、接続が切れたことなどでスキャンがいつ止まっても、たどり着いた場所が残ります。
+同じコマンドをもう一度走らせてください。
+読み終えたテーブルは読み直さず、読みかけのテーブルは残したキーの次の行から読みます。
+Ctrl-C はスキャンを終了コード 130 で止め、そう伝えます。
+
+```
+$ rowshape scan Member Loan --resume --batch 1 --pause 500 --out prod.json
+stopped: run the same command to go on from prod.json.checkpoint
+$ rowshape scan Member Loan --resume --out prod.json
+wrote prod.json
+loans rows=5 shapes=5
+members rows=6 shapes=6
+```
+
+できるファイルは、一度も止まらなかったスキャンのファイルと同じです。
+すべてのテーブルを読んでファイルを書いたら、フォルダーを消します。
+読めなかったテーブルは場所を残すので、次に `--resume` で走らせると、そのテーブルだけを読みます。
+`--resume` の無いスキャンは、場所が残っているところでは始めず、`prod.json.checkpoint holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again` と伝えます。
+フラグを忘れただけで、何時間分もの行を読み直さないためです。
+`--no-rule` や別の `--from` のように、特徴や列や行の違うスキャンが残した場所は、何が違うかを挙げて断ります。
+続けるのは同じコピーに対してだけにしてください。
+場所は、どのコピーを読んだかを何も言いません。
+
+このフォルダーは、シェイプファイルが持たないものを持ちます。
+正確な数と、最後に読んだ行のキーです。
+キーは、コードやキーにしたメールアドレスのように、行の値のこともあります。
+コピーのあるマシンの外に出さないでください。
+場所を残す手間は小さなものです。
+80 万行の図書館アプリのコピーで、ルールを外したとき、loans テーブルの場所は 369 の形で 40 kB、書くのに 0.46 ms でした。
+1,000 行のバッチごとに場所を残しても、スキャンの 0.3% で、ばらつきの中に収まりました。
+形 1 つあたりの手間が同じなら、形が 12,000 あるテーブルでは場所を書くのにバッチ 1 つ分の時間がかかるので、場所は 1 秒に 1 回書きます([docs/decisions/0011-a-scan-keeps-its-place-beside-the-file.md](docs/decisions/0011-a-scan-keeps-its-place-beside-the-file.md))。
+
+`--pause MS` は、バッチごとに MS ミリ秒待ちます。
+レプリカをスキャンするとき、ほかの問い合わせに余地を残せます。
+`--batch N` は、1 回の問い合わせで読む行の数を決めます。
 
 ### 抜き出しと、それが向かないとき
 

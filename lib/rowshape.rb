@@ -12,6 +12,7 @@ require_relative "rowshape/shape"
 require_relative "rowshape/census"
 require_relative "rowshape/shape_file"
 require_relative "rowshape/part"
+require_relative "rowshape/checkpoint"
 require_relative "rowshape/features"
 require_relative "rowshape/source/active_record"
 
@@ -57,6 +58,12 @@ module Rowshape
   # bound the key cannot read, stops the scan either way, before any row
   # is read.
   #
+  # checkpoint, when given, keeps the place each table was read to, and a
+  # scan given the same checkpoint goes on from that place: a table done
+  # is not read again, and a table begun is read after the last key kept
+  # (Checkpoint). pause is the seconds the scan waits after each batch, so
+  # a scan of a replica leaves room for the queries of others.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -71,8 +78,10 @@ module Rowshape
   # @rbs batch: Integer
   # @rbs tables: Array[String]
   # @rbs failed: (^(String, StandardError) -> void)?
+  # @rbs checkpoint: Checkpoint?
+  # @rbs pause: Float
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true, keys: [], children: true, progress: nil, from: nil, to: nil, sample: nil, batch: Source::ActiveRecord::BATCH, tables: [], failed: nil)
+  def self.scan(models, rule: true, keys: [], children: true, progress: nil, from: nil, to: nil, sample: nil, batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0)
     part = Part.new(from:, to:, sample:)
     plain = tables.map { Source::ActiveRecord.anonymous(_1) }
     report = failed || ->(_, error) { raise error }
@@ -85,33 +94,48 @@ module Rowshape
     built.each_key { Source::ActiveRecord.key_bounds(_1, part) } if part.ranged?
     read = {} #: Hash[String, Census]
     built.each do |model, table|
-      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:)
+      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:, checkpoint:, pause:)
     rescue StandardError => e
       note.call(table.name, e)
     end
     ShapeFile.new(tables: read, unread:)
   end
 
-  # The census of +model+'s rows of +part+.
+  # The census of +model+'s rows of +part+, from the place checkpoint kept
+  # of it, if any. The place is kept after the progress is said, so a stop
+  # that the progress raises leaves the place of the batch before, and the
+  # batch it stopped at is read again.
   # @rbs model: untyped
   # @rbs table: Table
   # @rbs rule: bool
   # @rbs part: Part
   # @rbs batch: Integer
   # @rbs progress: (^(String, Integer) -> void)?
+  # @rbs checkpoint: Checkpoint?
+  # @rbs pause: Float
   # @rbs return: Census
-  def self.census(model, table, rule:, part:, batch:, progress:)
+  def self.census(model, table, rule:, part:, batch:, progress:, checkpoint:, pause:)
     functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
     names = functions.flat_map(&:names)
+    # What a place's counts depend on: the code that classes a row, the
+    # columns and children as the code declares them, and the rows read.
+    scan = {"rowshape" => VERSION, "columns" => table.columns.map(&:to_h), "children" => table.children, "features" => names, "from" => part.from, "to" => part.to, "sample" => part.sample}
+    place = checkpoint&.place(table.name, scan)
     counts = Hash.new(0) #: Hash[Array[String], Integer]
-    read = 0
-    progress&.call(table.name, read)
-    Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:) do |rows, _, size|
-      unless rows.empty?
-        results = functions.map { _1.classes(rows) }
-        rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+    counts.merge!(place.counts) if place
+    read = place ? place.read : 0
+    unless place&.done
+      progress&.call(table.name, read)
+      Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:, after: place&.last) do |rows, last, size|
+        unless rows.empty?
+          results = functions.map { _1.classes(rows) }
+          rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+        end
+        progress&.call(table.name, read += size)
+        checkpoint&.keep(table.name, scan, Checkpoint::Place.new(last:, read:, done: false, counts:))
+        sleep(pause) if pause.positive?
       end
-      progress&.call(table.name, read += size)
+      checkpoint&.keep(table.name, scan, Checkpoint::Place.new(last: nil, read:, done: true, counts:))
     end
     Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample: part.sample)
   end
