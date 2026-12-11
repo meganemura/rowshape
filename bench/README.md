@@ -1,6 +1,6 @@
 # Benchmarks
 
-Seven instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
+Eight instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
 
 ## The scan
 
@@ -118,6 +118,16 @@ members rows=200000 shapes=22
 ```
 
 An earlier run gave 0.55 ms a row before for the name and 18.6 ms with `created_at`, and two earlier runs of the third measure gave 30.2 and 36.2 seconds for `verdicts` beside 40.5 and 42.7 for the scan, which classes each column where a file of verdicts does not.
+
+## The loop on a billing database
+
+```sh
+ROWSHAPE_DATABASE_URL=postgres://postgres@127.0.0.1:5432 bundle exec ruby bench/billing/generate.rb --database billing_copy --scale 1
+cd bench/billing
+ROWSHAPE_DATABASE_URL=postgres://postgres@127.0.0.1:5432 bundle exec ruby loop.rb --database billing_copy --dir ../tmp/billing --budget 540
+```
+
+`bench/billing/` is an invented subscription-billing service on Postgres, with the parts of an old Rails database and ten million line items at `--scale 1`, and the rows older code left in it, each kind counted by `bench/billing/answer_key.rb`. `loop.rb` runs the whole loop of the skill on it as processes of the `rowshape` command: the scan in four parts at once and merged beside one whole scan, the audit, the suite with the recorder, `gaps` graded against the answer key, the rows planted in `bench/billing/test/planted/`, `verdicts` and `compare` of a stricter version of the code, and the scan with each feature on and off. It keeps what it ran in the folder `--dir` names, so a run stopped at `--budget` seconds goes on where it was when the same command runs again. [bench/billing/README.md](billing/README.md) holds its numbers and what it found.
 
 ## Where the time goes
 
