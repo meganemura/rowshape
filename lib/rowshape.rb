@@ -141,14 +141,7 @@ module Rowshape
     first = {} #: Hash[String, String]
     tables = {} #: Hash[String, Census]
     paths.each do |path|
-      file = begin
-        load(path)
-      rescue Errno::ENOENT
-        raise Error, "no file #{path}"
-      rescue Error => e
-        raise Error, "#{path}: #{e.message}"
-      end
-      file.tables.each do |name, census|
+      load(path).tables.each do |name, census|
         seen = tables[name]
         unless seen
           first[name] = path

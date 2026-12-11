@@ -20,9 +20,22 @@ module Rowshape
     # point at one person.
     FLOOR = 5 #: Integer
 
+    # A file that is not one names its path, as a command that reads two
+    # files must.
     # @rbs path: String
     # @rbs return: ShapeFile
-    def self.load(path) = parse(::File.read(path, encoding: "UTF-8"))
+    def self.load(path)
+      text = begin
+        ::File.read(path, encoding: "UTF-8")
+      rescue Errno::ENOENT
+        raise Error, "no file #{path}"
+      end
+      begin
+        parse(text)
+      rescue Error => e
+        raise Error, "#{path}: #{e.message}"
+      end
+    end
 
     # @rbs text: String
     # @rbs return: ShapeFile

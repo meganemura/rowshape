@@ -25,6 +25,8 @@ module Rowshape
     # point at one person.
     FLOOR: Integer
 
+    # A file that is not one names its path, as a command that reads two
+    # files must.
     # @rbs path: String
     # @rbs return: ShapeFile
     def self.load: (String path) -> ShapeFile

@@ -69,5 +69,6 @@ class ScanCLITest < Minitest::Test
     assert_equal File.read(path("prod.json")), File.read(path("merged.json"))
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("merge", "--out", path("x.json"))
     assert_equal ["", "no file #{path("none.json")}\n", 1], rowshape("merge", path("prod.json"), path("none.json"), "--out", path("x.json"))
+    assert_equal ["", "no file #{path("none.json")}\n", 1], rowshape("gaps", path("none.json"), path("prod.json"))
   end
 end
