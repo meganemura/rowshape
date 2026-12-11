@@ -8,7 +8,7 @@ Gem::Specification.new do |spec|
   spec.authors = ["meganemura"]
   spec.summary = "Read a production copy into a file of row shapes that holds no value, and give tests the smallest row of each shape."
   spec.homepage = "https://github.com/meganemura/rowshape"
-  # No license yet: choosing one is the owner's call.
+  spec.license = "MIT"
   spec.metadata = {
     "source_code_uri" => spec.homepage,
     "changelog_uri" => "#{spec.homepage}/blob/main/CHANGELOG.md",
@@ -18,7 +18,7 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 3.3.0"
   # The skill ships with the gem, so an app can link the copy that matches
   # the version it bundles.
-  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "exe/*", "skills/**/*", "README.md", "README.ja.md", "CHANGELOG.md"]
+  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "exe/*", "skills/**/*", "README.md", "README.ja.md", "LICENSE", "CHANGELOG.md"]
   spec.bindir = "exe"
   spec.executables = ["rowshape"]
   # No runtime dependency. The scan runs inside the host app and uses its

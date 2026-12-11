@@ -974,10 +974,10 @@ The scan reads each table in key order, in batches, inside `ActiveRecord::Base.w
 
 ## Install
 
-rowshape is not on RubyGems yet. Add it from a checkout to the development and test groups:
+Add it to the development and test groups:
 
 ```ruby
-gem "rowshape", path: "../rowshape"
+gem "rowshape", group: [:development, :test]
 ```
 
 It needs Ruby 3.3 or later and has no runtime dependency. The scan uses the app's own ActiveRecord. `require "rowshape/hegel"` needs `hegeltest` in the test bundle.
@@ -1006,6 +1006,9 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 - The recorder reads the rows a test leaves as it ends. A row a test makes and deletes, or changes and changes back, is not recorded.
 - A parent that a default scope hides is `hidden`, but the rule leaves out the error a required `belongs_to` gives on it, as it leaves out every error that reads another row. A default scope that reads the request, such as the current tenant, is read in the scan's process, where no request is set: if it then hides every row, every parent through it is `hidden`.
 - `--from` and `--to` bound every table at the same keys, so the parts of `--all` are as uneven as the tables' keys. On the billing stand-in in `bench/billing/`, the first of four parts read every table but `line_items`, and a quarter of those, in 710 seconds, where each other part took 245. Scan the largest table in ranges of its own, and the other tables as one more part.
-- No license is chosen yet.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 [Japanese](README.ja.md)

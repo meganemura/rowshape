@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
 First version. rowshape reads a production copy into a file of row shapes that holds no value, and gives tests the rows production has and the tests do not make.
 
 - `rowshape scan MODEL... --out FILE` reads each model's rows, in the app and with writes refused, into a shape file: per table, the columns as the code declares them, and each shape with its count. A count under 5 is written as 1.

@@ -27,11 +27,11 @@ Do not use it when:
 
 ## Install
 
-rowshape is not on RubyGems yet. Add it from a checkout to the development and test groups, and keep the app's own `hegeltest` pin if it has one:
+Add it to the development and test groups, and keep the app's own `hegeltest` pin if it has one:
 
 ```ruby
 group :development, :test do
-  gem "rowshape", path: "../rowshape"
+  gem "rowshape"
 end
 
 group :test do

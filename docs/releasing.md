@@ -30,11 +30,6 @@ A push of a version that RubyGems already has is skipped, and a GitHub Release t
 
 Do these in this order, before the first release.
 
-### Choose a license
-
-The repository has no `LICENSE` file and `rowshape.gemspec` sets no license, because the choice is the owner's.
-Add the file, set `spec.license`, and add `"LICENSE"` to `spec.files` before the first release.
-
 ### Make the repository public
 
 On GitHub Free, Pro, and Team plans, an environment's required reviewers work only in a public repository.

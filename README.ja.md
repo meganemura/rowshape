@@ -1604,11 +1604,10 @@ Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as give
 
 ## 入れ方
 
-rowshape はまだ RubyGems にありません。
-チェックアウトから、development と test のグループに足してください。
+development と test のグループに足してください。
 
 ```ruby
-gem "rowshape", path: "../rowshape"
+gem "rowshape", group: [:development, :test]
 ```
 
 Ruby 3.3 以上で動き、実行時の依存はありません。
@@ -1660,4 +1659,7 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
   `bench/billing/` の請求の代わりのデータベースでは、4 つの部分の最初が `line_items` 以外のすべてのテーブルと `line_items` の 4 分の 1 を読み、710 秒かかりました。
   ほかの部分はそれぞれ 245 秒でした。
   いちばん大きいテーブルはそれだけの範囲に分けてスキャンし、ほかのテーブルはもう 1 つの部分にしてください。
-- ライセンスはまだ決めていません。
+
+## ライセンス
+
+MIT です。[LICENSE](LICENSE) を見てください。
