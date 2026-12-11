@@ -115,7 +115,7 @@ module Rowshape
           "        #{JSON.generate({count: count < FLOOR ? 1 : count, features: shape.key})}"
         end
         children = JSON.generate(census.table.children)
-        parents = census.table.parents.map { "        #{JSON.generate({**_1.to_h, columns: _1.columns.map(&:to_h)})}" }
+        parents = census.table.parents.map { "        #{JSON.generate(_1.declared)}" }
         sample = "      \"sample\": #{census.sample},\n" if census.sample
         [name, "    #{JSON.generate(name)}: {\n#{sample}      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"parents\": #{list(parents, 6)},\n      \"shapes\": #{list(shapes, 6)}\n    }"]
       end

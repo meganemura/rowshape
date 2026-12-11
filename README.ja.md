@@ -697,7 +697,8 @@ members rows=6 shapes=6
 読めなかったテーブルは場所を残すので、次に `--resume` で走らせると、そのテーブルだけを読みます。
 `--resume` の無いスキャンは、場所が残っているところでは始めず、`prod.json.checkpoint holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again` と伝えます。
 フラグを忘れただけで、何時間分もの行を読み直さないためです。
-`--no-rule` や別の `--from` のように、特徴や列や行の違うスキャンが残した場所は、何が違うかを挙げて断ります。
+`--no-rule`、`--no-parents`、別の `--parents`、別の `--from` のように、特徴や列や親や行の違うスキャンが残した場所は、何が違うかを挙げて断ります。
+親の状態の列は親のテーブルが宣言するとおりに読むので、コードが別の状態を列挙する前に残した場所も断ります。
 続けるのは同じコピーに対してだけにしてください。
 場所は、どのコピーを読んだかを何も言いません。
 

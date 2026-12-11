@@ -60,6 +60,11 @@ module Rowshape
     # @rbs return: Array[String]
     def names: () -> Array[String]
 
+    # The parent as a shape file and a scan's place hold it, its state
+    # columns as plain Hashes.
+    # @rbs return: Hash[Symbol, untyped]
+    def declared: () -> Hash[Symbol, untyped]
+
     # The row's columns that find the parent, which every feature of the
     # parent reads.
     # @rbs return: Array[String]

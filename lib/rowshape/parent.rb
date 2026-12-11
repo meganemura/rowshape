@@ -48,6 +48,11 @@ module Rowshape
     # @rbs return: Array[String]
     def names = [feature, *columns.map { state(_1) }]
 
+    # The parent as a shape file and a scan's place hold it, its state
+    # columns as plain Hashes.
+    # @rbs return: Hash[Symbol, untyped]
+    def declared = {**to_h, columns: columns.map(&:to_h)}
+
     # The row's columns that find the parent, which every feature of the
     # parent reads.
     # @rbs return: Array[String]

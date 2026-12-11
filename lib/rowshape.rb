@@ -126,8 +126,13 @@ module Rowshape
     functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
     names = functions.flat_map(&:names)
     # What a place's counts depend on: the code that classes a row, the
-    # columns and children as the code declares them, and the rows read.
-    scan = {"rowshape" => VERSION, "columns" => table.columns.map(&:to_h), "children" => table.children, "features" => names, "from" => part.from, "to" => part.to, "sample" => part.sample}
+    # columns, children, and parents as the code declares them, and the
+    # rows read. A parent's state columns are declared by its own table,
+    # so a place kept before a change to them is of other classes.
+    scan = {
+      "rowshape" => VERSION, "columns" => table.columns.map(&:to_h), "children" => table.children, "parents" => table.parents.map(&:declared),
+      "features" => names, "from" => part.from, "to" => part.to, "sample" => part.sample
+    }
     place = checkpoint&.place(table.name, scan)
     counts = Hash.new(0) #: Hash[Array[String], Integer]
     counts.merge!(place.counts) if place

@@ -27,7 +27,7 @@ class ResumeTest < Minitest::Test
   # the same place, writes the file of one scan that never stopped, and
   # reads again no more than the batch it stopped in: a table of a number
   # key, of several classes, of a text key, and of a key of two columns,
-  # whole, in a range, or sampled.
+  # whole, in a range, or sampled, each with its parents.
   def test_a_scan_stopped_anywhere_goes_on_to_the_file_of_one_scan
     Dir.mktmpdir("rowshape") do |dir|
       Hegel.test(test_cases: 30) do |tc|
@@ -63,8 +63,8 @@ class ResumeTest < Minitest::Test
     end
   end
 
-  # A place a scan of other features, columns, or rows kept is refused by
-  # what differs.
+  # A place a scan of other features, columns, parents, or rows kept is
+  # refused by what differs.
   def test_a_place_another_scan_kept_is_refused
     Dir.mktmpdir("rowshape") do |dir|
       path = File.join(dir, "prod.json.checkpoint")
@@ -73,6 +73,17 @@ class ResumeTest < Minitest::Test
       assert_equal "#{path}/members.json is the place of a scan of other features; delete #{path} to scan again", error.message
       error = assert_raises(Rowshape::Error) { Rowshape.scan([Member], from: 3, checkpoint: Rowshape::Checkpoint.new(path)) }
       assert_equal "#{path}/members.json is the place of a scan of other from; delete #{path} to scan again", error.message
+      Rowshape.scan([Loan], checkpoint: Rowshape::Checkpoint.new(path))
+      [{parents: false}, {parent_columns: ["loans.member.deleted_at"]}].each do |other|
+        error = assert_raises(Rowshape::Error) { Rowshape.scan([Loan], **other, checkpoint: Rowshape::Checkpoint.new(path)) }
+        assert_equal "#{path}/loans.json is the place of a scan of other parents; delete #{path} to scan again", error.message
+      end
+      # The place of a scan run before the code listed a closed member: the
+      # features are the same, and the classes of member.status are not.
+      kept = File.join(path, "loans.json")
+      File.write(kept, File.read(kept).sub(%("listed":["active","closed"]), %("listed":["active"])))
+      error = assert_raises(Rowshape::Error) { Rowshape.scan([Loan], checkpoint: Rowshape::Checkpoint.new(path)) }
+      assert_equal "#{path}/loans.json is the place of a scan of other parents; delete #{path} to scan again", error.message
     end
   end
 
