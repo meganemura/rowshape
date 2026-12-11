@@ -775,7 +775,8 @@ module Rowshape
         sums = "SUM(CASE WHEN #{kept} THEN 1 ELSE 0 END) AS c, SUM(CASE WHEN #{subject} THEN 1 ELSE 0 END) AS s, " \
           "SUM(CASE WHEN #{kept} AND #{subject} THEN 1 ELSE 0 END) AS sc"
         inner = rows.select(::Arel.sql(sums)).group(*group).having(::Arel.sql("COUNT(*) > 1"))
-        "SELECT COALESCE(SUM(CASE WHEN c >= 2 THEN s ELSE s - sc END), 0) FROM (#{inner.to_sql}) groups WHERE c >= 1"
+        # The alias is no word a server keeps: MySQL 8 reserves GROUPS.
+        "SELECT COALESCE(SUM(CASE WHEN c >= 2 THEN s ELSE s - sc END), 0) FROM (#{inner.to_sql}) taken WHERE c >= 1"
       end
 
       # The SQL that says a row is one the scan reads of +part+ and that
@@ -905,7 +906,7 @@ module Rowshape
         rows = named.reduce(rows) { |kept, column| kept.where(table[column].not_eq(nil)) } unless equal_nulls?(index) #: untyped
         rows = rows.where(::Arel.sql(index.where)) if index.where
         inner = rows.select(::Arel.sql("SUM(CASE WHEN #{subject} THEN 1 ELSE 0 END) AS s")).group(*named.map { table[_1] }).having(::Arel.sql("COUNT(*) > 1"))
-        "SELECT COALESCE(SUM(s), 0) FROM (#{inner.to_sql}) groups"
+        "SELECT COALESCE(SUM(s), 0) FROM (#{inner.to_sql}) taken"
       end
 
       # A check of the schema whose expression no validated check of the
