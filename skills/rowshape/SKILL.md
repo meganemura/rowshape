@@ -84,7 +84,7 @@ visits error Rowshape::Error
 
 Report each `error` line to the person: a model whose table the copy lacks is code newer than the copy, or a model nothing uses, and a table with no primary key cannot be scanned. A table whose parent's table the copy lacks is an `error` line too, with the parent's error, and is no table of missing parents. `gaps` names a table either file could not read before anything else, prints no gap of it, and exits 1.
 
-The scan runs every validation on every row to give its `rule` feature, the ones that query included. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
+The scan runs every validation on every row to give its `rule` feature, the ones that query included, but uniqueness validators: their error, `taken`, is about other rows, so the scan skips them and sends no query for them. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
 
 A copy of millions of rows takes minutes. When stderr is a terminal, or with `--progress`, the scan prints a line there at most once a second: the table, the rows read from it so far, and the rows per second since its scan began. On a copy of the library app with 200,000 members and 600,000 loans:
 

@@ -63,8 +63,10 @@ module Rowshape
         # @rbs return: untyped
         def read_attribute(name) = @model.type_for_attribute(name).deserialize(@values[name])
 
+        # The record's validations, with no uniqueness validator querying
+        # (Source::ActiveRecord.unqueried).
         # @rbs return: bool
-        def valid? = record.valid?
+        def valid? = ActiveRecord.unqueried { record.valid? }
 
         # @rbs return: untyped
         def errors = record.errors
@@ -87,6 +89,46 @@ module Rowshape
         rescue ::ActiveRecord::SubclassNotFound => e
           @unbuilt = e
         end
+      end
+
+      # The fiber-local flag that unqueried sets.
+      UNQUERIED = :rowshape_unqueried #: Symbol
+
+      # What a uniqueness validator does while the flag is set in the
+      # fiber that runs it: nothing. It is prepended to ActiveRecord's
+      # UniquenessValidator, so it holds every subclass too, and it reads
+      # the flag of the fiber that validates, so any other thread or fiber
+      # validates as the app does.
+      module Unqueried
+        # @rbs record: untyped
+        # @rbs return: void
+        def validate(record)
+          super unless Thread.current[UNQUERIED]
+        end
+      end
+
+      # Runs +block+ with the uniqueness validators skipped in this fiber.
+      # A uniqueness validator asks the table whether another row holds the
+      # value, one query per row: on a copy whose column has no index, that
+      # query was most of a scan's time, and its error, taken, is about
+      # other rows, which a verdict leaves out.
+      #
+      # The module is prepended once and does nothing outside this block,
+      # so a console the scan runs in keeps the app's validations: removing
+      # the validators from the model would take them from every thread for
+      # the length of the scan, and running the validation callbacks by hand
+      # would rebuild what ActiveModel does with before_validation, on:,
+      # if:, and unless:, which changes between versions of Rails.
+      # @rbs &block: () -> bool
+      # @rbs return: bool
+      def self.unqueried(&block)
+        validator = ::ActiveRecord::Validations::UniquenessValidator #: untyped
+        validator.prepend(Unqueried) unless validator <= Unqueried
+        was = Thread.current[UNQUERIED]
+        Thread.current[UNQUERIED] = true
+        block.call
+      ensure
+        Thread.current[UNQUERIED] = was
       end
 
       # created_at and updated_at stay: a time's order with them is a

@@ -12,6 +12,12 @@ module ActiveRecord
   # Raised when a row names a class the inheritance column does not list.
   class SubclassNotFound < StandardError
   end
+
+  module Validations
+    # The validator rowshape keeps from querying while it reads the rule.
+    class UniquenessValidator
+    end
+  end
 end
 
 # The recorder learns which tables a test writes from the statements
