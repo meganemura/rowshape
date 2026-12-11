@@ -69,7 +69,7 @@ module Rowshape
     # @rbs return: void
     def initialize(tables:, unread: {}, scan: Scan::DEFAULT) = super
 
-    VERSION = 7 #: Integer
+    VERSION = 8 #: Integer
     # A count under FLOOR is written as 1: a shape that few rows have can
     # point at one person.
     FLOOR = 5 #: Integer

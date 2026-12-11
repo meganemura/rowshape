@@ -95,6 +95,7 @@ class HegelTest < Minitest::Test
       [%w[branch_id set], ["branch parent", "present"], %w[branch.status =open], %w[branch.closed_at nil]],
       [%w[branch_id set], ["branch parent", "present"], %w[branch.status =closed], %w[branch.closed_at set]],
       [%w[branch_id set], ["branch parent", "present"], ["branch.status", "not listed"], ["branch.closed_at", "not time"]],
+      [%w[branch_id set], ["branch parent", "hidden"], %w[branch.status =closed], %w[branch.closed_at set]],
       [%w[branch_id set], ["branch parent", "missing"], %w[branch.status n/a], %w[branch.closed_at n/a]],
       [%w[branch_id nil], ["branch parent", "n/a"], %w[branch.status n/a], %w[branch.closed_at n/a]]
     ]
@@ -112,7 +113,7 @@ class HegelTest < Minitest::Test
       assert_includes wanted, columns.of(row) + parent
       drawn[parent.first.klass] += 1
     end
-    assert_equal %w[missing n/a present], drawn.keys.sort
+    assert_equal %w[hidden missing n/a present], drawn.keys.sort
   end
 
   def test_a_failure_on_a_parent_names_the_parent_to_plant

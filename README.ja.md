@@ -237,6 +237,7 @@ Expected -1.000011574074074 to be >= 0.
 引いた行には `row.parents` もあります。
 テーブルが読む `belongs_to` ごとに、先に書き込む親を示します。
 中身は、`{"member" => {"plan" => "basic", "status" => "closed"}}` のように親の状態の列ごとに分類の中で引いた値か、行に親が無い理由(`"missing"`、`"n/a"`、`"unknown type"`)です。
+行はあるのにコードが関連から読めない親は `Rowshape::Parent::Hidden` で、その `state` が状態の列を持ちます。
 親は列ではないので、行には入りません。
 たとえば、アプリが `def borrower = member.name` で貸し出しごとに借りた人の名前を表示しているとします。
 次のテストは、各貸し出しの会員を先に書き込みます。
@@ -451,7 +452,9 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ### 行の親
 
 モデルの `belongs_to` ごとに、形は `<関連> parent` という特徴を持ちます。
-分類は、外部キーが `nil` なら `n/a`、行を指していれば `present`、どの行も指していなければ `missing` です。
+分類は、外部キーが `nil` なら `n/a`、コードが関連から読める行を指していれば `present`、どの行も指していなければ `missing` です。
+指す行はあっても、親のモデルのデフォルトスコープか関連自身のスコープがその行を外すなら `hidden` です。
+コピーには行があるのに、コードは `nil` を読みます。
 ポリモーフィックな `belongs_to` では、アプリのどのモデルも指さない型は `unknown type` になります。
 型は行のテキストなので、分類には含めません。
 
@@ -473,8 +476,11 @@ loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
 スキャンは、行のバッチごとに、関連 1 つにつき 1 回の問い合わせで親を探します。
 1 行ごとに問い合わせることはありません。
 ポリモーフィックな関連では、バッチが挙げる型ごとに 1 回です。
-親のテーブルはほかのテーブルと同じくデフォルトスコープを外して読むので、論理削除で隠れた親も `present` です。
-関連自身のスコープは並び順を除いて守るので、そのスコープが隠す親は、コードで関連を読んだときと同じく `missing` です。
+親のテーブルはほかのテーブルと同じくスコープを付けずに読むので、キーが指す行はすべて見つかります。
+親のモデルにデフォルトスコープがあるか、関連が自分のスコープを持つときは、関連とバッチごとにもう 1 回問い合わせます。
+デフォルトスコープの次に関連のスコープを並び順を除いて当て、見つかった行のうち関連から読めるものを尋ねます。
+読めない行は、論理削除で隠れた親のように `hidden` です。
+どちらのスコープも無い親では、2 回目の問い合わせはしません。
 オーナーを受け取るスコープと、複数の列からなる外部キーはたどりません。
 `parents: false` か `--no-parents` を付けると、親を読まず、その問い合わせも走らせません。
 
@@ -486,14 +492,16 @@ loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
 親の暗号化された列は、コードが値を列挙していても、状態の列にはなりません。
 スキャンはその列を、値があるか無いかでしか読まないからです。
 `--parents` で名前を挙げると、`nil` か `set` になります。
-図書館アプリのカタログでは、コピーの `holds` に、テストの `holds` に無い特徴が 3 つあります。
+図書館アプリのカタログでは、コピーの `holds` に、テストの `holds` に無い特徴が 4 つあります。
 
 ```
+holds feature card parent hidden rows=1
 holds feature card parent missing rows=1
 holds feature item.type not listed rows=1
 holds feature member.plan not listed rows=1
 holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"active"},"item":{"type":"a"},"card":{}}
 holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"closed"},"item":{"type":"Disc"},"card":"missing"}
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"plus","status":"active"},"item":{"type":"Book"},"card":{"hidden":{}}}
 holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"a","status":"active"},"item":{"type":"Book"},"card":{}}
 ```
 
@@ -505,7 +513,7 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 ```json
 {
-  "version": 7,
+  "version": 8,
   "scan": {"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},
   "tables": {
     "members": {
@@ -562,7 +570,7 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 - テーブルと形は並べ替えてあり、1 行に 1 つの列か親か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
 - `version` は、ファイルの形か分類の意味が変わると変わります。
-  ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 6, expected 7` のようにパスを付けて断ります。
+  ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 7, expected 8` のようにパスを付けて断ります。
   無いファイルには `no file nothing.json` と伝えます。
   スキャンし直してください。
 
@@ -641,7 +649,7 @@ members rows=6 shapes=6
 $ rowshape scan --all --table legacy_fines --except reviews --except visits --except cards.holder --out prod.json
 wrote prod.json
 cards rows=6 shapes=5
-holds rows=7 shapes=6
+holds rows=7 shapes=7
 items rows=5 shapes=5
 legacy_fines rows=2 shapes=2
 loans rows=7 shapes=7
@@ -1280,7 +1288,7 @@ reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
 visits: Rowshape::Error: visits has no primary key, and a scan pages by it
 wrote prod.json
 cards rows=6 shapes=5
-holds rows=7 shapes=6
+holds rows=7 shapes=7
 items rows=5 shapes=5
 legacy_fines rows=2 shapes=2
 loans rows=7 shapes=7
@@ -1556,10 +1564,11 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
   親のほかの列や、親の親は読みません。
 - レコーダーが読むのは、テストが終わるときに残っている行です。
   テストが作って消した行や、変えて元に戻した行は記録しません。
-- デフォルトスコープが隠す親は `present` です。
-  コードが親を読めないところで必須の `belongs_to` が出すエラーを、ルールは入れません。
+- デフォルトスコープが隠す親は `hidden` です。
+  ただし、その親に必須の `belongs_to` が出すエラーを、ルールは入れません。
   ほかの行を読むエラーをすべて入れないのと同じです。
-  そうした行を見るには、`--parents subscriptions.account.deleted_at` のように、スコープの列を名指してください。
+  今のテナントのようにリクエストを読むデフォルトスコープは、リクエストの無いスキャンのプロセスの中で読みます。
+  そのスコープがすべての行を隠すなら、それを通る親はすべて `hidden` になります。
 - `--from` と `--to` は、どのテーブルも同じキーで区切ります。
   そのため `--all` の部分の大きさは、テーブルのキーの分かれ方しだいでそろいません。
   `bench/billing/` の請求の代わりのデータベースでは、4 つの部分の最初が `line_items` 以外のすべてのテーブルと `line_items` の 4 分の 1 を読み、710 秒かかりました。

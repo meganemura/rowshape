@@ -7,8 +7,9 @@ require_relative "library"
 # keyed by its number and holds its holder's name and its kind
 # encrypted, a hold is keyed by its member and item together and names
 # the card it was placed with, a visit has no key at all, no model reads
-# legacy_fines any more, and the copy was restored from a backup older
-# than the reviews table.
+# legacy_fines any more, a canceled card stays, hidden from the code by
+# its default scope, and the copy was restored from a backup older than
+# the reviews table.
 
 class Item < ActiveRecord::Base
   serialize :tags, coder: JSON
@@ -26,6 +27,9 @@ end
 class Card < ActiveRecord::Base
   self.primary_key = "number"
   belongs_to :member
+  # A canceled card stays for the holds placed with it, and the code
+  # reads only the cards in use.
+  default_scope { where(canceled_at: nil) }
   # Which cards are children's is the app's to know, so a card's kind is
   # encrypted, though the code lists the kinds.
   encrypts :holder, :kind
@@ -68,6 +72,7 @@ module Catalog
         t.references :member, null: false
         t.string :holder
         t.string :kind
+        t.datetime :canceled_at
       end
       create_table :holds, primary_key: %i[member_id item_id], force: true do |t|
         t.integer :member_id, null: false
@@ -110,8 +115,8 @@ module Catalog
 
   # Rows an older version left: an item of a class the code no longer
   # has, with a hold on it, a book of no pages, a card whose holder and
-  # kind were never written, and a hold placed with a card that was since
-  # replaced and deleted.
+  # kind were never written, since canceled, and a hold placed with a card
+  # that was since replaced and deleted.
   def self.legacy!
     ActiveRecord::Base.with_connection do |connection|
       connection.execute("INSERT INTO items (type, title) VALUES ('Scroll', 'The Sutra')")
@@ -119,7 +124,7 @@ module Catalog
     scroll = Item.unscoped.where(type: "Scroll").pick(:id)
     Library.on(17) { Hold.insert!({member_id: 1, item_id: scroll, placed_at: Time.current, card_number: "C-0001"}) }
     Book.find_by!(title: "Dune").update_columns(pages: 0)
-    Card.find("C-0002").update_columns(holder: nil, kind: nil)
+    Library.on(18) { Card.find("C-0002").update_columns(holder: nil, kind: nil, canceled_at: Time.current) }
     Hold.where(member_id: 3).update_all(card_number: "C-0099")
   end
 end

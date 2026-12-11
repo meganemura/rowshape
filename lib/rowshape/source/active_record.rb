@@ -381,11 +381,13 @@ module Rowshape
       # through each belongs_to of +parents+, in the batch's order: one query
       # per association and batch, never one per row, and for a polymorphic
       # one, one per type the batch names. It reads the parent table as the
-      # scan reads a table, without its default scope, so a parent that a
-      # soft delete hides is present, with its deleted_at among its columns
-      # when a person names it. It keeps the association's own scope but its
-      # order. A row gets the parent's values as the driver handed them over,
-      # or the class that says why it has none.
+      # scan reads a table, with no scope, so a row that is there is found,
+      # with its state columns. Where the parent model has a default scope
+      # or the association a scope of its own, one more query per
+      # association and batch asks which of the rows found the app's read
+      # through the association finds, and a row it does not is hidden. A
+      # row gets the parent's values as the driver handed them over, or the
+      # class that says why it has none.
       # @rbs model: untyped
       # @rbs parents: Array[Parent]
       # @rbs return: ^(Array[untyped]) -> Hash[String, Array[Parent::found]]
@@ -403,11 +405,13 @@ module Rowshape
       end
 
       # What each of +keys+ names in +klass+'s table: the values of
-      # +columns+ in the row it names, or why there is none. One query finds
-      # every row the keys name. A key is matched by its text: a polymorphic
-      # id column is often text, so that it can name rows of tables whose
-      # keys are integers and of tables whose keys are not, and its "12"
-      # names the row whose integer key is 12, as the query reads it.
+      # +columns+ in the row it names, as a Parent::Hidden where the
+      # association's read leaves the row out (seen), or why there is none.
+      # One query finds every row the keys name. A key is matched by its
+      # text: a polymorphic id column is often text, so that it can name
+      # rows of tables whose keys are integers and of tables whose keys are
+      # not, and its "12" names the row whose integer key is 12, as the
+      # query reads it.
       # @rbs klass: untyped
       # @rbs reflection: untyped
       # @rbs keys: Array[untyped]
@@ -418,12 +422,46 @@ module Rowshape
         wanted = keys.compact.uniq
         rows = {} #: Hash[String, Hash[String, untyped]]
         unless wanted.empty?
-          parents = readable(klass, [primary_key, *columns])
-          parents = reflection.scope_for(parents).unscope(:order) if reflection.scope
-          klass.with_connection { _1.select_all(parents.where(primary_key => wanted).arel, "Rowshape parents") }.each { rows[_1.fetch(primary_key).to_s] = _1 }
+          parents = readable(klass, [primary_key, *columns]).where(primary_key => wanted)
+          klass.with_connection { _1.select_all(parents.arel, "Rowshape parents") }.each { rows[_1.fetch(primary_key).to_s] = _1 }
         end
-        keys.map { |key| key.nil? ? Parent::NONE : rows.fetch(key.to_s, Parent::MISSING) }
+        visible = seen(klass, reflection, primary_key, wanted.select { rows.key?(_1.to_s) })
+        keys.map do |key|
+          next Parent::NONE if key.nil?
+
+          row = rows[key.to_s]
+          next Parent::MISSING unless row
+
+          visible.nil? || visible.include?(key.to_s) ? row : Parent::Hidden.new(state: row)
+        end
       end
+
+      # The keys, as text, of the rows of +found+ that a read through
+      # +reflection+ finds: the parent model's default scope, then the
+      # association's own scope, as the association's reader applies them,
+      # without their order. nil where neither scope can leave a row out,
+      # which asks nothing: most parents have neither, and the scan then
+      # sends no query for it.
+      # @rbs klass: untyped
+      # @rbs reflection: untyped
+      # @rbs primary_key: String
+      # @rbs found: Array[untyped]
+      # @rbs return: Set[String]?
+      def self.seen(klass, reflection, primary_key, found)
+        return unless reflection.scope || scoped?(klass)
+        return Set.new if found.empty?
+
+        read = klass.default_scoped
+        read = reflection.scope_for(read) if reflection.scope
+        read = read.unscope(:order).where(primary_key => found).select(klass.arel_table[primary_key])
+        klass.with_connection { _1.select_values(read.arel, "Rowshape parents seen") }.to_set(&:to_s)
+      end
+
+      # Whether +klass+ reads its table through a default scope: the
+      # query of its default read differs from the scan's, which has none.
+      # @rbs klass: untyped
+      # @rbs return: bool
+      def self.scoped?(klass) = klass.default_scoped.to_sql != klass.unscoped.to_sql
 
       # What each key names in the table of the model its type names, with
       # one query per type, or unknown type where the type names no model.

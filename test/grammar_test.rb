@@ -55,10 +55,10 @@ class GrammarTest < Minitest::Test
     features = columns ? Rowshape::Features::Columns.new(table).of(raw) : []
     features += table.children.map { Rowshape::Feature.new(column: Rowshape::Count.name(_1), klass: Rowshape::Count.classify(tc.draw(integers(min_value: 0, max_value: 3)))) }
     table.parents.each do |parent|
-      found = if tc.draw(booleans)
-        parent.columns.to_h { [_1.name, Draw.raw(tc, _1)] }
-      else
-        tc.draw(sampled_from([Rowshape::Parent::NONE, Rowshape::Parent::MISSING, Rowshape::Parent::UNKNOWN]))
+      found = case tc.draw(integers(min_value: 0, max_value: 2))
+      when 0 then parent.columns.to_h { [_1.name, Draw.raw(tc, _1)] }
+      when 1 then Rowshape::Parent::Hidden.new(state: parent.columns.to_h { [_1.name, Draw.raw(tc, _1)] })
+      else tc.draw(sampled_from([Rowshape::Parent::NONE, Rowshape::Parent::MISSING, Rowshape::Parent::UNKNOWN]))
       end
       features += Rowshape::Features.named(parent.names, parent.classify(found))
     end
@@ -155,7 +155,7 @@ class GrammarTest < Minitest::Test
     assert_equal "ArgumentError", Rowshape::Grammar.named(ANONYMOUS.fetch(0))
   end
 
-  def parse(tables, scan: %q({"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"})) = Rowshape::ShapeFile.parse(%({"version":7,"scan":#{scan},"tables":{#{tables}}}))
+  def parse(tables, scan: %q({"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"})) = Rowshape::ShapeFile.parse(%({"version":8,"scan":#{scan},"tables":{#{tables}}}))
 
   MEMBERS = %q("members":{"columns":[{"name":"plan","kind":"string","min":null,"max":null,"max_length":null,"listed":["basic","plus"],"keys":false},{"name":"preferences","kind":"json","min":null,"max":null,"max_length":null,"listed":null,"keys":false}],"children":[],"parents":[],"constraints":[%s],"shapes":[%s]})
 
@@ -188,7 +188,7 @@ class GrammarTest < Minitest::Test
 
   def test_a_field_no_shape_file_has_is_refused
     assert_equal 'not a rowshape file: the file has a field "note" that no shape file has', refusal {
-      Rowshape::ShapeFile.parse(%q({"version":7,"scan":{"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{},"note":"Mei"}))
+      Rowshape::ShapeFile.parse(%q({"version":8,"scan":{"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{},"note":"Mei"}))
     }
     assert_equal 'not a rowshape file: table members shape 1 has a field "row" that no shape file has', refusal {
       members(%q({"count":1,"features":[["plan","nil"],["preferences","nil"]],"row":{"plan":"Mei"}}))

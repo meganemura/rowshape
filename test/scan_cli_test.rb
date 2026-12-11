@@ -89,7 +89,7 @@ class ScanCLITest < Minitest::Test
     assert_equal [<<~TEXT, 1], [out, status]
       wrote #{path("all.json")}
       cards rows=6 shapes=5
-      holds rows=7 shapes=6
+      holds rows=7 shapes=7
       items rows=5 shapes=5
       legacy_fines rows=2 shapes=2
       loans rows=7 shapes=7

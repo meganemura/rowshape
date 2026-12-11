@@ -12,7 +12,7 @@ class ShapeFileTest < Minitest::Test
     census = Rowshape::Census.new(table:, counts: {shape(%w[renewals in], ["title", "len 2+ [ascii]"]) => 12, shape(%w[renewals <min], ["title", "len 1 [ja]"]) => 2}, sample: 10, constraints:)
     assert_equal <<~JSON, Rowshape::ShapeFile.new(tables: {"loans" => census}, unread: {"holds" => "ActiveRecord::StatementInvalid"}).to_json
       {
-        "version": 7,
+        "version": 8,
         "scan": {"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},
         "tables": {
           "holds": {
@@ -43,12 +43,12 @@ class ShapeFileTest < Minitest::Test
   end
 
   def test_a_file_of_another_kind_is_refused
-    assert_equal "not a rowshape file: version 6, expected 7", assert_raises(Rowshape::Error) { Rowshape::ShapeFile.parse(%q({"version":6})) }.message
+    assert_equal "not a rowshape file: version 6, expected 8", assert_raises(Rowshape::Error) { Rowshape::ShapeFile.parse(%q({"version":6})) }.message
     assert_equal 'not a rowshape file: table t column a has an unknown kind "money"', assert_raises(Rowshape::Error) {
-      Rowshape::ShapeFile.parse(%q({"version":7,"scan":{"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{"t":{"columns":[{"name":"a","kind":"money","min":null,"max":null,"max_length":null,"listed":null,"keys":false}],"children":[],"parents":[],"constraints":[],"shapes":[]}}}))
+      Rowshape::ShapeFile.parse(%q({"version":8,"scan":{"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{"t":{"columns":[{"name":"a","kind":"money","min":null,"max":null,"max_length":null,"listed":null,"keys":false}],"children":[],"parents":[],"constraints":[],"shapes":[]}}}))
     }.message
     assert_equal "not a rowshape file: table t column a has no keys", assert_raises(Rowshape::Error) {
-      Rowshape::ShapeFile.parse(%q({"version":7,"scan":{"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{"t":{"columns":[{"name":"a","kind":"string","min":null,"max":null,"max_length":null,"listed":null}],"children":[],"parents":[],"constraints":[],"shapes":[]}}}))
+      Rowshape::ShapeFile.parse(%q({"version":8,"scan":{"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},"tables":{"t":{"columns":[{"name":"a","kind":"string","min":null,"max":null,"max_length":null,"listed":null}],"children":[],"parents":[],"constraints":[],"shapes":[]}}}))
     }.message
   end
 end

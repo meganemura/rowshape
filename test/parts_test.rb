@@ -50,7 +50,7 @@ class PartsTest < Minitest::Test
 
   # The key is what tells rows apart, so it is no column of a shape.
   def test_every_column_of_the_key_is_left_out
-    assert_equal %w[member_id holder kind], Rowshape::Source::ActiveRecord.table(Card).columns.map(&:name)
+    assert_equal %w[member_id holder kind canceled_at], Rowshape::Source::ActiveRecord.table(Card).columns.map(&:name)
     assert_equal %w[placed_at card_number], Rowshape::Source::ActiveRecord.table(Hold).columns.map(&:name)
   end
 
@@ -197,7 +197,7 @@ class PartsTest < Minitest::Test
       assert_equal "loans differs: parent member columns plan, status in #{loans}, plan, status, deleted_at in #{deleted}",
         assert_raises(Rowshape::Error) { Rowshape.merge([loans, deleted]) }.message
       old = File.join(dir, "old.json").tap { File.write(_1, %({"version":1,"tables":{}})) }
-      assert_equal "#{old}: not a rowshape file: version 1, expected 7", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
+      assert_equal "#{old}: not a rowshape file: version 1, expected 8", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
       error = assert_raises(Rowshape::Error) { Rowshape.scan([Member]).table("members") + Rowshape.scan([Member], keys: ["members.preferences"]).table("members") }
       assert_equal "members differs: column preferences keys false in one, true in the other", error.message
       census = Rowshape.load(loans).table("loans")

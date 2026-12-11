@@ -162,7 +162,7 @@ Expected -1.000011574074074 to be >= 0.
 
 The failure shrank to one loan, so the member is the first shape that has exactly one, here the member whose name an older version let be empty. The loan is the simplest shape that still fails. Its `parents=` says that its member in production was closed; this test puts each loan under the member it drew, because the member is the row it asks about. The report names each drawn value after the local variable it goes into, here `row` and `loan`, so draw a value into a variable of its own: hegeltest names one drawn inside an expression `draw`. The rollback keeps each test case's rows out of the next one. A census works out its cover once and keeps it, so `Rowshape::Hegel.rows` costs little inside `Hegel.test` too, as in the first example.
 
-A drawn row has `row.parents` too: through each `belongs_to` its table reads, the parent to plant first, as `{"member" => {"plan" => "basic", "status" => "closed"}}`, each state column of the parent drawn inside its class, or why the row has none: `"missing"`, `"n/a"`, or `"unknown type"`. A parent is no column, so the row leaves it out. Say the app shows each loan with its borrower's name, `def borrower = member.name`. This test plants each loan's member first, a drawn member with the loan's member state put in, or, for a missing member, plants the loan with a key no row has:
+A drawn row has `row.parents` too: through each `belongs_to` its table reads, the parent to plant first, as `{"member" => {"plan" => "basic", "status" => "closed"}}`, each state column of the parent drawn inside its class, or why the row has none: `"missing"`, `"n/a"`, or `"unknown type"`. A parent whose row is there and that the code's read of the association does not find is a `Rowshape::Parent::Hidden`, whose `state` holds its state columns. A parent is no column, so the row leaves it out. Say the app shows each loan with its borrower's name, `def borrower = member.name`. This test plants each loan's member first, a drawn member with the loan's member state put in, or, for a missing member, plants the loan with a key no row has:
 
 ```ruby
 require "minitest/autorun"
@@ -284,7 +284,7 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 
 ### What a row's parent is
 
-For each `belongs_to` of the model, a shape holds a feature `<association> parent`: `n/a` when the foreign key is `nil`, `present` when it names a row, and `missing` when it names none. For a polymorphic `belongs_to`, a type that names no model of the app is `unknown type`. The type is the row's text, so the class never holds it.
+For each `belongs_to` of the model, a shape holds a feature `<association> parent`: `n/a` when the foreign key is `nil`, `present` when it names a row the code reads through the association, `hidden` when it names a row that the parent model's default scope or the association's own scope leaves out, so the code reads `nil` where the copy holds a row, and `missing` when it names no row at all. For a polymorphic `belongs_to`, a type that names no model of the app is `unknown type`. The type is the row's text, so the class never holds it.
 
 Each state column of the parent adds a feature `<association>.<column>` with the class the parent's own scan gives that column, such as `member.status =closed`, or `n/a` when the row has no parent. The state columns are the parent's columns whose values the code lists, and its booleans. Name any other column with `--parents TABLE.ASSOCIATION.COLUMN`, or `parent_columns:` in Ruby, such as the time a soft delete sets: `--parents loans.member.deleted_at`. A name that is no column of a parent is refused before any row is read. A polymorphic parent has no state columns, because its parents are rows of more than one table.
 
@@ -294,16 +294,18 @@ With `--parents loans.member.deleted_at` on both scans of the library app, the c
 loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
 ```
 
-The scan finds the parents of each batch of rows with one query per association, never one per row: for a polymorphic association, one per type the batch names. It reads the parent table as it reads any table, without the default scope, so a parent that a soft delete hides is `present`. It keeps the association's own scope but its order, so a parent the scope hides is `missing`, as the association reads it. A scope that takes the owner and a foreign key of more than one column are not followed. `parents: false` and `--no-parents` read no parent and run none of those queries.
+The scan finds the parents of each batch of rows with one query per association, never one per row: for a polymorphic association, one per type the batch names. It reads the parent table as it reads any table, with no scope, so it finds every row the key names. Where the parent model has a default scope, or the association a scope of its own, one more query per association and batch asks which of those rows the association's read finds, under the default scope and then the association's scope, without their order; a row it does not find is `hidden`, such as a parent a soft delete hides. A parent with neither scope costs no second query. A scope that takes the owner and a foreign key of more than one column are not followed. `parents: false` and `--no-parents` read no parent and run none of those queries.
 
-A parent is found by the column its `belongs_to` names, of whatever type, so a hold finds its card by the card's number, a key of text. A parent in a table of several classes is found whatever its class, and its type column is one of its state columns, as any column whose values the code lists is: a hold on an item of a class the code no longer has is `item.type not listed`. An encrypted column of the parent is never a state column, even where the code lists its values, because the scan reads it only as there or not; named with `--parents`, it is `nil` or `set`. On the catalog of the library app, the holds of the copy show three features that the holds of the tests lack:
+A parent is found by the column its `belongs_to` names, of whatever type, so a hold finds its card by the card's number, a key of text. A parent in a table of several classes is found whatever its class, and its type column is one of its state columns, as any column whose values the code lists is: a hold on an item of a class the code no longer has is `item.type not listed`. An encrypted column of the parent is never a state column, even where the code lists its values, because the scan reads it only as there or not; named with `--parents`, it is `nil` or `set`. On the catalog of the library app, the holds of the copy show four features that the holds of the tests lack:
 
 ```
+holds feature card parent hidden rows=1
 holds feature card parent missing rows=1
 holds feature item.type not listed rows=1
 holds feature member.plan not listed rows=1
 holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"active"},"item":{"type":"a"},"card":{}}
 holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"closed"},"item":{"type":"Disc"},"card":"missing"}
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"plus","status":"active"},"item":{"type":"Book"},"card":{"hidden":{}}}
 holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"a","status":"active"},"item":{"type":"Book"},"card":{}}
 ```
 
@@ -313,7 +315,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 ```json
 {
-  "version": 7,
+  "version": 8,
   "scan": {"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},
   "tables": {
     "members": {
@@ -357,7 +359,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 - `constraints` names the rules a row can break that its shape does not hold, each with the number of rows that break it. A scan counts none, so its file holds an empty list.
 - Tables and shapes are sorted, one column, parent, or shape per line, so the diff of two scans reads line by line.
-- `version` changes with the layout or the meaning of a class. Every command that reads a file refuses one of another version with its path, `old.json: not a rowshape file: version 6, expected 7`, and a file that is not there with `no file nothing.json`. Scan again.
+- `version` changes with the layout or the meaning of a class. Every command that reads a file refuses one of another version with its path, `old.json: not a rowshape file: version 7, expected 8`, and a file that is not there with `no file nothing.json`. Scan again.
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
 
@@ -411,7 +413,7 @@ A name that names nothing is refused before any row is read, because a misspelt 
 $ rowshape scan --all --table legacy_fines --except reviews --except visits --except cards.holder --out prod.json
 wrote prod.json
 cards rows=6 shapes=5
-holds rows=7 shapes=6
+holds rows=7 shapes=7
 items rows=5 shapes=5
 legacy_fines rows=2 shapes=2
 loans rows=7 shapes=7
@@ -798,7 +800,7 @@ reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
 visits: Rowshape::Error: visits has no primary key, and a scan pages by it
 wrote prod.json
 cards rows=6 shapes=5
-holds rows=7 shapes=6
+holds rows=7 shapes=7
 items rows=5 shapes=5
 legacy_fines rows=2 shapes=2
 loans rows=7 shapes=7
@@ -963,7 +965,7 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 - A child count says how many children a row has, not what they hold. Draw the children from their own table's shapes, as above.
 - A parent is its state columns and nothing more: not its other columns, and not its own parent.
 - The recorder reads the rows a test leaves as it ends. A row a test makes and deletes, or changes and changes back, is not recorded.
-- A parent that a default scope hides is `present`, and the rule leaves out the error a required `belongs_to` gives where the code reads no parent, as it leaves out every error that reads another row. Name the column of the scope, such as `--parents subscriptions.account.deleted_at`, to see those rows.
+- A parent that a default scope hides is `hidden`, but the rule leaves out the error a required `belongs_to` gives on it, as it leaves out every error that reads another row. A default scope that reads the request, such as the current tenant, is read in the scan's process, where no request is set: if it then hides every row, every parent through it is `hidden`.
 - `--from` and `--to` bound every table at the same keys, so the parts of `--all` are as uneven as the tables' keys. On the billing stand-in in `bench/billing/`, the first of four parts read every table but `line_items`, and a quarter of those, in 710 seconds, where each other part took 245. Scan the largest table in ranges of its own, and the other tables as one more part.
 - No license is chosen yet.
 

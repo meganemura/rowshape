@@ -121,8 +121,10 @@ class Account < ActiveRecord::Base
 end
 
 # Belongs_to of each kind, on the loans table: a parent is found with
-# one query per association and batch, without the parent's default
-# scope, and with an association's own scope but its order.
+# one query per association and batch, with no scope, and one that the
+# parent's default scope or the association's own scope leaves out is
+# hidden, which one more query per such association and batch asks,
+# without the scope's order. A key that names no row is missing.
 class Slip < ActiveRecord::Base
   self.table_name = "loans"
   belongs_to :account, foreign_key: "member_id"
@@ -134,12 +136,15 @@ def test_a_row_finds_its_parents_with_one_query_per_association_and_batch
   Library.legacy!
   assert_equal %w[account active_account], Rowshape::Source::ActiveRecord.table(Slip).parents.map(&:name)
   queries = []
-  finding = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << payload[:sql] if payload[:name] == "Rowshape parents" }
+  finding = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << [payload[:name], payload[:sql]] if payload[:name].to_s.start_with?("Rowshape parents") }
   census = Rowshape.scan([Slip], rule: false, parent_columns: ["loans.account.deleted_at"]).table("loans")
   parents = census.counts.each_with_object(Hash.new(0)) { |(shape, count), sums| sums[shape.to_h.values_at("account parent", "account.deleted_at", "active_account parent")] += count }
-  assert_equal({%w[present nil present] => 4, %w[present set missing] => 2, %w[missing n/a missing] => 1}, parents)
-  assert_equal 2, queries.size
-  assert queries.none? { _1.include?("ORDER BY") }, queries.join("\n")
+  assert_equal({%w[present nil present] => 4, %w[hidden set hidden] => 2, %w[missing n/a missing] => 1}, parents)
+  assert_equal ["Rowshape parents", "Rowshape parents", "Rowshape parents seen", "Rowshape parents seen"], queries.map(&:first).sort
+  assert queries.none? { _1.last.include?("ORDER BY") }, queries.map(&:last).join("\n")
+  queries.clear
+  Rowshape.scan([Loan], rule: false)
+  assert_equal ["Rowshape parents"], queries.map(&:first), "a parent with no scope is asked for once"
 ensure
   ActiveSupport::Notifications.unsubscribe(finding) if finding
 end

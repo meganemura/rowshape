@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "scan": {"columns":true,"rule":true,"children":true,"parents":true,"counts":"banded"},
   "tables": {
     "loans": {

@@ -65,14 +65,17 @@ class CatalogTest < Minitest::Test
   # A hold, keyed by two columns, reads each of its parents. An item is
   # found whatever its class, and its type is a state as any listed
   # column is, so the hold of an item of a class the code lacks is a
-  # shape of its own. A card is found by its number, a key of text, and a
-  # hold whose card is gone has it missing. The card's kind is encrypted,
-  # so it is no state, though the code lists the kinds, and named, it is
-  # only there or not.
+  # shape of its own. A card is found by its number, a key of text: a
+  # hold whose card is gone has it missing, and one whose card was
+  # canceled has it hidden, since Card's default scope leaves the card
+  # out of hold.card. The card's kind is encrypted, so it is no state,
+  # though the code lists the kinds, and named, it is only there or not,
+  # a hidden card's too.
   def test_a_hold_reads_its_parents_whatever_their_key_or_class
     parents = Rowshape::Source::ActiveRecord.table(Hold).parents
     assert_equal [%w[member member_id plan status], %w[item item_id type], %w[card card_number]], parents.map { [_1.name, _1.foreign_key, *_1.columns.map(&:name)] }
     assert_equal [
+      ["present", "=Book", "hidden"],
       ["present", "=Book", "present"],
       ["present", "=Disc", "missing"],
       ["present", "nil", "present"],
@@ -80,7 +83,7 @@ class CatalogTest < Minitest::Test
     ], shapes(Hold, "holds").map { _1.values_at("item parent", "item.type", "card parent") }.uniq.sort
     named = Rowshape.scan([Hold], parent_columns: ["holds.card.kind"]).table("holds")
     assert_equal [:other, nil], named.table.parents.fetch(2).columns.map { [_1.kind, _1.listed] }.fetch(0)
-    assert_equal [%w[missing n/a], %w[present nil], %w[present set]], named.counts.keys.map { _1.to_h.values_at("card parent", "card.kind") }.uniq.sort
+    assert_equal [%w[hidden nil], %w[missing n/a], %w[present set]], named.counts.keys.map { _1.to_h.values_at("card parent", "card.kind") }.uniq.sort
   end
 
   # The skill's way with a hold on an item of a class the code lacks:
@@ -101,6 +104,28 @@ class CatalogTest < Minitest::Test
     card = Rowshape.plant(Card, least.("cards").merge(parents.fetch("card"), "member_id" => member.id, "number" => "T-1"))
     Rowshape.plant(Hold, holds.row(shape).merge("member_id" => member.id, "item_id" => item.id, "card_number" => card.id))
     assert_equal ["a", [shape]], [item["type"], Rowshape.scan([Hold]).table("holds").counts.keys]
+  end
+
+  # The skill's way with a hold whose card the code cannot see: the line
+  # says the card is hidden and holds no column of the scope, so the test
+  # plants the card from its table's smallest row with the line's state
+  # put in and sets what Card's default scope reads, then the hold on it.
+  # The code reads no card, and the hold reads back as its shape.
+  def test_a_hold_on_a_hidden_card_plants_the_card_and_hides_it
+    prod = Rowshape.scan([Member, Item, Card, Hold])
+    holds = prod.table("holds")
+    shape = holds.counts.keys.find { _1.to_h["card parent"] == "hidden" }
+    parents = holds.parents(shape)
+    assert_equal Rowshape::Parent::Hidden.new(state: {}), parents.fetch("card")
+    assert_equal %({"member":{"plan":"plus","status":"active"},"item":{"type":"Book"},"card":{"hidden":{}}}), Rowshape.json(parents)
+    least = ->(table) { prod.table(table).smallest_rows.values.first }
+    Hold.delete_all
+    member = Rowshape.plant(Member, least.("members").merge(parents.fetch("member")))
+    item = Rowshape.plant(Item, least.("items").merge(parents.fetch("item")))
+    card = Rowshape.plant(Card, least.("cards").merge(parents.fetch("card").state, "member_id" => member.id, "number" => "T-1", "canceled_at" => Time.current))
+    hold = Rowshape.plant(Hold, holds.row(shape).merge("member_id" => member.id, "item_id" => item.id, "card_number" => card.id))
+    assert_nil Hold.find(hold.id).card
+    assert_equal [shape], Rowshape.scan([Hold]).table("holds").counts.keys
   end
 
   # A pickup names its hold by both columns of the hold's key. One query

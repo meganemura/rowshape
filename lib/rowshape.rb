@@ -425,7 +425,8 @@ module Rowshape
   # A row as one line of JSON. A time is written in ISO 8601, which a
   # database and Time.iso8601 both read back. JSON cannot hold a string
   # that is not UTF-8, so such a string is written as Ruby writes its bytes.
-  # The values of a parent are a Hash inside the row's, so it goes in too.
+  # The values of a parent are a Hash inside the row's, so it goes in too,
+  # and a hidden parent's are {"hidden":{...}}, so a reader tells it apart.
   # @rbs row: Hash[String, untyped]
   # @rbs return: String
   def self.json(row) = JSON.generate(plain(row))
@@ -435,6 +436,7 @@ module Rowshape
   def self.plain(value)
     case value
     when ::Hash then value.transform_values { plain(_1) }
+    when Parent::Hidden then {"hidden" => plain(value.state)}
     when ::Time then value.utc.iso8601
     when String then value.valid_encoding? ? value : value.inspect[1...-1]
     else value
