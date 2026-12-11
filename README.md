@@ -355,12 +355,38 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
 
+### Leave a table or a column out
+
+A class says less than a value, but it still says something: the length of a name, or the scripts a column of free text is written in. `--except NAME` keeps a table, a column, or a feature out of the file. It takes a table, `members`; a column, `members.name`; an association, `members.loans` for a child count or `loans.member` for a parent; or a parent's state column, `loans.member.plan`. What it names is in no shape, and its name is not in the file. A feature that reads it goes with it: a time's orders with the other times, a parent whose foreign key, type column, or table is left out, a child count whose child table or foreign key is left out, and the rule's errors on the column. The validations still run, but a row whose only error is on a column left out is `ok`.
+
+```
+$ rowshape scan Member Loan --except members.name --except loans.member.plan --out prod.json
+wrote prod.json
+loans rows=7 shapes=7
+members rows=6 shapes=6
+```
+
+A name that names nothing is refused before any row is read, because a misspelt name would leave the column in: `no table, column, or association members.nmae to leave out of members, loans`. A table left out is not read at all, so with `--all` it can also be a table the copy lacks or cannot read:
+
+```
+$ rowshape scan --all --table legacy_fines --except reviews --except visits --except cards.holder --out prod.json
+wrote prod.json
+cards rows=6 shapes=5
+holds rows=7 shapes=6
+items rows=5 shapes=5
+legacy_fines rows=2 shapes=2
+loans rows=7 shapes=7
+members rows=6 shapes=6
+```
+
+The file does not say what was left out, because that would put the names in it. Parts that left out other names do not merge, and a place kept by such a scan is refused, by the columns that differ. A row built from the file has no value for a column left out: give it one in the test when the column is `NOT NULL` with no default, or `Rowshape.plant` stops at the database's `NotNullViolation`. [docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) records why each feature that reads a name goes with it.
+
 ## Other commands
 
 ```
 usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
-                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--counts hidden] [--progress]
-                     [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
+                     [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -485,6 +511,7 @@ file = Rowshape.scan([Member, Loan])   # in the app, against the copy
 file.write("prod.json")
 file.scan                              # the switches it ran with: rule, children, parents, counts
 Rowshape.scan([Member, Loan], counts: :hidden)   # every count written as 1
+Rowshape.scan([Member, Loan], except: ["members.name", "loans.member.plan"])   # in no shape, and not named in the file
 Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state column the code does not list; parents: false reads no parent
 
 every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })

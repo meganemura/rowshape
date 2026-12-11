@@ -91,21 +91,46 @@ module Rowshape
       # created_at and updated_at stay: a time's order with them is a
       # shape (returned before created), and a row built without them
       # would take the clock's time when a test writes it.
+      #
+      # +except+ names what the person leaves out, as "table", "table.column",
+      # "table.association", or "table.association.column". A feature that
+      # reads anything left out is left out with it, so no class of it is in
+      # the file and no name of it either: a column's orders with other
+      # times; a parent whose foreign key or type column, or whose table, is
+      # left out; a child count whose association, child table, or child's
+      # foreign key is; and a parent's state column, by its own name or by
+      # its column in the parent's table.
       # @rbs model: untyped
       # @rbs keys: Array[String]
       # @rbs children: bool
       # @rbs parents: bool
       # @rbs parent_columns: Array[String]
+      # @rbs except: Array[String]
       # @rbs return: Table
-      def self.table(model, keys: [], children: true, parents: true, parent_columns: [])
+      def self.table(model, keys: [], children: true, parents: true, parent_columns: [], except: [])
+        name = model.table_name
         references = model.reflect_on_all_associations(:belongs_to).map { _1.foreign_key.to_s }
         key = key(model)
-        columns = model.columns.reject { key.include?(_1.name) }
+        columns = model.columns.reject { key.include?(_1.name) || except.include?("#{name}.#{_1.name}") }
         Table.new(
-          name: model.table_name, columns: columns.map { column(model, _1, references, keys) },
-          children: children ? counted(model).map { _1.name.to_s } : [],
-          parents: parents ? parents(model, keys, parent_columns) : []
+          name:, columns: columns.map { column(model, _1, references, keys) },
+          children: children ? counted(model).reject { child_left_out?(model, _1, except) }.map { _1.name.to_s } : [],
+          parents: parents ? parents(model, keys, parent_columns, except) : []
         )
+      end
+
+      # Whether +except+ leaves out the children of +reflection+: by the
+      # association, by the child table, or by the child's foreign key,
+      # which a count of them reads.
+      # @rbs model: untyped
+      # @rbs reflection: untyped
+      # @rbs except: Array[String]
+      # @rbs return: bool
+      def self.child_left_out?(model, reflection, except)
+        return false if except.empty?
+
+        child = reflection.klass.table_name
+        ["#{model.table_name}.#{reflection.name}", child, *Array(reflection.foreign_key).map { "#{child}.#{_1}" }].intersect?(except)
       end
 
       # The parent of each belongs_to a row reads. A parent's state columns
@@ -113,22 +138,58 @@ module Rowshape
       # booleans, and the ones +named+ names as "table.association.column",
       # each declared as the parent's own scan declares it, so a state has
       # the class the parent's own shapes give it. A polymorphic parent is a
-      # row of one table or another, so it has no state columns.
+      # row of one table or another, so it has no state columns. A parent
+      # that +except+ leaves out, by its association, its foreign key or
+      # type column, or its table, is not read; nor is a state column it
+      # leaves out (Source::ActiveRecord.table).
       # @rbs model: untyped
       # @rbs keys: Array[String]
       # @rbs named: Array[String]
+      # @rbs except: Array[String]
       # @rbs return: Array[Parent]
-      def self.parents(model, keys, named)
-        followed(model).map do |reflection|
+      def self.parents(model, keys, named, except = [])
+        followed(model).filter_map do |reflection|
           name = reflection.name.to_s
           foreign_key = reflection.foreign_key.to_s
-          next Parent.new(name:, foreign_key:, foreign_type: reflection.foreign_type.to_s, columns: []) if reflection.polymorphic?
+          prefix = "#{model.table_name}.#{name}"
+          reads = [prefix, "#{model.table_name}.#{foreign_key}"]
+          if reflection.polymorphic?
+            type = reflection.foreign_type.to_s
+            next if [*reads, "#{model.table_name}.#{type}"].intersect?(except)
 
-          prefix = "#{model.table_name}.#{name}."
-          wanted = named.filter_map { _1.delete_prefix(prefix) if _1.start_with?(prefix) }
-          columns = table(reflection.klass, keys:, children: false, parents: false).columns
+            next Parent.new(name:, foreign_key:, foreign_type: type, columns: [])
+          end
+          next if [*reads, reflection.klass.table_name].intersect?(except)
+
+          wanted = named.filter_map { _1.delete_prefix("#{prefix}.") if _1.start_with?("#{prefix}.") }
+          columns = table(reflection.klass, keys:, children: false, parents: false, except:).columns.reject { except.include?("#{prefix}.#{_1.name}") }
           Parent.new(name:, foreign_key:, foreign_type: nil, columns: columns.select { _1.listed || _1.kind == :boolean || wanted.include?(_1.name) })
         end
+      end
+
+      # Every name of +model+ that a person can leave out, as
+      # Source::ActiveRecord.table reads them: its table, each column, each
+      # association, and, for each association that is not polymorphic, the
+      # table at its other end and that table's columns, and for a
+      # belongs_to each column as "table.association.column". A name of a
+      # column that the scan does not read, such as one that is no state of
+      # a parent, is no mistake, only no change.
+      # @rbs model: untyped
+      # @rbs return: Array[String]
+      def self.names(model)
+        name = model.table_name
+        reflections = model.reflect_on_all_associations
+        others = reflections.reject(&:polymorphic?).flat_map do |reflection|
+          klass = reflection.klass
+          other = klass.table_name
+          states = reflection.macro == :belongs_to ? klass.columns.map { "#{name}.#{reflection.name}.#{_1.name}" } : [] #: Array[String]
+          [other, *klass.columns.map { "#{other}.#{_1.name}" }, *states]
+        rescue StandardError
+          # An association whose class or table the code or the copy
+          # lacks offers no names; the scan names its error.
+          [] #: Array[String]
+        end
+        [name, *model.columns.map { "#{name}.#{_1.name}" }, *reflections.map { "#{name}.#{_1.name}" }, *others]
       end
 
       # The belongs_to associations whose parents a row reads. One query per

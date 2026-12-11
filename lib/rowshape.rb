@@ -72,6 +72,14 @@ module Rowshape
   # counts: :hidden writes every count as 1, so the file says which shapes
   # the copy holds and not how many rows hold each.
   #
+  # except names what the person leaves out of the file: a table, a
+  # column as "table.column", a child count or a parent as
+  # "table.association", and a parent's state column as
+  # "table.association.column". What is left out is in no shape, and its
+  # name is not in the file; a feature that reads it is left out with it
+  # (Source::ActiveRecord.table). A name that names nothing is refused
+  # before any row is read: a misspelt name would leave the column in.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -91,9 +99,10 @@ module Rowshape
   # @rbs checkpoint: Checkpoint?
   # @rbs pause: Float
   # @rbs counts: :banded | :hidden
+  # @rbs except: Array[String]
   # @rbs return: ShapeFile
   def self.scan(models, rule: true, keys: [], children: true, parents: true, parent_columns: [], progress: nil, from: nil, to: nil, sample: nil,
-    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0, counts: :banded)
+    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0, counts: :banded, except: [])
     switches = Scan.new(rule:, children:, parents:, counts:)
     part = Part.new(from:, to:, sample:)
     plain = tables.map { Source::ActiveRecord.anonymous(_1) }
@@ -103,7 +112,7 @@ module Rowshape
       report.call(name, error)
       unread[name] = String(error.class.name)
     end
-    built = tables(models + plain, keys:, children:, parents:, parent_columns:, failed: note)
+    built = tables(models + plain, keys:, children:, parents:, parent_columns:, except:, failed: note)
     built.each_key { Source::ActiveRecord.key_bounds(_1, part) } if part.ranged?
     read = {} #: Hash[String, Census]
     built.each do |model, table|
@@ -162,37 +171,59 @@ module Rowshape
     Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample: part.sample)
   end
 
-  # The table of each model, one model per table, the first. A name in
-  # keys that is no JSON column of these tables, or one in parent_columns
-  # that is no column of a parent they read, is refused before any row is
-  # read: a misspelt name would otherwise scan for hours and keep nothing
-  # of it. A model whose table cannot be read, such as one with no key or
-  # no table, or a parent whose table cannot be, goes to failed, which
-  # raises by default, and a name of its table is not refused.
+  # The table of each model, one model per table, the first, but the
+  # tables except names. A name in keys that is no JSON column of these
+  # tables, one in parent_columns that is no column of a parent they read,
+  # or one in except that names nothing of them, is refused before any row
+  # is read: a misspelt name would otherwise scan for hours and keep
+  # nothing of it, or keep what the person meant to leave out. A model
+  # whose table cannot be read, such as one with no key or no table, or a
+  # parent whose table cannot be, goes to failed, which raises by default,
+  # and a name of its table is not refused.
+  #
+  # strict: false drops a name of keys or parent_columns that names
+  # nothing, where a file, not a person, gave the names: the scan of
+  # another code's copy, which the code of today need not have.
   # @rbs models: Array[untyped]
   # @rbs keys: Array[String]
   # @rbs children: bool
   # @rbs parents: bool
   # @rbs parent_columns: Array[String]
+  # @rbs except: Array[String]
+  # @rbs strict: bool
   # @rbs failed: ^(String, StandardError) -> void
   # @rbs return: Hash[untyped, Table]
-  def self.tables(models, keys: [], children: true, parents: true, parent_columns: [], failed: ->(_, error) { raise error })
+  def self.tables(models, keys: [], children: true, parents: true, parent_columns: [], except: [], strict: true, failed: ->(_, error) { raise error })
     tables = {} #: Hash[untyped, Table]
-    unread = [] #: Array[String]
+    unreached = [] #: Array[String]
+    offered = [] #: Array[String]
     models.uniq(&:table_name).each do |model|
-      tables[model] = Source::ActiveRecord.table(model, keys:, children:, parents:, parent_columns:)
+      # A table left out is not read at all, so one the copy lacks is no
+      # error, and a name inside it leaves out nothing more.
+      if except.include?(model.table_name)
+        unreached << model.table_name
+        next
+      end
+      offered.concat(Source::ActiveRecord.names(model)) unless except.empty?
+      tables[model] = Source::ActiveRecord.table(model, keys:, children:, parents:, parent_columns:, except:)
     rescue StandardError => e
       failed.call(model.table_name, e)
-      unread << model.table_name
+      unreached << model.table_name
     end
     names = tables.values.map(&:name).join(", ")
-    kept = tables.values.flat_map { |table| table.columns.select(&:keys).map { "#{table.name}.#{_1.name}" } }
-    unknown = keys - kept - keys.select { unread.include?(_1.rpartition(".").first) }
-    raise Error, "no JSON column #{unknown.join(", ")} in #{names}" unless unknown.empty?
+    within = ->(name) { unreached.any? { name == _1 || name.start_with?("#{_1}.") } }
+    unknown = except - offered - except.select(&within)
+    raise Error, "no table, column, or association #{unknown.join(", ")} to leave out of #{names}" unless unknown.empty?
 
+    kept = tables.values.flat_map { |table| table.columns.select(&:keys).map { "#{table.name}.#{_1.name}" } }
+    unknown = keys - kept - keys.select(&within)
+    raise Error, "no JSON column #{unknown.join(", ")} in #{names}" if strict && !unknown.empty?
+
+    keyed = keys - unknown
+    tables = tables.to_h { |model, table| [model, Source::ActiveRecord.table(model, keys: keyed, children:, parents:, parent_columns:, except:)] } if keyed != keys
     read = tables.values.flat_map { |table| table.parents.flat_map { |parent| parent.columns.map { "#{table.name}.#{parent.name}.#{_1.name}" } } }
-    unknown = parent_columns - read - parent_columns.select { |name| unread.any? { name.start_with?("#{_1}.") } }
-    raise Error, "no parent column #{unknown.join(", ")} in the parents of #{names}" unless unknown.empty?
+    unknown = parent_columns - read - parent_columns.select(&within)
+    raise Error, "no parent column #{unknown.join(", ")} in the parents of #{names}" if strict && !unknown.empty?
 
     tables
   end

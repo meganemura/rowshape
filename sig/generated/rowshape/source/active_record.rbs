@@ -79,25 +79,59 @@ module Rowshape
       # created_at and updated_at stay: a time's order with them is a
       # shape (returned before created), and a row built without them
       # would take the clock's time when a test writes it.
+      #
+      # +except+ names what the person leaves out, as "table", "table.column",
+      # "table.association", or "table.association.column". A feature that
+      # reads anything left out is left out with it, so no class of it is in
+      # the file and no name of it either: a column's orders with other
+      # times; a parent whose foreign key or type column, or whose table, is
+      # left out; a child count whose association, child table, or child's
+      # foreign key is; and a parent's state column, by its own name or by
+      # its column in the parent's table.
       # @rbs model: untyped
       # @rbs keys: Array[String]
       # @rbs children: bool
       # @rbs parents: bool
       # @rbs parent_columns: Array[String]
+      # @rbs except: Array[String]
       # @rbs return: Table
-      def self.table: (untyped model, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String]) -> Table
+      def self.table: (untyped model, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?except: Array[String]) -> Table
+
+      # Whether +except+ leaves out the children of +reflection+: by the
+      # association, by the child table, or by the child's foreign key,
+      # which a count of them reads.
+      # @rbs model: untyped
+      # @rbs reflection: untyped
+      # @rbs except: Array[String]
+      # @rbs return: bool
+      def self.child_left_out?: (untyped model, untyped reflection, Array[String] except) -> bool
 
       # The parent of each belongs_to a row reads. A parent's state columns
       # are the columns of its own table whose values the code lists, its
       # booleans, and the ones +named+ names as "table.association.column",
       # each declared as the parent's own scan declares it, so a state has
       # the class the parent's own shapes give it. A polymorphic parent is a
-      # row of one table or another, so it has no state columns.
+      # row of one table or another, so it has no state columns. A parent
+      # that +except+ leaves out, by its association, its foreign key or
+      # type column, or its table, is not read; nor is a state column it
+      # leaves out (Source::ActiveRecord.table).
       # @rbs model: untyped
       # @rbs keys: Array[String]
       # @rbs named: Array[String]
+      # @rbs except: Array[String]
       # @rbs return: Array[Parent]
-      def self.parents: (untyped model, Array[String] keys, Array[String] named) -> Array[Parent]
+      def self.parents: (untyped model, Array[String] keys, Array[String] named, ?Array[String] except) -> Array[Parent]
+
+      # Every name of +model+ that a person can leave out, as
+      # Source::ActiveRecord.table reads them: its table, each column, each
+      # association, and, for each association that is not polymorphic, the
+      # table at its other end and that table's columns, and for a
+      # belongs_to each column as "table.association.column". A name of a
+      # column that the scan does not read, such as one that is no state of
+      # a parent, is no mistake, only no change.
+      # @rbs model: untyped
+      # @rbs return: Array[String]
+      def self.names: (untyped model) -> Array[String]
 
       # The belongs_to associations whose parents a row reads. One query per
       # batch finds them, so an association that such a query cannot find is

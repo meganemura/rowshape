@@ -419,6 +419,17 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 - Each table's columns as the code declares them (kind, bounds, length limit, listed values), and each shape with its count. A count under 5 is written as 1, because a rare shape can point at one person. Where even a count of 5 or more may not leave the copy, scan with `--counts hidden`: every count is 1, and the file says which shapes the copy holds, not how many rows hold each. `gaps` then prints no `rows=`, so a report of a data fix says "rows hold" and no number; `absent` refuses such a file.
 - No value from the database, with two exceptions: the values of a string or integer column that an enum or an inclusion validator lists, which the code already holds, of the table's own columns and of a parent's state columns alike, and the top-level keys of a JSON column named with `--keys TABLE.COLUMN`.
 - `--keys` is opt-in, and the owner of the data decides it. In one app a JSON column's keys are names the code writes (`language`, `newsletter`); in another they are people's data, such as a map keyed by email. The file records the choice as the column's `"keys":true`.
+- `--except NAME` leaves out what the owner of the data names: a table, `members`; a column, `members.name`; an association, `members.loans` or `loans.member`; or a parent's state column, `loans.member.plan`. It is in no shape and its name is not in the file, and every feature that reads it goes with it: its orders with other times, a parent or a child count read through it, and the rule's errors on it. A name that names nothing stops the scan before any row is read, `no table, column, or association members.nmae to leave out of members, loans`. Scan the tests' side with the same `--except`. A row line from such a file has no value of the column, so give it one in the test when the column is `NOT NULL` with no default.
+
+```sh
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan Member Loan --except members.name --except loans.member.plan --out tmp/prod.json
+```
+
+```text
+wrote tmp/prod.json
+loans rows=7 shapes=7
+members rows=6 shapes=6
+```
 - The file from a company's database stays where that database's rules say. Read it before it leaves the machine that holds the copy, and commit it only when the owner of the data agrees. A `row` line holds no value from the database, so a test that holds one needs no shape file.
 - `rowshape results` prints each row's features with its id. Ids point at real rows, so its output stays on the machine that holds the copy.
 

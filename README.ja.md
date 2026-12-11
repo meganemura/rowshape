@@ -554,12 +554,54 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) に、このファイルを唯一の契約にした理由、値を分類にするのは列挙された列だけにした理由、覆う単位を形全体ではなくペアにした理由を書いています。
 
+### テーブルや列を外す
+
+分類は値より伝えることが少なくても、何も伝えないわけではありません。
+名前の長さや、自由に書く列がどの文字で書かれているかは伝わります。
+`--except NAME` を付けると、テーブルや列や特徴をファイルから外せます。
+取るのは、テーブル `members`、列 `members.name`、関連(子の数なら `members.loans`、親なら `loans.member`)、親の状態の列 `loans.member.plan` です。
+挙げたものはどの形にも入らず、その名前もファイルに書きません。
+それを読む特徴も一緒に外れます。
+ほかの時刻との前後、外部キーか型の列かテーブルが外れた親、子のテーブルか外部キーが外れた子の数、その列についてのルールのエラーです。
+バリデーションは走りますが、外した列だけにエラーがある行は `ok` になります。
+
+```
+$ rowshape scan Member Loan --except members.name --except loans.member.plan --out prod.json
+wrote prod.json
+loans rows=7 shapes=7
+members rows=6 shapes=6
+```
+
+何も指さない名前は、どの行も読む前に `no table, column, or association members.nmae to leave out of members, loans` と断ります。
+綴りを間違えた名前を通すと、外したつもりの列がファイルに残るからです。
+外したテーブルはまったく読まないので、`--all` ではコピーに無いテーブルや読めないテーブルも外せます。
+
+```
+$ rowshape scan --all --table legacy_fines --except reviews --except visits --except cards.holder --out prod.json
+wrote prod.json
+cards rows=6 shapes=5
+holds rows=7 shapes=6
+items rows=5 shapes=5
+legacy_fines rows=2 shapes=2
+loans rows=7 shapes=7
+members rows=6 shapes=6
+```
+
+何を外したかはファイルに書きません。
+書けば、その名前がファイルに入るからです。
+外した名前の違う部分は合わせられず、そういうスキャンが残した位置も断ります。
+どちらも、違う列を挙げて断ります。
+ファイルから作った行は、外した列の値を持ちません。
+その列が `NOT NULL` で既定値も無いときは、テストで値を与えてください。
+与えないと、`Rowshape.plant` はデータベースの `NotNullViolation` で止まります。
+特徴がそれを読むものと一緒に外れる理由は、[docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) に書いています。
+
 ## ほかのコマンド
 
 ```
 usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
-                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--counts hidden] [--progress]
-                     [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
+                     [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -797,6 +839,7 @@ file = Rowshape.scan([Member, Loan])   # in the app, against the copy
 file.write("prod.json")
 file.scan                              # the switches it ran with: rule, children, parents, counts
 Rowshape.scan([Member, Loan], counts: :hidden)   # every count written as 1
+Rowshape.scan([Member, Loan], except: ["members.name", "loans.member.plan"])   # in no shape, and not named in the file
 Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state column the code does not list; parents: false reads no parent
 
 every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })

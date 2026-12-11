@@ -11,8 +11,8 @@ module Rowshape
   module CLI
     USAGE = <<~TEXT #: String
       usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
-                           [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--counts hidden] [--progress]
-                           [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+                           [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--except NAME]... [--counts hidden]
+                           [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
              rowshape merge FILE... --out FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -47,6 +47,8 @@ module Rowshape
     # The progress goes to err, where a terminal shows it, or with
     # --progress, where a log keeps it. --all reads every model of the app
     # after the ones named, and --table a table the code has no model of.
+    # --except leaves a table, a column, an association, or a parent's
+    # state column out of the file, by name and by class (Rowshape.scan).
     # A table that cannot be read is said on err with its error, at once,
     # and named in the file and on out; the others are read and written,
     # and the command exits 1.
@@ -72,6 +74,7 @@ module Rowshape
       keys = values(args, "--keys")
       parent_columns = values(args, "--parents")
       tables = values(args, "--table")
+      except = values(args, "--except")
       path = value(args, "--out") or raise Usage
       from, to = %w[--from --to].map { |flag| value(args, flag)&.then { Integer(_1, 10, exception: false) || _1 } }
       sample = count(args, "--sample")
@@ -89,7 +92,7 @@ module Rowshape
       failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message.lines.first&.chomp}" }
       file = begin
         Rowshape.scan(models, rule:, keys:, children:, parents:, parent_columns:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:,
-          checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0, counts:)
+          checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0, counts:, except:)
       rescue Interrupt
         # A stop the person asked for: no backtrace, and the way on.
         err.puts(resume && checkpoint.exist? ? "stopped: run the same command to go on from #{checkpoint.path}" : "stopped")

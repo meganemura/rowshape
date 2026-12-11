@@ -19,6 +19,8 @@ module Rowshape
     # The progress goes to err, where a terminal shows it, or with
     # --progress, where a log keeps it. --all reads every model of the app
     # after the ones named, and --table a table the code has no model of.
+    # --except leaves a table, a column, an association, or a parent's
+    # state column out of the file, by name and by class (Rowshape.scan).
     # A table that cannot be read is said on err with its error, at once,
     # and named in the file and on out; the others are read and written,
     # and the command exits 1.

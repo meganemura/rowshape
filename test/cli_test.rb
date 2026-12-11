@@ -221,6 +221,19 @@ class CLITest < Minitest::Test
 
   # --progress takes the same scan and writes the same file. A line comes
   # only after a second, which a scan of the library app never reaches.
+  def test_scan_leaves_out_what_except_names
+    path = File.join(@dir, "except.json")
+    out, err, status = rowshape("scan", "Member", "Loan", "--except", "members.name", "--except", "loans.member.plan", "--out", path, database: @prod)
+    assert_equal ["wrote #{path}\nloans rows=7 shapes=7\nmembers rows=6 shapes=6\n", "", 0], [out, err, status]
+    file = Rowshape.load(path)
+    assert_nil file.table("members").table.column("name")
+    assert_equal ["status"], file.table("loans").table.parents.first.columns.map(&:name)
+    missing = File.join(@dir, "missing.json")
+    assert_equal ["", "no table, column, or association members.nmae to leave out of members, loans\n", 1],
+      rowshape("scan", "Member", "Loan", "--except", "members.nmae", "--out", missing, database: @prod)
+    refute_path_exists missing
+  end
+
   def test_scan_with_progress_writes_the_same_file
     path = File.join(@dir, "progress.json")
     out, err, status = rowshape("scan", "Member", "Loan", "--progress", "--out", path)
@@ -242,6 +255,7 @@ class CLITest < Minitest::Test
   def test_mistakes_are_named
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("gaps", "only-one.json")
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Member", "--out", "x.json", "--keys")
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Member", "--out", "x.json", "--except")
     assert_equal ["", "no model Patron\n", 1], rowshape("scan", "Patron", "--out", File.join(@dir, "x.json"))
     assert_equal ["", "no config/environment.rb in #{File.realpath(@dir)}; run rowshape in the root of the app\n", 1], rowshape("scan", "Member", "--out", "x.json", chdir: @dir)
     now, = scan("now.json", @now)
