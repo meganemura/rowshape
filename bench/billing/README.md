@@ -65,6 +65,52 @@ What `generate.rb` planted at `--scale 1 --seed 1`, counted afterwards by the qu
 
 The copy at `--scale 1` holds 9,969,106 line items, 1,049,471 invoices, 913,965 payments, and about 14.2 million rows in all, in 2.2 GB. `generate.rb` wrote it in 76 seconds.
 
+## The run
+
+`loop.rb` runs each step as processes of the `rowshape` command, keeps what each did in `state.json` in its folder, and prints a table per step. A step it was stopped in goes on where it was when the same command runs again, so a run longer than a session goes in pieces:
+
+```sh
+cd bench/billing
+ROWSHAPE_DATABASE_URL=postgres://postgres@127.0.0.1:5432 bundle exec ruby loop.rb --database billing_copy --dir ../tmp/billing --steps 1,2,3 --budget 540
+```
+
+The numbers below are one run on a shared machine: 4 CPUs of an Intel Xeon at 2.30 GHz, 16 GB of memory, Ruby 3.3.6, Postgres 16.16 on the same machine, the copy at `--scale 1 --seed 1`.
+
+### Step 1: the copy in four parts, and whole
+
+`scan --all` in four ranges of the key, laid end to end at a quarter of the largest `line_items.id`, run as four processes at once; `api_tokens`, whose key is a uuid, left out with `--except` and scanned apart; the second part stopped by Ctrl-C after 30 s and run again with the same command; then `merge`, beside one scan of the whole copy:
+
+| Command | Runs | Seconds | Peak MB | File kB | Checkpoint |
+| --- | ---: | ---: | ---: | ---: | --- |
+| scan part 1 | 1 | 710.5 | 310 | 22,758 | |
+| scan part 2 | 2 | 243.1 | 81 | 452 | stopped once, 98 kB kept |
+| scan part 3 | 1 | 249.9 | 82 | 442 | |
+| scan part 4 | 1 | 244.5 | 82 | 451 | |
+| scan `ApiToken` apart | 1 | 1.4 | 70 | 9 | |
+| merge | 1 | 5.2 | 382 | 22,888 | |
+| scan of the whole copy | 1 | 1589.0 | 304 | 22,888 | |
+
+The four parts at once took 710.5 s, and the merge 5.2 s: 716 s against 1589 s for one scan. The merged file holds the whole scan's 29 tables and the same 19,998 shapes; 193 of its counts are below the whole's, as counts written as 1 under 5 and added up must be, and none is above. Both name `disputes` as unread, the table the copy lacks.
+
+Rows per second of the whole scan, with the rule, the children, and the parents, for each table of more than 100,000 rows:
+
+| Table | Rows | Rows/s |
+| --- | ---: | ---: |
+| line_items | 9,961,000 | 9,279 |
+| invoices | 1,049,000 | 5,814 |
+| payments | 907,000 | 6,980 |
+| usage_records | 496,000 | 13,249 |
+| subscription_events | 295,000 | 19,215 |
+| audit_events | 293,000 | 19,003 |
+| memberships | 191,000 | 8,534 |
+| webhook_deliveries | 189,000 | 15,058 |
+| users | 142,000 | 8,342 |
+| subscriptions | 118,000 | 3,226 |
+
+The parts are not even. `--from` and `--to` bound the key of every table at the same numbers, and every key of every other table is below the first cut, 5,249,998, so the first part read all of them and a quarter of the line items: 710 s, where each other part took 245 s. Four ranges of `line_items` alone and one more part for the rest would end near 300 s.
+
+Each part, and the whole scan, kept its checkpoint beside its file: 6.0 MB beside the first part and the whole, 240 kB beside the others. A scan deletes the folder only when every table was read, and `disputes` never is. The folder holds exact counts and the last key read, so on a copy that lacks a table the code names, `--except` that table, or the folder stays beside the file.
+
 ## Findings
 
 Each finding of the run, with what was done about it. A fix in the gem is its own commit, with a test on the library app.
