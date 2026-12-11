@@ -535,12 +535,26 @@ module Rowshape
       # @rbs return: String
       def self.subject: (untyped model, untyped declaring, Part part) -> String
 
-      # The SQL that says a row of +model+'s table is one of +relation+'s,
-      # by its key.
+      # The SQL that says a row of +model+'s table is one of +relation+'s:
+      # the relation's own conditions on the row, where they read the
+      # row's table alone, and else its key among the relation's keys. A
+      # constraint's query asks it of each row it groups, and Postgres
+      # runs a key IN a subquery as a list it hashes only while the list
+      # fits its work_mem: on the billing stand-in, the million keys of a
+      # part of its invoices did not, each row scanned the list again, and
+      # the count of one unique index had not ended after ten minutes.
       # @rbs model: untyped
       # @rbs relation: untyped
       # @rbs return: String
       def self.among: (untyped model, untyped relation) -> String
+
+      # Whether +relation+ is rows of +model+'s table that its conditions
+      # alone choose: no join, no other source, no grouping or limit, so
+      # each condition reads a column of the row it is asked of.
+      # @rbs model: untyped
+      # @rbs relation: untyped
+      # @rbs return: bool
+      def self.own?: (untyped model, untyped relation) -> bool
 
       # The NOT NULLs, unique indexes, checks, and foreign keys of
       # +model+'s table that +schema+ declares and +copy+, the copy's

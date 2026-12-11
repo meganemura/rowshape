@@ -135,6 +135,13 @@ class VerdictsTest < Minitest::Test
       # With a part, each counts the rows of the part.
       part = Rowshape.verdicts([Member], schema: Library.config(schema), from: 4)
       assert_equal [["members unique name", 0, nil], ["members.preferences not null", 1, nil]], part.table("members").constraints.map { [_1.name, _1.broken, _1.reason] }
+      # A unique index counts the rows of the part among every row of the
+      # table: member 1 holds two items, and the part that holds member 1
+      # counts both.
+      held = [nil, 2].zip([2, nil]).map do |from, to|
+        Rowshape.verdicts([Hold], schema: Library.config(schema), from:, to:).table("holds").constraints.map { [_1.name, _1.broken] }
+      end
+      assert_equal [[["holds unique member_id", 2]], [["holds unique member_id", 0]]], held
       # A part of each rows file: a key of each row whose verdict is not ok.
       rows = File.join(dir, "prod.json.rows")
       writer = Rowshape::Verdicts::RowsFile.new(rows)

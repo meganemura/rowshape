@@ -855,15 +855,38 @@ module Rowshape
         relation.where_clause.empty? ? "1=1" : among(model, relation)
       end
 
-      # The SQL that says a row of +model+'s table is one of +relation+'s,
-      # by its key.
+      # The SQL that says a row of +model+'s table is one of +relation+'s:
+      # the relation's own conditions on the row, where they read the
+      # row's table alone, and else its key among the relation's keys. A
+      # constraint's query asks it of each row it groups, and Postgres
+      # runs a key IN a subquery as a list it hashes only while the list
+      # fits its work_mem: on the billing stand-in, the million keys of a
+      # part of its invoices did not, each row scanned the list again, and
+      # the count of one unique index had not ended after ten minutes.
       # @rbs model: untyped
       # @rbs relation: untyped
       # @rbs return: String
       def self.among(model, relation)
+        if own?(model, relation)
+          # In parentheses, as the callers join it to others with AND.
+          return "(#{model.with_connection { |connection| connection.unprepared_statement { connection.to_sql(relation.where_clause.ast) } }})"
+        end
+
         key = key(model)
         columns = model.with_connection { |connection| key.map { connection.quote_table_name("#{model.table_name}.#{_1}") } }
         "(#{columns.join(", ")}) IN (#{relation.unscope(:select).select(*key).to_sql})"
+      end
+
+      # Whether +relation+ is rows of +model+'s table that its conditions
+      # alone choose: no join, no other source, no grouping or limit, so
+      # each condition reads a column of the row it is asked of.
+      # @rbs model: untyped
+      # @rbs relation: untyped
+      # @rbs return: bool
+      def self.own?(model, relation)
+        relation.table_name == model.table_name && relation.joins_values.empty? && relation.left_outer_joins_values.empty? &&
+          relation.from_clause.empty? && relation.group_values.empty? && relation.having_clause.empty? &&
+          relation.limit_value.nil? && relation.offset_value.nil? && !relation.where_clause.empty?
       end
 
       # The NOT NULLs, unique indexes, checks, and foreign keys of
