@@ -414,6 +414,67 @@ members rows=6 shapes=6
 
 The file does not say what was left out, because that would put the names in it. Parts that left out other names do not merge, and a place kept by such a scan is refused, by the columns that differ. A row built from the file has no value for a column left out: give it one in the test when the column is `NOT NULL` with no default, or `Rowshape.plant` stops at the database's `NotNullViolation`. [docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) records why each feature that reads a name goes with it.
 
+## Decided gaps
+
+Most lines of `gaps` are decided once and stay: a row reported as a data fix stays until the fix runs, and a pair of chance stays chance. `--decided FILE` reads those decisions from a text file, one gap per line as `gaps` prints it without `rows=` and `echoes=`, then ` # ` and the reason, which is required. Blank lines and lines that start with `#` are comments. The library app's, `decided.txt`:
+
+```
+# Gaps of the library app that the team decided. One gap per line, as
+# rowshape gaps prints it without rows= and echoes=, then " # " and why.
+
+loans feature borrowed_at <=> returned_at after # should not exist: reported as a data fix, with a check that returned_at >= borrowed_at
+loans feature returned_at <=> created_at before # should not exist: the loan returned before it was borrowed
+loans feature returned_at <=> updated_at before # should not exist: the loan returned before it was borrowed
+loans feature member parent missing # should not exist: reported as a data fix, with the foreign key loans lack
+loans feature member.plan n/a # should not exist: the loan whose member is missing
+loans feature member.status n/a # should not exist: the loan whose member is missing
+loans candidate pair member.status =closed + returned_at nil # should not exist: a loan out to a closed member, reported as a data fix
+members feature name empty # today's code must handle it: test/models/member_test.rb plants it
+members feature rule name:blank # today's code must handle it: the member with an empty name
+```
+
+```
+$ rowshape gaps prod.json test.json --decided decided.txt
+loans feature renewals <min rows=1
+loans feature rule renewals:greater_than_or_equal_to rows=1
+loans candidate pair lost true + returned_at set rows=1 echoes=3
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
+loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
+members feature fines_cents >max rows=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1
+members feature plan not listed rows=1
+members feature preferences string rows=1
+members feature rule fines_cents:less_than_or_equal_to rows=1
+members feature rule name:too_long rows=1
+members feature rule plan:inclusion rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+9 decided
+```
+
+- The decided lines are left out, and the row lines are chosen again for what is left: 7 of the first example's 11, because no other line needed the rows of the data fixes. The last line counts the lines the file decided.
+- The line of a candidate pair stands for the pairs that echo it, so they go with it. With `--all` each pair is a line of its own, and is decided on its own.
+- A difference line of two versions of the code (see below) is decided as a gap is. An error line and a sample line cannot be decided, because the gaps they stand for are not known.
+- `gaps --decided` exits 0 when nothing is left but the count, so a build can run it.
+
+A line that decides no gap is stale: the tests now make the row, or the data no longer holds it. `gaps` prints it as written, after `stale`, and exits 1, so the file shrinks. After a test planted the member with an empty name, and the tests' side was scanned again:
+
+```
+$ rowshape gaps prod.json test.json --decided decided.txt | tail -3
+stale members feature name empty # today's code must handle it: test/models/member_test.rb plants it
+stale members feature rule name:blank # today's code must handle it: the member with an empty name
+7 decided
+```
+
+A line with no reason is refused with its number, `decided.txt:4: no reason: write the gap, then " # " and why it is decided`, and so are a gap decided twice and a line pasted with its counts, which move with every scan. A line of a table either file could not read is neither decided nor stale. The usual reasons are the agent skill's three verdicts: today's code must handle the row (name the test that plants it), the row should not exist (name where it was reported), and chance (name the column).
+
+The file names features by their classes, so it holds no value the shape file may not hold: listed values and JSON keys, and nothing else from the database. Keep it where the shape file may live: in the app's repository when the owner of the data lets the shape file be committed, and beside the shape file when not. [docs/decisions/0020-decided-gaps-stay-decided.md](docs/decisions/0020-decided-gaps-stay-decided.md) records why a line has no counts and why a stale line fails.
+
 ## Files of two versions of the code
 
 Production is scanned when someone can reach the copy, with the code deployed then, and the tests are scanned with the code of today's branch. The two files then declare a table as two versions of the code do, and a class means what its own side's declarations say: `max` of a column whose bound moved from 5000 to 9000, `not listed` of a column whose list gained a value. `gaps` names each difference of the declarations first, one line each, and compares the rest only where both sides mean the same values by a class.
@@ -477,7 +538,7 @@ usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule]
        rowshape merge FILE... --out FILE
        rowshape audit FILE
        rowshape rows FILE TABLE
-       rowshape gaps PROD_FILE TEST_FILE [--all]
+       rowshape gaps PROD_FILE TEST_FILE [--all] [--decided FILE]
        rowshape absent FILE TABLE [--min-expected N] [--all]
        rowshape results MODEL... [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]...
 ```
@@ -616,6 +677,9 @@ members.absent_lines(min_expected: 5)       # one line per set of rows, as absen
 tests = Rowshape.load("test.json").table("members")
 Rowshape::Comparison.differences(members, tests)                                    # the difference lines of two versions of the code
 members.gap(tests, comparable: Rowshape::Comparison.comparable(members, tests)).lines   # the gaps where both sides mean the same values, as gaps prints them
+gap = members - tests
+decided, stale = Rowshape::Decided.read("decided.txt").judge(gap.keys)   # the lines the file decides, and the file's lines that decide none
+gap.without(decided).lines                                              # the gap lines left, with the row lines chosen again
 
 members.children(shape)                # {"loans" => "2+"}, the class of each child count
 

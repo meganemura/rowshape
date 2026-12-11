@@ -16,7 +16,7 @@ module Rowshape
              rowshape merge FILE... --out FILE
              rowshape audit FILE
              rowshape rows FILE TABLE
-             rowshape gaps PROD_FILE TEST_FILE [--all]
+             rowshape gaps PROD_FILE TEST_FILE [--all] [--decided FILE]
              rowshape absent FILE TABLE [--min-expected N] [--all]
              rowshape results MODEL... [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]...
     TEXT
@@ -211,13 +211,21 @@ module Rowshape
     # command exits 1 for it, and a feature is a gap only where both
     # declare it alike (Comparison). Two scans of production a month apart,
     # the newer as PROD, give the drift of its rows.
+    #
+    # --decided FILE leaves out the gaps and differences the file decides
+    # (Decided), prints each of its lines that is no longer one as stale,
+    # and ends with how many it decided. A stale line exits 1, so the file
+    # shrinks when the tests catch up or the data is fixed. An error or a
+    # sample line cannot be decided: the gaps it stands for are not known.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.gaps(args, out)
       all = !args.delete("--all").nil?
+      decided = value(args, "--decided")
       prod_path, test_path = two(args)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
+      decided = decided&.then { Decided.read(_1) }
       what, ours, theirs = prod.scan.difference(test.scan, %i[rule children parents])
       raise Error, "scan differs: #{what} #{ours} in #{prod_path}, #{theirs} in #{test_path}" if what
 
@@ -230,10 +238,16 @@ module Rowshape
       end
       known = prod.tables.reject { |name, _| test.unread.key?(name) }.sort.map { |name, census| [census, test.tables[name] || Census.empty(census.table)] } #: Array[[Census, Census]]
       differences = known.flat_map { |ours, theirs| Comparison.differences(ours, theirs) }
-      differences.each { out.puts _1 }
       gaps = known.map { |ours, theirs| ours.gap(theirs, comparable: Comparison.comparable(ours, theirs)) }
+      unread = prod.unread.keys | test.unread.keys
+      chosen, stale = decided&.judge(differences + gaps.flat_map { _1.keys(all:) }, unknown: ->(line) { unread.include?(line[/\A[^ .]+/]) }) || [Set.new, []]
+      differences -= chosen.to_a
+      gaps = gaps.map { _1.without(chosen, all:) } unless chosen.empty?
+      differences.each { out.puts _1 }
       gaps.each { |gap| gap.lines(all:, counts: !prod.scan.hidden?).each { out.puts _1 } }
-      gaps.all?(&:empty?) && differences.empty? && prod.unread.empty? && test.unread.empty? ? 0 : 1
+      stale.each { out.puts "stale #{_1}" }
+      out.puts "#{chosen.size} decided" if decided
+      gaps.all?(&:empty?) && differences.empty? && unread.empty? && stale.empty? ? 0 : 1
     end
 
     # Pairs of common features no row holds together, one line per fact.

@@ -100,6 +100,12 @@ module Rowshape
     # command exits 1 for it, and a feature is a gap only where both
     # declare it alike (Comparison). Two scans of production a month apart,
     # the newer as PROD, give the drift of its rows.
+    #
+    # --decided FILE leaves out the gaps and differences the file decides
+    # (Decided), prints each of its lines that is no longer one as stale,
+    # and ends with how many it decided. A stale line exits 1, so the file
+    # shrinks when the tests catch up or the data is fixed. An error or a
+    # sample line cannot be decided: the gaps it stands for are not known.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer

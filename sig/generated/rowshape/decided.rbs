@@ -1,0 +1,56 @@
+# Generated from lib/rowshape/decided.rb with RBS::Inline
+
+module Rowshape
+  # The gaps a team decided, from a text file the app's repository keeps:
+  # one line per gap, as gaps prints it without rows= and echoes=, then
+  # " # " and the reason. The counts move with every scan, and a decision
+  # must not. A line names a feature or a pair by its classes, so the
+  # file holds no value the shape file may not hold.
+  #
+  # The reason is required: the person who reads the file a year on must
+  # know whether the row was set aside as chance or waits on a data fix.
+  # Decided reads text alone; which lines are gaps now is the caller's.
+  class Decided < Data
+    attr_reader path(): String
+
+    attr_reader lines(): Array[[ Integer, String ]]
+
+    def self.new: (String path, Array[[ Integer, String ]] lines) -> instance
+                | (path: String, lines: Array[[ Integer, String ]]) -> instance
+
+    def self.members: () -> [ :path, :lines ]
+
+    def members: () -> [ :path, :lines ]
+  end
+
+  class Decided
+    SEPARATOR: String
+
+    # The counts of a gap line, pasted with it.
+    COUNTS: Regexp
+
+    # @rbs path: String
+    # @rbs return: Decided
+    def self.read: (String path) -> Decided
+
+    # Each line that is neither blank nor a comment, which starts with "#",
+    # with its number. A line with no reason is refused, and so is a gap a
+    # line above decided already: two reasons for one gap say two things.
+    # @rbs text: String
+    # @rbs path: String
+    # @rbs return: Decided
+    def self.parse: (String text, String path) -> Decided
+
+    # The keys, of the lines gaps would print, that a line of the file
+    # decides, and each line that decides none: the tests now make that
+    # row, or the data no longer holds it, so the file must shrink. A line
+    # decides the longest key it starts with, then the separator, so a
+    # listed value that holds " # " is named whole. A line +unknown+ says
+    # is of a table whose gaps are not known, one a file could not read,
+    # is neither: no one can say whether it is still a gap.
+    # @rbs keys: Array[String]
+    # @rbs unknown: ^(String) -> bool
+    # @rbs return: [Set[String], Array[String]]
+    def judge: (Array[String] keys, ?unknown: ^(String) -> bool) -> [ Set[String], Array[String] ]
+  end
+end

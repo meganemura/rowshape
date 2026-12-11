@@ -219,8 +219,69 @@ class CLITest < Minitest::Test
     assert_equal ["", "scan differs: children true in #{prod}, false in #{bare}\n", 1], rowshape("gaps", prod, bare)
   end
 
-  # --progress takes the same scan and writes the same file. A line comes
-  # only after a second, which a scan of the library app never reaches.
+  DECIDED = <<~TEXT
+    # Gaps of the library app that the team decided.
+
+    loans feature borrowed_at <=> returned_at after # should not exist: reported as a data fix
+    loans feature returned_at <=> created_at before # should not exist: the same loan
+    loans feature returned_at <=> updated_at before # should not exist: the same loan
+    loans feature member parent missing # should not exist: reported, with the foreign key loans lack
+    loans feature member.plan n/a # should not exist: the loan whose member is missing
+    loans feature member.status n/a # should not exist: the loan whose member is missing
+    loans candidate pair member.status =closed + returned_at nil # should not exist: reported as a data fix
+    members feature name empty # today's code must handle it: a test plants it
+    members feature rule name:blank # today's code must handle it: the member with an empty name
+  TEXT
+
+  # The decided lines are left out, with the row lines that only they
+  # needed; a decided gap the tests now make is stale, and exits 1.
+  def test_gaps_leaves_out_what_a_file_decides_and_names_each_line_no_longer_a_gap
+    prod, = scan("prod.json", @prod)
+    now, = scan("now.json", @now)
+    decided = File.join(@dir, "decided.txt")
+    File.write(decided, DECIDED)
+    out, err, status = rowshape("gaps", prod, now, "--decided", decided)
+    assert_equal [1, ""], [status, err]
+    assert_equal <<~TEXT, out.lines.grep_v(/ row /).join
+      loans feature renewals <min rows=1
+      loans feature rule renewals:greater_than_or_equal_to rows=1
+      loans candidate pair lost true + returned_at set rows=1 echoes=3
+      members feature fines_cents >max rows=1
+      members feature name len 2+ [ascii] pad rows=1
+      members feature name len >20 [ascii] rows=1
+      members feature plan not listed rows=1
+      members feature preferences string rows=1
+      members feature rule fines_cents:less_than_or_equal_to rows=1
+      members feature rule name:too_long rows=1
+      members feature rule plan:inclusion rows=1
+      members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+      9 decided
+    TEXT
+    assert_equal [2, 5], %w[loans members].map { |table| out.lines.grep(/\A#{table} row /).size }
+
+    caught = scan("caught.json", seed("caught") do
+      Library.today!
+      Rowshape.plant(Member, {"name" => "", "plan" => "plus", "status" => "active", "fines_cents" => 1, "preferences" => {"a" => nil, "b" => nil}, "created_at" => "2000-01-01T00:00:00Z", "updated_at" => "2000-01-01T00:00:00Z"})
+    end).first
+    out, err, status = rowshape("gaps", prod, caught, "--decided", decided)
+    assert_equal [1, ""], [status, err]
+    assert_equal <<~TEXT, out.lines.grep(/\A(stale|\d+ decided)/).join
+      stale members feature name empty # today's code must handle it: a test plants it
+      stale members feature rule name:blank # today's code must handle it: the member with an empty name
+      7 decided
+    TEXT
+
+    every = File.join(@dir, "every.txt")
+    File.write(every, rowshape("gaps", prod, now).first.lines.grep_v(/ row /).map { "#{_1.chomp.sub(/ rows=\d+( echoes=\d+)?\z/, "")} # chance\n" }.join)
+    assert_equal ["21 decided\n", "", 0], rowshape("gaps", prod, now, "--decided", every)
+    File.write(every, "members feature name empty rows=1 # chance\n")
+    assert_equal ["", "#{every}:1: leave out rows= and echoes=, which move with every scan: members feature name empty rows=1 # chance\n", 1], rowshape("gaps", prod, now, "--decided", every)
+    File.write(every, "members feature name empty\n")
+    assert_equal ["", "#{every}:1: no reason: write the gap, then \" # \" and why it is decided\n", 1], rowshape("gaps", prod, now, "--decided", every)
+    assert_equal ["", "no file #{File.join(@dir, "none.txt")}\n", 1], rowshape("gaps", prod, now, "--decided", File.join(@dir, "none.txt"))
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("gaps", prod, now, "--decided")
+  end
+
   def test_scan_leaves_out_what_except_names
     path = File.join(@dir, "except.json")
     out, err, status = rowshape("scan", "Member", "Loan", "--except", "members.name", "--except", "loans.member.plan", "--out", path, database: @prod)
@@ -307,6 +368,17 @@ class CLITest < Minitest::Test
       members feature rule name:too_long rows=1
       members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
     TEXT
+
+    # A difference is decided as a gap is, until production is scanned
+    # with the code that made it.
+    decided = File.join(@dir, "decided.txt")
+    File.write(decided, DECIDED + "members column nickname only in TEST # production was scanned before the nickname\n")
+    out, = rowshape("gaps", prod, tests, "--decided", decided)
+    assert_equal <<~TEXT, out.lines.grep(/\A(members\.|members column|\d+ decided)/).join
+      members.plan listed +gold only in TEST
+      members.fines_cents max 5000 in PROD, 9000 in TEST
+      10 decided
+    TEXT
   end
 
   # Two scans of production a month apart, the newer as PROD: what the
@@ -326,6 +398,8 @@ class CLITest < Minitest::Test
     TEXT
   end
 
+  # --progress takes the same scan and writes the same file. A line comes
+  # only after a second, which a scan of the library app never reaches.
   def test_scan_with_progress_writes_the_same_file
     path = File.join(@dir, "progress.json")
     out, err, status = rowshape("scan", "Member", "Loan", "--progress", "--out", path)

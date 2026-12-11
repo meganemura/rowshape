@@ -114,6 +114,11 @@ class ScanCLITest < Minitest::Test
       visits error Rowshape::Error in #{path("prod.json")}: its rows were not read
       members sample 1/2 in #{path("test.json")}: a shape few rows hold can be missing
     TEXT
+    # A decided gap of a table not read is neither decided nor stale: no
+    # one can say yet whether it is still a gap.
+    File.write(path("decided.txt"), "visits feature visited_at nil # chance\nvisits.visited_at kind time in PROD, string in TEST # chance\n")
+    out, = rowshape("gaps", path("prod.json"), path("test.json"), "--decided", path("decided.txt"))
+    assert_equal ["0 decided\n"], out.lines.grep(/\A(stale|\d+ decided)/)
     assert_equal ["", "visits was not read: Rowshape::Error\n", 1], rowshape("rows", path("prod.json"), "visits")
     assert_equal ["wrote #{path("merged.json")}\nmembers rows=6 shapes=6\nvisits error Rowshape::Error\n", "", 1], rowshape("merge", path("prod.json"), "--out", path("merged.json"))
   end

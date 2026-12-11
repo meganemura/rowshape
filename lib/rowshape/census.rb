@@ -240,6 +240,40 @@ module Rowshape
       Gap.new(census: self, features: features.sort_by { _1.first.to_a }.to_h, pairs: pairs.sort_by { |pair, _| pair.map(&:to_a) }.to_h, shapes:)
     end
 
+    # Greedy set cover of +targets+ by this census's shapes, for the cover
+    # and for the shapes that show a gap. Targets that the same shapes hold
+    # count once. An order with a nil time is n/a wherever the nil is, so
+    # each pair of the nil has echoes, and a count of every echo would
+    # choose a shape for its nil times rather than for the rows it adds.
+    #
+    # A shape that alone holds a target is in every cover, so those go
+    # first, and the rest only fill what they leave. Counted once, the
+    # targets of such a shape no longer outweigh the rest: on the seeded
+    # database of one real app, a table's cover grew from 17 shapes to 20
+    # when echoes counted once, and took 16 with these shapes first.
+    #
+    # A tie goes to the shape with more rows, then to the first by its
+    # features, so one census always gives the same shapes in the same
+    # order.
+    # @rbs targets: Array[Array[Feature]]
+    # @rbs return: Array[Shape]
+    def choose(targets)
+      holders = self.holders
+      left = targets.uniq { holders.fetch(_1) }.to_set
+      sole = left.filter_map { |target| holders.fetch(target).then { _1.fetch(0) if _1.size == 1 } }.to_set
+      held = counts.keys.to_h { [_1, items(_1).to_set] }
+      chosen = [] #: Array[Shape]
+      until left.empty?
+        best = held.keys.min_by { |shape| [sole.include?(shape) ? 0 : 1, -(held.fetch(shape) & left).size, -counts.fetch(shape), shape.key] } or break
+        break if (held.fetch(best) & left).empty?
+
+        chosen << best
+        sole.delete(best)
+        left -= held.fetch(best)
+      end
+      chosen
+    end
+
     private
 
     # The first thing that tells +ours+ from +theirs+, columns of a table
@@ -279,40 +313,6 @@ module Rowshape
     # @rbs shape: Shape
     # @rbs return: Array[Array[Feature]]
     def items(shape) = shape.features.map { [_1] } + shape.pairs
-
-    # Greedy set cover of +targets+ by this census's shapes. Targets that
-    # the same shapes hold count once. An order with a nil time is n/a
-    # wherever the nil is, so each pair of the nil has echoes, and a count
-    # of every echo would choose a shape for its nil times rather than for
-    # the rows it adds.
-    #
-    # A shape that alone holds a target is in every cover, so those go
-    # first, and the rest only fill what they leave. Counted once, the
-    # targets of such a shape no longer outweigh the rest: on the seeded
-    # database of one real app, a table's cover grew from 17 shapes to 20
-    # when echoes counted once, and took 16 with these shapes first.
-    #
-    # A tie goes to the shape with more rows, then to the first by its
-    # features, so one census always gives the same shapes in the same
-    # order.
-    # @rbs targets: Array[Array[Feature]]
-    # @rbs return: Array[Shape]
-    def choose(targets)
-      holders = self.holders
-      left = targets.uniq { holders.fetch(_1) }.to_set
-      sole = left.filter_map { |target| holders.fetch(target).then { _1.fetch(0) if _1.size == 1 } }.to_set
-      held = counts.keys.to_h { [_1, items(_1).to_set] }
-      chosen = [] #: Array[Shape]
-      until left.empty?
-        best = held.keys.min_by { |shape| [sole.include?(shape) ? 0 : 1, -(held.fetch(shape) & left).size, -counts.fetch(shape), shape.key] } or break
-        break if (held.fetch(best) & left).empty?
-
-        chosen << best
-        sole.delete(best)
-        left -= held.fetch(best)
-      end
-      chosen
-    end
   end
 
   # What one census has and another does not. A feature only here is
@@ -339,12 +339,38 @@ module Rowshape
     # @rbs counts: bool
     # @rbs return: Array[String]
     def lines(all: false, counts: true)
-      name = census.table.name
       rows = ->(count) { " rows=#{count}" if counts }
-      features.map { |feature, count| "#{name} feature #{feature}#{rows.call(count)}" } +
-        groups(all).map { |pair, count, echoes| "#{name} candidate pair #{pair.join(" + ")}#{rows.call(count)}#{" echoes=#{echoes}" if echoes.positive?}" } +
-        shapes.map { |shape| "#{name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}#{beside(shape)}" }
+      features.map { |feature, count| "#{key([feature])}#{rows.call(count)}" } +
+        groups(all).map { |pair, count, echoes| "#{key(pair)}#{rows.call(count)}#{" echoes=#{echoes}" if echoes.positive?}" } +
+        shapes.map { |shape| "#{census.table.name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}#{beside(shape)}" }
     end
+
+    # Each line lines prints for a feature or a pair, without rows= and
+    # echoes=: what a file of decided gaps names (Decided). The counts move
+    # with every scan, and a decision must not.
+    # @rbs all: bool
+    # @rbs return: Array[String]
+    def keys(all: false) = features.keys.map { key([_1]) } + groups(all).map { |pair, _, _| key(pair) }
+
+    # The gap without the lines +decided+ names, each a key, and with the
+    # shapes chosen again to show what is left. A pair's line stands for
+    # the pairs that echo it, as it does where lines prints it, so they go
+    # with it: else the next of them would take its place as a new line.
+    # With all: true each pair is a line of its own.
+    # @rbs decided: Set[String]
+    # @rbs all: bool
+    # @rbs return: Gap
+    def without(decided, all: false)
+      features = self.features.reject { |feature, _| decided.include?(key([feature])) }
+      gone = grouped(all).select { decided.include?(key(census.simplest(_1))) }.flatten(1).to_set
+      pairs = self.pairs.reject { |pair, _| gone.include?(pair) }
+      with(features:, pairs:, shapes: census.choose(features.keys.map { [_1] } + pairs.keys))
+    end
+
+    # The line of a feature, one item, or of a pair, two, with no count.
+    # @rbs item: Array[Feature]
+    # @rbs return: String
+    def key(item) = "#{census.table.name} #{item.size == 1 ? "feature" : "candidate pair"} #{item.join(" + ")}"
 
     # The child counts and the parents that go beside a row, for a table
     # that counts children or reads parents.
@@ -362,12 +388,19 @@ module Rowshape
     # @rbs all: bool
     # @rbs return: Array[[Array[Feature], Integer, Integer]]
     def groups(all)
-      holders = census.holders
-      groups = pairs.keys.group_by { all ? _1 : holders.fetch(_1) }.values.map do |group|
+      groups = grouped(all).map do |group|
         pair = census.simplest(group)
         [pair, pairs.fetch(pair), group.size - 1] #: [Array[Feature], Integer, Integer]
       end
       groups.sort_by { |pair, _, _| pair.map(&:to_a) }
+    end
+
+    # The pairs by the shapes that hold them, or each alone when all.
+    # @rbs all: bool
+    # @rbs return: Array[Array[Array[Feature]]]
+    def grouped(all)
+      holders = census.holders
+      pairs.keys.group_by { all ? _1 : holders.fetch(_1) }.values
     end
   end
 end

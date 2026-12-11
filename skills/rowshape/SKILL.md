@@ -1,6 +1,6 @@
 ---
 name: rowshape
-description: Use in a Rails app that bundles rowshape and has a copy of production you may read, to find the rows production holds that the tests never make (rows older code wrote, manual fixes, imports), and to decide what to do with each one. Scan the copy and the tests' data into shape files, read `rowshape gaps`, then for each line plant the row in a failing test and fix the code, report it as a data fix or a missing constraint, or set it aside as chance. Also use `rowshape absent` to find candidate invariants.
+description: Use in a Rails app that bundles rowshape and has a copy of production you may read, to find the rows production holds that the tests never make (rows older code wrote, manual fixes, imports), and to decide what to do with each one. Scan the copy and the tests' data into shape files, read `rowshape gaps`, then for each line plant the row in a failing test and fix the code, report it as a data fix or a missing constraint, or set it aside as chance, and keep each decision in a file `gaps --decided` reads. Also use `rowshape absent` to find candidate invariants, and `rowshape gaps` between two scans of production to see what a month brought.
 ---
 
 # rowshape
@@ -201,7 +201,7 @@ Read these lines first: each is code that changed between the two scans. The gap
 
 ### 4. Decide each line
 
-For each `feature` and `candidate pair` line, decide one of three, and write down which and why:
+For each `feature` and `candidate pair` line, decide one of three, and write down which and why in the decided file (below):
 
 1. **Today's code must handle the row.** The row is real, and a page, a job, a report, or an export reads it. Plant it in a test (step 5), see the test fail, and fix the code. Do not change the row to make the test pass: production holds it as it is.
 2. **The row should not exist.** It is wrong data, such as a loan returned before it was borrowed. Report it as a data fix, or as a database constraint the table lacks, with the count from the line (step 6). Do not paper over it in a test, and do not make today's code accept it in silence. When the code must also survive the row until the data is fixed, do 1 as well.
@@ -210,6 +210,62 @@ For each `feature` and `candidate pair` line, decide one of three, and write dow
 `rule=` other than `ok` says that today's validations refuse the row: a form that edits it will fail, and a job that calls `save!` on it will raise. That alone is a reason for 1, even when the code that shows the row works.
 
 On the library app: `members feature name empty` is 1, because every page that lists members reads that name. `loans feature borrowed_at <=> returned_at after` is 2, and 1 too where the code sums the days a loan was out. `loans candidate pair lost true + returned_at set` is no chance: today's code never returns a lost loan, and production holds one that was returned, so it is 1 or 2. `loans feature member parent missing` is 2, a loan whose member was deleted, and 1 too wherever a page names a loan's borrower. `loans candidate pair member.status =closed + returned_at nil` is no chance either: today's code closes a member only when no loan of theirs is out, and production holds a loan out to a closed member, so it is 1 or 2.
+
+Write each decision as a line of a decided file in the app's repository, such as `test/rowshape/decided.txt`, beside the shape files: the line as `gaps` printed it without `rows=` and `echoes=`, then ` # ` and the reason. Start the reason with the verdict, `today's code must handle it:`, `should not exist:`, or `chance:`, then name the test that plants the row, where the data fix was reported, or the column that is random. Decide a `rule` line apart from the feature it comes with; a `row` line is never decided. On the library app:
+
+```text
+# Gaps of the library app that the team decided. One gap per line, as
+# rowshape gaps prints it without rows= and echoes=, then " # " and why.
+
+loans feature borrowed_at <=> returned_at after # should not exist: reported as a data fix, with a check that returned_at >= borrowed_at
+loans feature returned_at <=> created_at before # should not exist: the loan returned before it was borrowed
+loans feature returned_at <=> updated_at before # should not exist: the loan returned before it was borrowed
+loans feature member parent missing # should not exist: reported as a data fix, with the foreign key loans lack
+loans feature member.plan n/a # should not exist: the loan whose member is missing
+loans feature member.status n/a # should not exist: the loan whose member is missing
+loans candidate pair member.status =closed + returned_at nil # should not exist: a loan out to a closed member, reported as a data fix
+members feature name empty # today's code must handle it: test/models/member_test.rb plants it
+members feature rule name:blank # today's code must handle it: the member with an empty name
+```
+
+Then `gaps` prints only what is left, with the row lines chosen again for it, and the count of decided lines last:
+
+```sh
+bundle exec rowshape gaps tmp/prod.json tmp/test.json --decided test/rowshape/decided.txt
+```
+
+```text
+loans feature renewals <min rows=1
+loans feature rule renewals:greater_than_or_equal_to rows=1
+loans candidate pair lost true + returned_at set rows=1 echoes=3
+loans row rule=ok {"member_id":1,"title":"aa","renewals":0,"lost":true,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":"2000-01-02T00:00:01Z","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z"} parents={"member":{"plan":"basic","status":"active"}}
+loans row rule=renewals:greater_than_or_equal_to {"member_id":1,"title":"ああ","renewals":-1,"lost":false,"borrowed_at":"2000-01-01T00:00:00Z","returned_at":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z"} parents={"member":{"plan":"basic","status":"active"}}
+members feature fines_cents >max rows=1
+members feature name len 2+ [ascii] pad rows=1
+members feature name len >20 [ascii] rows=1
+members feature plan not listed rows=1
+members feature preferences string rows=1
+members feature rule fines_cents:less_than_or_equal_to rows=1
+members feature rule name:too_long rows=1
+members feature rule plan:inclusion rows=1
+members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
+members row rule=fines_cents:less_than_or_equal_to {"name":"a 0","plan":"basic","status":"closed","fines_cents":5001,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-02T00:00:01Z","deleted_at":"2000-01-02T00:00:01Z"} children={"loans":"2+"}
+members row rule=plan:inclusion {"name":"aa","plan":"a","status":"active","fines_cents":1,"preferences":null,"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=ok {"name":"a ","plan":"basic","status":"active","fines_cents":0,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"2+"}
+members row rule=ok {"name":"ああ","plan":"plus","status":"active","fines_cents":0,"preferences":"\"\"","created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"0"}
+members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","status":"active","fines_cents":1,"preferences":{"a":null},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null} children={"loans":"1"}
+9 decided
+```
+
+`gaps --decided` exits 0 when only the count is left, so a build can run it. A line with no reason stops it with the line's number, `test/rowshape/decided.txt:4: no reason: write the gap, then " # " and why it is decided`; so does a line pasted with its counts, and a gap decided twice. When the tests make the row, or the data fix ran, the line decides nothing and `gaps` prints it as `stale` and exits 1. Delete each stale line: its decision is done. After the test of step 5 planted the member with an empty name, and the tests' side was scanned again, the last lines were:
+
+```text
+stale members feature name empty # today's code must handle it: test/models/member_test.rb plants it
+stale members feature rule name:blank # today's code must handle it: the member with an empty name
+7 decided
+```
+
+A difference line of two versions of the code is decided the same way, until production is scanned with the code that made it. An `error` or a `sample` line cannot be decided. The file names classes, listed values, and JSON keys, as the shape file does, so it may live wherever the shape file may.
 
 A table of several classes lists the names of the classes the code defines in its inheritance column, and reads each row as its own class. Scan the base class, `Item` here, not a subclass, which reads its own rows only. On the library app's catalog of books, discs, and other items, where older code left a scroll:
 

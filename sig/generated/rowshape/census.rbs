@@ -159,6 +159,25 @@ module Rowshape
     # @rbs return: Gap
     def gap: (Census other, ?comparable: ^(Feature) -> bool) -> Gap
 
+    # Greedy set cover of +targets+ by this census's shapes, for the cover
+    # and for the shapes that show a gap. Targets that the same shapes hold
+    # count once. An order with a nil time is n/a wherever the nil is, so
+    # each pair of the nil has echoes, and a count of every echo would
+    # choose a shape for its nil times rather than for the rows it adds.
+    #
+    # A shape that alone holds a target is in every cover, so those go
+    # first, and the rest only fill what they leave. Counted once, the
+    # targets of such a shape no longer outweigh the rest: on the seeded
+    # database of one real app, a table's cover grew from 17 shapes to 20
+    # when echoes counted once, and took 16 with these shapes first.
+    #
+    # A tie goes to the shape with more rows, then to the first by its
+    # features, so one census always gives the same shapes in the same
+    # order.
+    # @rbs targets: Array[Array[Feature]]
+    # @rbs return: Array[Shape]
+    def choose: (Array[Array[Feature]] targets) -> Array[Shape]
+
     private
 
     # The first thing that tells +ours+ from +theirs+, columns of a table
@@ -185,25 +204,6 @@ module Rowshape
     # @rbs shape: Shape
     # @rbs return: Array[Array[Feature]]
     def items: (Shape shape) -> Array[Array[Feature]]
-
-    # Greedy set cover of +targets+ by this census's shapes. Targets that
-    # the same shapes hold count once. An order with a nil time is n/a
-    # wherever the nil is, so each pair of the nil has echoes, and a count
-    # of every echo would choose a shape for its nil times rather than for
-    # the rows it adds.
-    #
-    # A shape that alone holds a target is in every cover, so those go
-    # first, and the rest only fill what they leave. Counted once, the
-    # targets of such a shape no longer outweigh the rest: on the seeded
-    # database of one real app, a table's cover grew from 17 shapes to 20
-    # when echoes counted once, and took 16 with these shapes first.
-    #
-    # A tie goes to the shape with more rows, then to the first by its
-    # features, so one census always gives the same shapes in the same
-    # order.
-    # @rbs targets: Array[Array[Feature]]
-    # @rbs return: Array[Shape]
-    def choose: (Array[Array[Feature]] targets) -> Array[Shape]
   end
 
   # What one census has and another does not. A feature only here is
@@ -241,6 +241,28 @@ module Rowshape
     # @rbs return: Array[String]
     def lines: (?all: bool, ?counts: bool) -> Array[String]
 
+    # Each line lines prints for a feature or a pair, without rows= and
+    # echoes=: what a file of decided gaps names (Decided). The counts move
+    # with every scan, and a decision must not.
+    # @rbs all: bool
+    # @rbs return: Array[String]
+    def keys: (?all: bool) -> Array[String]
+
+    # The gap without the lines +decided+ names, each a key, and with the
+    # shapes chosen again to show what is left. A pair's line stands for
+    # the pairs that echo it, as it does where lines prints it, so they go
+    # with it: else the next of them would take its place as a new line.
+    # With all: true each pair is a line of its own.
+    # @rbs decided: Set[String]
+    # @rbs all: bool
+    # @rbs return: Gap
+    def without: (Set[String] decided, ?all: bool) -> Gap
+
+    # The line of a feature, one item, or of a pair, two, with no count.
+    # @rbs item: Array[Feature]
+    # @rbs return: String
+    def key: (Array[Feature] item) -> String
+
     # The child counts and the parents that go beside a row, for a table
     # that counts children or reads parents.
     # @rbs shape: Shape
@@ -253,5 +275,10 @@ module Rowshape
     # @rbs all: bool
     # @rbs return: Array[[Array[Feature], Integer, Integer]]
     def groups: (bool all) -> Array[[ Array[Feature], Integer, Integer ]]
+
+    # The pairs by the shapes that hold them, or each alone when all.
+    # @rbs all: bool
+    # @rbs return: Array[Array[Array[Feature]]]
+    def grouped: (bool all) -> Array[Array[Array[Feature]]]
   end
 end
