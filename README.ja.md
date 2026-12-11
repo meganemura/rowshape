@@ -1010,7 +1010,7 @@ members.preferences not null: 0 -> 1-4
   `ok` は行になりません。
   ほかの行が残したものだからです。
   両側で同じように不正な行も、行になりません。
-  名前が空の会員がそうで、この変更のせいではないからです。
+  名前が空の会員がその例で、これはこの変更のせいではありません。
 - 判定は、その側のコードが読んだとおりの行について、コードが言うことです。
   つまり、`before_validation` のコールバックを含めた `valid?` です。
   行を書き換えるコールバックはそのまま走りますが、何も書き込みません。
@@ -1062,7 +1062,7 @@ members.preferences not null: 0 -> 1-4
   そのため、1 から 4 のあいだで動いた件数は行になりません。
   隠した件数の横にある 7 も行になりません。
   隠した件数も 7 でありうるからです。
-  `--counts hidden` の 2 つのファイルのあいだでは、行は判定や制約が現れたか消えたかを示します。
+  同じ 2 つの側を `--counts hidden` で読んだファイルのあいだでは、行は判定や制約が現れたか消えたかを示します。
 
 ```
 $ rowshape compare base-hidden.json head-hidden.json | head -3
@@ -1183,8 +1183,8 @@ $ cat head.json.rows
 `verdicts` が読まない特徴のスイッチ(`--no-rule`、`--no-children`、`--no-parents`、`--keys`、`--parents`)は断ります。
 
 `bench/verdicts.rb` が読む 80 万行の図書館のコピーでは、厳しいルールでの `verdicts Member Loan` は、3 回の実行で 30 秒から 36 秒かかりました。
-ルールだけのスキャンは 40 秒から 43 秒です。
-判定のファイルは列の分類を持たないからです。
+ルールだけのスキャンは 40 秒から 43 秒でした。
+判定のほうが速いのは、判定のファイルが列の分類を持たないからです。
 5 つの制約は合わせて 0.2 秒ほどで、1 つあたり 0.01 秒から 0.09 秒でした。
 SQL で数えた一意性のバリデーションは 0.08 秒、スコープ付きで 0.10 秒、条件付きで 0.30 秒でした([docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md](docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md))。
 
