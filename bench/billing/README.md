@@ -221,6 +221,27 @@ Every count the answer key holds is there exactly: the 898 invoices of a duplica
 
 `compare --declared declared.md` met all 11 declarations and printed 8 lines no row declares. Each is a row that broke a rule before and breaks the new one too: its verdict is the set of its errors, so it leaves the line of its old error and joins a line of both, as the skill says a row does. The table, written before the verdicts were read, named what the change means and not the combinations, which a team cannot know until it reads the copy; declaring them takes a row each, with `any` where an old line only shrinks.
 
+### Step 4 and the decided file, through the loop
+
+`loop.rb` ran the five planted tests apart from the recorded suite: 5 runs, 21 assertions, 0 failures, in 0.19 s. It ran `gaps --decided` with `test/rowshape/decided.txt`: 557 lines, as above, exit 1.
+
+### Step 6: speed on Postgres
+
+`scan Invoice LineItem --to 200000`, 294,692 rows (199,999 invoices and the line items below the key 200,000), one run of each combination, the app's boot included:
+
+| Combination | Seconds | Rows/s | Peak MB |
+| --- | ---: | ---: | ---: |
+| rule children parents | 47.5 | 6,209 | 188 |
+| rule children no-parents | 40.2 | 7,322 | 93 |
+| rule no-children parents | 43.6 | 6,751 | 152 |
+| no-rule children parents | 15.8 | 18,616 | 157 |
+| no-rule no-children parents | 10.0 | 29,410 | 117 |
+| no-rule no-children no-parents | 6.8 | 43,210 | 70 |
+
+`bench/README.md` gives the library copy on SQLite 19,288 rows a second with the rule, 22,771 with the rule and no parents, 47,916 with no rule and no children, and 68,786 with nothing. A billing row is wider, an invoice of 14 columns, three parents, and three counted children against a loan's 8 columns and one parent, and each batch crosses a socket, but the shares are alike: the rule is two thirds of the time, 31.7 of 47.5 seconds, the children 5.8 s, and the parents 3.2 s.
+
+vernier, outside the bundle as `bench/README.md` shows, on 49,980 invoices: the app's own validations took 32% of the samples; loading each batch's parents for them 23%, one query per `belongs_to` that builds whole records; the children's grouped counts 12%; the parents' state columns 9%; the classes of the columns 6%; booting 5%; writing the file 4%. On 47,398 line items, the validations took 54%, their parents 12%, and booting 9%. Before the first two fixes below, a query per parent of each row took nine tenths of a scan. What is left is the app's own code and one query per association and batch, and no part of it is cheap to take away: the rule's parents are whole records under the default scope, and the parents' feature reads a few columns without it, so one query cannot serve both.
+
 ## Findings
 
 Each finding of the run, with what was done about it. A fix in the gem is its own commit, with a test on the library app.
