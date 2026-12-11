@@ -7,6 +7,18 @@ module ActiveRecord
     def self.while_preventing_writes: [T] () { () -> T } -> T
     def self.abstract_class?: () -> bool
     def self.descendants: () -> Array[untyped]
+    def self.with_connection: [T] () { (untyped) -> T } -> T
+    def self.configurations: () -> untyped
+  end
+
+  # with_schema opens the database of one version's schema in a handler
+  # of its own, apart from the app's connections.
+  module ConnectionAdapters
+    class ConnectionHandler
+      def initialize: () -> void
+      def establish_connection: (untyped config, owner_name: String) -> untyped
+      def clear_all_connections!: () -> void
+    end
   end
 
   # Raised when a row names a class the inheritance column does not list.
@@ -47,6 +59,17 @@ module ActiveModel
 end
 
 module Arel
+  def self.sql: (String sql) -> untyped
+
+  # The nodes the count of a uniqueness validator groups by.
+  module Nodes
+    def self.build_quoted: (untyped value) -> untyped
+
+    class Bin
+      def initialize: (untyped expression) -> void
+    end
+  end
+
   class InsertManager
     def initialize: (untyped table) -> void
     def insert: (Array[[untyped, untyped]] fields) -> self

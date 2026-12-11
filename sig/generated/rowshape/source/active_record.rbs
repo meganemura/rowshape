@@ -372,6 +372,228 @@ module Rowshape
       # @rbs return: untyped
       def self.following: (untyped table, Array[String] key, Array[untyped] last) -> untyped
 
+      # Runs +block+ with a connection to the database +config+ names, the
+      # database of one version's schema, opened apart from the app's
+      # connections and closed after: a Hash of settings, a URL, or the name
+      # of an environment of the app's database configuration, such as
+      # test, whose database of +model+'s name, or of the app's first when
+      # no model is given, it opens. The copy's own
+      # connections are never touched, so the scan reads the copy as the
+      # app connects to it.
+      #
+      # A database of another adapter than the copy's is refused: their
+      # columns, indexes, and checks are not written alike. So is one that
+      # holds no table, or a SQLite file that is not there, which SQLite
+      # would make empty: a schema mistyped would show no constraint at all.
+      # @rbs config: untyped
+      # @rbs model: untyped
+      # @rbs &block: (untyped) -> untyped
+      # @rbs return: untyped
+      def self.with_schema: (untyped config, untyped model) { (untyped) -> untyped } -> untyped
+
+      # The configuration +config+ names (with_schema).
+      # @rbs config: untyped
+      # @rbs model: untyped
+      # @rbs return: untyped
+      def self.schema_config: (untyped config, untyped model) -> untyped
+
+      # The constraints of +model+'s table, planned and not counted: each
+      # uniqueness validator the code declares on the table's classes, and,
+      # with a connection to a +schema+, each NOT NULL, unique index, check,
+      # and foreign key that schema declares on the table and the copy
+      # lacks. A constraint that reads a column +except+ leaves out is left
+      # out with it. Each counts the rows of +part+ that break it with one
+      # query, on every row of the part: a sample is chosen by a digest of
+      # the key, which SQL cannot compute.
+      # @rbs model: untyped
+      # @rbs schema: untyped
+      # @rbs part: Part
+      # @rbs except: Array[String]
+      # @rbs return: Array[Constraint::Pending]
+      def self.constraints: (untyped model, ?schema: untyped, ?part: Part, ?except: Array[String]) -> Array[Constraint::Pending]
+
+      # A uniqueness validator runs on a stored row's valid? unless its on:
+      # leaves out :update. Validators of the table's subclasses follow its
+      # own, by name, so the order is the same on every run.
+      # @rbs model: untyped
+      # @rbs part: Part
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.uniqueness: (untyped model, Part part, ^(String) -> bool left_out) -> Array[Constraint::Pending]
+
+      # The class that declares +validator+, which +klass+ holds: the
+      # highest of +klass+ and its superclasses that holds it. A validator
+      # keeps the class in no option it shows, and a subclass holds every
+      # validator of its superclass.
+      # @rbs klass: untyped
+      # @rbs validator: untyped
+      # @rbs return: untyped
+      def self.declaring: (untyped klass, untyped validator) -> untyped
+
+      # One attribute of a uniqueness validator, named by the attribute, its
+      # scope, and the class that declares it when that is a subclass of
+      # +model+. A row breaks it, as Rails' validator says, when another row
+      # of the validator's finder class, one that its conditions keep,
+      # holds the same values. SQL counts that only where it compares the
+      # values the query of the validator compares, so an option it cannot
+      # follow is a reason:
+      #
+      # - if and unless run Ruby on the row, and so do conditions that take
+      #   the record.
+      # - allow_blank skips a value Ruby calls blank, whitespace of any
+      #   script included, which no SQL of every database matches.
+      # - An attribute or a scope named by its association is read through
+      #   the parent row, so a row whose parent is gone compares as nil.
+      # - An attribute type that is not the column's own, such as one
+      #   normalizes, an enum, or encrypts decorates, changes the value
+      #   before the query compares it.
+      #
+      # The values each row holds are the ones compared: a before_validation
+      # that rewrites one before the validator runs is not followed.
+      # @rbs model: untyped
+      # @rbs validator: untyped
+      # @rbs declaring: untyped
+      # @rbs attribute: String
+      # @rbs part: Part
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Constraint::Pending?
+      def self.unique: (untyped model, untyped validator, untyped declaring, String attribute, Part part, ^(String) -> bool left_out) -> Constraint::Pending?
+
+      # Whether +model+ reads column +name+ through the type the connection
+      # gives the column, so a value the query compares is the value stored.
+      # @rbs model: untyped
+      # @rbs name: String
+      # @rbs return: bool
+      def self.own_type?: (untyped model, String name) -> bool
+
+      # The query that counts the rows of +part+ a uniqueness validator
+      # finds taken. It groups the finder's rows by what the validator
+      # compares: the attribute as the connection compares it for the
+      # validator's case_sensitive (lower-cased, or as binary on MySQL), and
+      # each scope column as it is, with NULL equal to NULL, as Rails'
+      # query compares a nil. In a group, c rows meet the conditions, s
+      # rows are rows the validator runs on in the part, and sc are both. A
+      # row of s is taken when another row of c holds its values: every row
+      # of s when c is 2 or more, and the s rows that are not the c row when
+      # c is 1.
+      # @rbs model: untyped
+      # @rbs finder: untyped
+      # @rbs declaring: untyped
+      # @rbs validator: untyped
+      # @rbs named: Array[String]
+      # @rbs part: Part
+      # @rbs return: String
+      def self.unique_query: (untyped model, untyped finder, untyped declaring, untyped validator, Array[String] named, Part part) -> String
+
+      # The SQL that says a row is one the scan reads of +part+ and that
+      # +declaring+'s validators run on: a row of +declaring+ when it is a
+      # subclass of +model+, else of +model+, and, in a table of several
+      # classes, of a class the code has, since a row of another class is
+      # never built and never validated.
+      # @rbs model: untyped
+      # @rbs declaring: untyped
+      # @rbs part: Part
+      # @rbs return: String
+      def self.subject: (untyped model, untyped declaring, Part part) -> String
+
+      # The SQL that says a row of +model+'s table is one of +relation+'s,
+      # by its key.
+      # @rbs model: untyped
+      # @rbs relation: untyped
+      # @rbs return: String
+      def self.among: (untyped model, untyped relation) -> String
+
+      # The NOT NULLs, unique indexes, checks, and foreign keys of
+      # +model+'s table that +schema+ declares and +copy+, the copy's
+      # connection, lacks. A check or a foreign key the copy holds but has
+      # not validated is lacking: its rows were never checked.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs part: Part
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.declared: (untyped model, untyped copy, untyped schema, Part part, ^(String) -> bool left_out) -> Array[Constraint::Pending]
+
+      # A NOT NULL the schema declares on a column the copy lets be NULL.
+      # @rbs model: untyped
+      # @rbs schema: untyped
+      # @rbs rows: untyped
+      # @rbs columns: Hash[String, untyped]
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.not_null: (untyped model, untyped schema, untyped rows, Hash[String, untyped] columns, ^(String) -> bool left_out) -> Array[Constraint::Pending]
+
+      # A unique index of the schema that no unique index of the copy
+      # covers: one with no condition, on some of its columns, that treats
+      # NULLs as it does or as equal. A plain index is named by its
+      # columns, and one with a condition or on an expression by its name.
+      # A row breaks it when another row of the table holds the same
+      # values, NULLs apart unless the index treats them as equal, among
+      # the rows its condition keeps.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs subject: String
+      # @rbs columns: Hash[String, untyped]
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.unique_indexes: (untyped model, untyped copy, untyped schema, String subject, Hash[String, untyped] columns, ^(String) -> bool left_out) -> Array[Constraint::Pending]
+
+      # @rbs ours: untyped
+      # @rbs index: untyped
+      # @rbs return: bool
+      def self.covers?: (untyped ours, untyped index) -> bool
+
+      # @rbs index: untyped
+      # @rbs return: bool
+      def self.equal_nulls?: (untyped index) -> bool
+
+      # @rbs model: untyped
+      # @rbs index: untyped
+      # @rbs named: Array[String]
+      # @rbs subject: String
+      # @rbs return: String
+      def self.index_query: (untyped model, untyped index, Array[String] named, String subject) -> String
+
+      # A check of the schema whose expression no validated check of the
+      # copy has. A row breaks it when its expression is false; a NULL
+      # passes a check, so NOT of it keeps only the false rows.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs rows: untyped
+      # @rbs return: Array[Constraint::Pending]
+      def self.checks: (untyped model, untyped copy, untyped schema, untyped rows) -> Array[Constraint::Pending]
+
+      # A foreign key of the schema that no validated foreign key of the
+      # copy has: the same columns, to the same table and key. A row breaks
+      # it when its columns are all set and no row of the parent table holds
+      # them.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs rows: untyped
+      # @rbs columns: Hash[String, untyped]
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.foreign_keys: (untyped model, untyped copy, untyped schema, untyped rows, Hash[String, untyped] columns, ^(String) -> bool left_out) -> Array[Constraint::Pending]
+
+      # A column or the columns of a key, as a foreign key names them.
+      # @rbs columns: untyped
+      # @rbs return: Array[String]
+      def self.column_names: (untyped columns) -> Array[String]
+
+      # @rbs definition: untyped
+      # @rbs return: bool
+      def self.validated?: (untyped definition) -> bool
+
+      # The one number +sql+ gives, read with writes refused.
+      # @rbs model: untyped
+      # @rbs sql: String
+      # @rbs return: Integer
+      def self.count: (untyped model, String sql) -> Integer
+
       # Writes +row+ into +model+'s table as the database will hold it, and
       # gives the record read back. The INSERT is built below the model's
       # attribute types, because insert! still runs normalizes (it strips a

@@ -567,6 +567,423 @@ module Rowshape
         end.reduce { |any, node| any.or(node) }
       end
 
+      # Runs +block+ with a connection to the database +config+ names, the
+      # database of one version's schema, opened apart from the app's
+      # connections and closed after: a Hash of settings, a URL, or the name
+      # of an environment of the app's database configuration, such as
+      # test, whose database of +model+'s name, or of the app's first when
+      # no model is given, it opens. The copy's own
+      # connections are never touched, so the scan reads the copy as the
+      # app connects to it.
+      #
+      # A database of another adapter than the copy's is refused: their
+      # columns, indexes, and checks are not written alike. So is one that
+      # holds no table, or a SQLite file that is not there, which SQLite
+      # would make empty: a schema mistyped would show no constraint at all.
+      # @rbs config: untyped
+      # @rbs model: untyped
+      # @rbs &block: (untyped) -> untyped
+      # @rbs return: untyped
+      def self.with_schema(config, model, &block)
+        model ||= ::ActiveRecord::Base
+        resolved = schema_config(config, model)
+        if resolved.adapter == "sqlite3" && !resolved.database.to_s.start_with?(":memory:", "file:") && !::File.exist?(resolved.database.to_s)
+          raise Error, "no database #{resolved.database} to read the schema from"
+        end
+
+        handler = ::ActiveRecord::ConnectionAdapters::ConnectionHandler.new
+        pool = handler.establish_connection(resolved, owner_name: "Rowshape::Schema")
+        pool.with_connection do |schema|
+          ours, theirs = model.with_connection(&:adapter_name), schema.adapter_name
+          raise Error, "the schema's database is #{theirs} and the copy's #{ours}, whose schemas are not written alike" unless ours == theirs
+          raise Error, "the schema's database #{resolved.database} holds no table" if schema.data_sources.empty?
+
+          block.call(schema)
+        end
+      ensure
+        handler&.clear_all_connections!
+      end
+
+      # The configuration +config+ names (with_schema).
+      # @rbs config: untyped
+      # @rbs model: untyped
+      # @rbs return: untyped
+      def self.schema_config(config, model)
+        return ::ActiveRecord::Base.configurations.resolve(config) unless config.is_a?(::String) && !config.include?(":")
+
+        name = model.connection_db_config.name
+        ::ActiveRecord::Base.configurations.configs_for(env_name: config, name:) or
+          raise Error, "no database #{name} in the #{config} environment of the app's database configuration; name another environment or a URL"
+      end
+
+      # The constraints of +model+'s table, planned and not counted: each
+      # uniqueness validator the code declares on the table's classes, and,
+      # with a connection to a +schema+, each NOT NULL, unique index, check,
+      # and foreign key that schema declares on the table and the copy
+      # lacks. A constraint that reads a column +except+ leaves out is left
+      # out with it. Each counts the rows of +part+ that break it with one
+      # query, on every row of the part: a sample is chosen by a digest of
+      # the key, which SQL cannot compute.
+      # @rbs model: untyped
+      # @rbs schema: untyped
+      # @rbs part: Part
+      # @rbs except: Array[String]
+      # @rbs return: Array[Constraint::Pending]
+      def self.constraints(model, schema: nil, part: Part::WHOLE, except: [])
+        name = model.table_name
+        left_out = ->(column) { except.include?("#{name}.#{column}") }
+        pending = uniqueness(model, part, left_out)
+        pending += model.with_connection { declared(model, _1, schema, part, left_out) } if schema&.data_source_exists?(name)
+        Constraint.numbered(pending.map(&:name)).each_with_index.map do |renamed, at|
+          raise Error, "#{name} has a constraint whose name holds a space or a comma: #{renamed}" unless Constraint.parts(name, renamed)
+
+          pending.fetch(at).with(name: renamed)
+        end
+      end
+
+      # A uniqueness validator runs on a stored row's valid? unless its on:
+      # leaves out :update. Validators of the table's subclasses follow its
+      # own, by name, so the order is the same on every run.
+      # @rbs model: untyped
+      # @rbs part: Part
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.uniqueness(model, part, left_out)
+        classes = [model, *model.descendants.sort_by { _1.name.to_s }]
+        validators = classes.flat_map { |klass| klass.validators.grep(::ActiveRecord::Validations::UniquenessValidator).map { [_1, declaring(klass, _1)] } }.uniq(&:first)
+        validators.flat_map do |validator, declaring|
+          on = validator.options[:on]
+          next [] if on && !Array(on).include?(:update)
+
+          validator.attributes.filter_map { |attribute| unique(model, validator, declaring, attribute.to_s, part, left_out) }
+        end
+      end
+
+      # The class that declares +validator+, which +klass+ holds: the
+      # highest of +klass+ and its superclasses that holds it. A validator
+      # keeps the class in no option it shows, and a subclass holds every
+      # validator of its superclass.
+      # @rbs klass: untyped
+      # @rbs validator: untyped
+      # @rbs return: untyped
+      def self.declaring(klass, validator)
+        klass = klass.superclass while klass.superclass.respond_to?(:validators) && klass.superclass.validators.include?(validator)
+        klass
+      end
+
+      # One attribute of a uniqueness validator, named by the attribute, its
+      # scope, and the class that declares it when that is a subclass of
+      # +model+. A row breaks it, as Rails' validator says, when another row
+      # of the validator's finder class, one that its conditions keep,
+      # holds the same values. SQL counts that only where it compares the
+      # values the query of the validator compares, so an option it cannot
+      # follow is a reason:
+      #
+      # - if and unless run Ruby on the row, and so do conditions that take
+      #   the record.
+      # - allow_blank skips a value Ruby calls blank, whitespace of any
+      #   script included, which no SQL of every database matches.
+      # - An attribute or a scope named by its association is read through
+      #   the parent row, so a row whose parent is gone compares as nil.
+      # - An attribute type that is not the column's own, such as one
+      #   normalizes, an enum, or encrypts decorates, changes the value
+      #   before the query compares it.
+      #
+      # The values each row holds are the ones compared: a before_validation
+      # that rewrites one before the validator runs is not followed.
+      # @rbs model: untyped
+      # @rbs validator: untyped
+      # @rbs declaring: untyped
+      # @rbs attribute: String
+      # @rbs part: Part
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Constraint::Pending?
+      def self.unique(model, validator, declaring, attribute, part, left_out)
+        options = validator.options
+        finder = declaring.abstract_class? ? model.base_class : declaring
+        scope = column_names(options[:scope])
+        named = [attribute, *scope]
+        return if named.any?(&left_out)
+
+        of = " of #{declaring.name}" if declaring < model
+        name = "#{model.table_name} uniqueness #{attribute}#{" scope #{scope.join(",")}" unless scope.empty?}#{of}"
+        conditions = options[:conditions]
+        reason = if options[:if] then "if"
+        elsif options[:unless] then "unless"
+        elsif conditions && conditions.arity != 0 then "conditions"
+        elsif options[:allow_blank] then "allow_blank"
+        elsif named.any? { finder._reflect_on_association(_1) } then "association"
+        elsif named.any? { !model.columns_hash.key?(_1) } then "no column"
+        elsif named.any? { !own_type?(finder, _1) } then "type"
+        end
+        return Constraint::Pending.new(name:, reason:, count: nil) if reason
+
+        Constraint::Pending.new(name:, reason: nil, count: -> { count(model, unique_query(model, finder, declaring, validator, named, part)) })
+      end
+
+      # Whether +model+ reads column +name+ through the type the connection
+      # gives the column, so a value the query compares is the value stored.
+      # @rbs model: untyped
+      # @rbs name: String
+      # @rbs return: bool
+      def self.own_type?(model, name)
+        column = model.columns_hash.fetch(name)
+        # Rails 8.1 keeps the type on the column; an earlier one asks the
+        # connection for the type of its SQL type.
+        cast = (column.cast_type if column.respond_to?(:cast_type)) || model.with_connection { _1.lookup_cast_type(column.sql_type) }
+        model.type_for_attribute(name).instance_of?(cast.class)
+      end
+
+      # The query that counts the rows of +part+ a uniqueness validator
+      # finds taken. It groups the finder's rows by what the validator
+      # compares: the attribute as the connection compares it for the
+      # validator's case_sensitive (lower-cased, or as binary on MySQL), and
+      # each scope column as it is, with NULL equal to NULL, as Rails'
+      # query compares a nil. In a group, c rows meet the conditions, s
+      # rows are rows the validator runs on in the part, and sc are both. A
+      # row of s is taken when another row of c holds its values: every row
+      # of s when c is 2 or more, and the s rows that are not the c row when
+      # c is 1.
+      # @rbs model: untyped
+      # @rbs finder: untyped
+      # @rbs declaring: untyped
+      # @rbs validator: untyped
+      # @rbs named: Array[String]
+      # @rbs part: Part
+      # @rbs return: String
+      def self.unique_query(model, finder, declaring, validator, named, part)
+        options = validator.options
+        table = finder.arel_table
+        group = finder.with_connection do |connection|
+          value = ::Arel::Nodes.build_quoted("")
+          named.each_with_index.map do |column, at|
+            attribute = table[column]
+            next attribute unless at.zero?
+
+            node = if !options.key?(:case_sensitive) then connection.default_uniqueness_comparison(attribute, value)
+            elsif options[:case_sensitive] then connection.case_sensitive_comparison(attribute, value)
+            else connection.case_insensitive_comparison(attribute, value)
+            end
+            node.right.is_a?(::Arel::Nodes::Bin) ? ::Arel::Nodes::Bin.new(node.left) : node.left
+          end
+        end
+        conditions = options[:conditions]
+        kept = conditions ? among(finder, finder.unscoped.instance_exec(&conditions)) : "1=1"
+        subject = subject(model, declaring, part)
+        rows = finder.unscoped
+        rows = rows.where(table[named.fetch(0)].not_eq(nil)) if options[:allow_nil]
+        sums = "SUM(CASE WHEN #{kept} THEN 1 ELSE 0 END) AS c, SUM(CASE WHEN #{subject} THEN 1 ELSE 0 END) AS s, " \
+          "SUM(CASE WHEN #{kept} AND #{subject} THEN 1 ELSE 0 END) AS sc"
+        inner = rows.select(::Arel.sql(sums)).group(*group).having(::Arel.sql("COUNT(*) > 1"))
+        "SELECT COALESCE(SUM(CASE WHEN c >= 2 THEN s ELSE s - sc END), 0) FROM (#{inner.to_sql}) groups WHERE c >= 1"
+      end
+
+      # The SQL that says a row is one the scan reads of +part+ and that
+      # +declaring+'s validators run on: a row of +declaring+ when it is a
+      # subclass of +model+, else of +model+, and, in a table of several
+      # classes, of a class the code has, since a row of another class is
+      # never built and never validated.
+      # @rbs model: untyped
+      # @rbs declaring: untyped
+      # @rbs part: Part
+      # @rbs return: String
+      def self.subject(model, declaring, part)
+        klass = declaring < model ? declaring : model
+        relation = within(klass.unscoped, model, key(model).fetch(0), part)
+        if klass == klass.base_class && klass.columns_hash.key?(klass.inheritance_column)
+          relation = relation.where(klass.inheritance_column => [nil, "", *[klass, *klass.descendants].map(&:sti_name)])
+        end
+        relation.where_clause.empty? ? "1=1" : among(model, relation)
+      end
+
+      # The SQL that says a row of +model+'s table is one of +relation+'s,
+      # by its key.
+      # @rbs model: untyped
+      # @rbs relation: untyped
+      # @rbs return: String
+      def self.among(model, relation)
+        key = key(model)
+        columns = model.with_connection { |connection| key.map { connection.quote_table_name("#{model.table_name}.#{_1}") } }
+        "(#{columns.join(", ")}) IN (#{relation.unscope(:select).select(*key).to_sql})"
+      end
+
+      # The NOT NULLs, unique indexes, checks, and foreign keys of
+      # +model+'s table that +schema+ declares and +copy+, the copy's
+      # connection, lacks. A check or a foreign key the copy holds but has
+      # not validated is lacking: its rows were never checked.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs part: Part
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.declared(model, copy, schema, part, left_out)
+        name = model.table_name
+        rows = within(model.unscoped, model, key(model).fetch(0), part)
+        subject = rows.where_clause.empty? ? "1=1" : among(model, rows)
+        columns = copy.columns(name).to_h { [_1.name, _1] }
+        not_null(model, schema, rows, columns, left_out) +
+          unique_indexes(model, copy, schema, subject, columns, left_out) +
+          checks(model, copy, schema, rows) +
+          foreign_keys(model, copy, schema, rows, columns, left_out)
+      end
+
+      # A NOT NULL the schema declares on a column the copy lets be NULL.
+      # @rbs model: untyped
+      # @rbs schema: untyped
+      # @rbs rows: untyped
+      # @rbs columns: Hash[String, untyped]
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.not_null(model, schema, rows, columns, left_out)
+        schema.columns(model.table_name).filter_map do |column|
+          ours = columns[column.name]
+          next if column.null || left_out.call(column.name) || (ours && !ours.null)
+
+          name = "#{model.table_name}.#{column.name} not null"
+          next Constraint::Pending.new(name:, reason: "no column", count: nil) unless ours
+
+          Constraint::Pending.new(name:, reason: nil, count: -> { count(model, rows.where(column.name => nil).select("COUNT(*)").to_sql) })
+        end
+      end
+
+      # A unique index of the schema that no unique index of the copy
+      # covers: one with no condition, on some of its columns, that treats
+      # NULLs as it does or as equal. A plain index is named by its
+      # columns, and one with a condition or on an expression by its name.
+      # A row breaks it when another row of the table holds the same
+      # values, NULLs apart unless the index treats them as equal, among
+      # the rows its condition keeps.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs subject: String
+      # @rbs columns: Hash[String, untyped]
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.unique_indexes(model, copy, schema, subject, columns, left_out)
+        table = model.table_name
+        ours = copy.indexes(table).select(&:unique)
+        schema.indexes(table).select(&:unique).filter_map do |index|
+          named = index.columns
+          next if named.is_a?(::Array) && named.any?(&left_out)
+          next if ours.any? { covers?(_1, index) }
+
+          name = named.is_a?(::Array) && index.where.nil? ? "#{table} unique #{named.join(",")}" : "#{table} unique index #{index.name}"
+          reason = if !named.is_a?(::Array) then "expression"
+          elsif index.lengths.is_a?(::Hash) ? !index.lengths.empty? : !index.lengths.nil? then "lengths"
+          elsif named.any? { !columns.key?(_1) } then "no column"
+          end
+          next Constraint::Pending.new(name:, reason:, count: nil) if reason
+
+          Constraint::Pending.new(name:, reason: nil, count: -> { count(model, index_query(model, index, named, subject)) })
+        end
+      end
+
+      # @rbs ours: untyped
+      # @rbs index: untyped
+      # @rbs return: bool
+      def self.covers?(ours, index)
+        return ours.columns == index.columns && ours.where == index.where unless ours.columns.is_a?(::Array) && index.columns.is_a?(::Array)
+
+        (ours.where.nil? || ours.where == index.where) && (ours.columns - index.columns).empty? && (!equal_nulls?(index) || equal_nulls?(ours))
+      end
+
+      # @rbs index: untyped
+      # @rbs return: bool
+      def self.equal_nulls?(index) = index.respond_to?(:nulls_not_distinct) && index.nulls_not_distinct ? true : false
+
+      # @rbs model: untyped
+      # @rbs index: untyped
+      # @rbs named: Array[String]
+      # @rbs subject: String
+      # @rbs return: String
+      def self.index_query(model, index, named, subject)
+        base = model.base_class
+        table = base.arel_table
+        rows = base.unscoped
+        rows = named.reduce(rows) { |kept, column| kept.where(table[column].not_eq(nil)) } unless equal_nulls?(index) #: untyped
+        rows = rows.where(::Arel.sql(index.where)) if index.where
+        inner = rows.select(::Arel.sql("SUM(CASE WHEN #{subject} THEN 1 ELSE 0 END) AS s")).group(*named.map { table[_1] }).having(::Arel.sql("COUNT(*) > 1"))
+        "SELECT COALESCE(SUM(s), 0) FROM (#{inner.to_sql}) groups"
+      end
+
+      # A check of the schema whose expression no validated check of the
+      # copy has. A row breaks it when its expression is false; a NULL
+      # passes a check, so NOT of it keeps only the false rows.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs rows: untyped
+      # @rbs return: Array[Constraint::Pending]
+      def self.checks(model, copy, schema, rows)
+        table = model.table_name
+        return [] unless schema.supports_check_constraints? && copy.supports_check_constraints?
+
+        ours = copy.check_constraints(table).select { validated?(_1) }.map { _1.expression.split.join(" ") }
+        schema.check_constraints(table).filter_map do |check|
+          next if ours.include?(check.expression.split.join(" "))
+
+          Constraint::Pending.new(name: "#{table} check #{check.name}", reason: nil,
+            count: -> { count(model, rows.where(::Arel.sql("NOT (#{check.expression})")).select("COUNT(*)").to_sql) })
+        end
+      end
+
+      # A foreign key of the schema that no validated foreign key of the
+      # copy has: the same columns, to the same table and key. A row breaks
+      # it when its columns are all set and no row of the parent table holds
+      # them.
+      # @rbs model: untyped
+      # @rbs copy: untyped
+      # @rbs schema: untyped
+      # @rbs rows: untyped
+      # @rbs columns: Hash[String, untyped]
+      # @rbs left_out: ^(String) -> bool
+      # @rbs return: Array[Constraint::Pending]
+      def self.foreign_keys(model, copy, schema, rows, columns, left_out)
+        table = model.table_name
+        return [] unless schema.supports_foreign_keys? && copy.supports_foreign_keys?
+
+        ours = copy.foreign_keys(table).select { validated?(_1) }.map { [column_names(_1.column), _1.to_table, column_names(_1.primary_key)] }
+        schema.foreign_keys(table).filter_map do |foreign|
+          named, parent, key = column_names(foreign.column), foreign.to_table, column_names(foreign.primary_key)
+          next if named.any?(&left_out) || ours.include?([named, parent, key])
+
+          name = "#{table} foreign key #{named.join(",")}"
+          reason = if named.any? { !columns.key?(_1) } then "no column"
+          elsif !copy.data_source_exists?(parent) then "no table"
+          elsif key.any? { !copy.column_exists?(parent, _1) } then "no column"
+          end
+          next Constraint::Pending.new(name:, reason:, count: nil) if reason
+
+          pairs = named.zip(key).map do |column, to|
+            "rowshape_parent.#{copy.quote_column_name(to)} = #{copy.quote_table_name("#{table}.#{column}")}"
+          end
+          missing = "NOT EXISTS (SELECT 1 FROM #{copy.quote_table_name(parent)} rowshape_parent WHERE #{pairs.join(" AND ")})"
+          set = named.reduce(rows) { |kept, column| kept.where.not(column => nil) } #: untyped
+          Constraint::Pending.new(name:, reason: nil, count: -> { count(model, set.where(::Arel.sql(missing)).select("COUNT(*)").to_sql) })
+        end
+      end
+
+      # A column or the columns of a key, as a foreign key names them.
+      # @rbs columns: untyped
+      # @rbs return: Array[String]
+      def self.column_names(columns) = Array(columns).map { String(_1) }
+
+      # @rbs definition: untyped
+      # @rbs return: bool
+      def self.validated?(definition) = !definition.respond_to?(:validated?) || definition.validated? ? true : false
+
+      # The one number +sql+ gives, read with writes refused.
+      # @rbs model: untyped
+      # @rbs sql: String
+      # @rbs return: Integer
+      def self.count(model, sql)
+        ::ActiveRecord::Base.while_preventing_writes do
+          Integer(model.with_connection { _1.select_value(sql, "Rowshape constraint") })
+        end
+      end
+
       # Writes +row+ into +model+'s table as the database will hold it, and
       # gives the record read back. The INSERT is built below the model's
       # attribute types, because insert! still runs normalizes (it strips a

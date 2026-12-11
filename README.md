@@ -749,6 +749,10 @@ Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state c
 every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })
 every.unread                           # {"reviews" => "ActiveRecord::StatementInvalid", "visits" => "Rowshape::Error"}
 
+keys = Rowshape::Verdicts::RowsFile.new("prod.json.rows")   # the key of each row whose verdict is not ok, which stays with the copy
+verdicts = Rowshape.verdicts([Member, Loan], schema: "test", rows: keys)   # in the app, against the copy; takes scan's from:, to:, sample:, checkpoint:, pause:, counts:, except:
+verdicts.table("members").constraints.map(&:name)   # ["members unique name", "members uniqueness name", "members.preferences not null"]
+
 members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features
 members.smallest_rows                  # {shape => row} for the cover

@@ -21,11 +21,16 @@ module Rowshape
   class Checkpoint
     # A table's place: the key of the last row read, how many rows were
     # read, whether every row was, and the count of each set of classes.
+    # A scan of verdicts adds the bytes its rows file held then, and, once
+    # the table is done, the count of each constraint, so a resumed scan
+    # cuts the keys it will write again and counts no constraint twice.
     Place = Data.define(
       :last, #: Array[untyped]?
       :read, #: Integer
       :done, #: bool
-      :counts #: Hash[Array[String], Integer]
+      :counts, #: Hash[Array[String], Integer]
+      :written, #: Integer?
+      :constraints #: Array[Constraint]?
     )
 
     # @rbs @made: bool
@@ -67,7 +72,9 @@ module Rowshape
         raise Error, "#{file} is the place of a scan of other #{what}; delete #{path} to scan again"
       end
       counts = data.fetch("counts").to_h { |classes, count| [classes.map { String(_1) }, Integer(count)] }
-      Place.new(last: data.fetch("last"), read: Integer(data.fetch("read")), done: data.fetch("done") == true, counts:)
+      written = data["written"]&.then { Integer(_1) }
+      constraints = data["constraints"]&.map { |name, broken, reason| Constraint.new(name: String(name), broken: broken&.then { Integer(_1) }, reason: reason&.then { String(_1) }) }
+      Place.new(last: data.fetch("last"), read: Integer(data.fetch("read")), done: data.fetch("done") == true, counts:, written:, constraints:)
     rescue Errno::ENOENT
       nil
     rescue JSON::ParserError, KeyError, TypeError, ArgumentError, NoMethodError => e
@@ -89,7 +96,8 @@ module Rowshape
       FileUtils.mkdir_p(path) unless @made
       @made = true
       file = file(table)
-      text = JSON.generate({scan: plain(scan), last: place.last, read: place.read, done: place.done, counts: place.counts.to_a})
+      constraints = place.constraints&.map { [_1.name, _1.broken, _1.reason] }
+      text = JSON.generate({scan: plain(scan), last: place.last, read: place.read, done: place.done, counts: place.counts.to_a, written: place.written, constraints:})
       ::File.write("#{file}.tmp", text)
       ::File.rename("#{file}.tmp", file)
     end
@@ -97,8 +105,23 @@ module Rowshape
     # @rbs return: bool
     def exist? = ::File.exist?(path)
 
+    # The bytes the rows file held at the last place kept of any table,
+    # which is where a resumed scan goes on writing it: 0 with no place.
+    # @rbs return: Integer
+    def written
+      ::Dir.glob(::File.join(path, "*.json")).map { Integer(JSON.parse(::File.read(_1)).fetch("written") || 0) }.max || 0
+    rescue JSON::ParserError, KeyError, TypeError, ArgumentError, NoMethodError => e
+      raise Error, "#{path} holds no place a scan kept: #{e.message}"
+    end
+
     # @rbs return: void
     def clear = FileUtils.rm_rf(path)
+
+    # Drops +table+'s place, so a scan given this checkpoint reads the
+    # table from its first row.
+    # @rbs table: String
+    # @rbs return: void
+    def forget(table) = FileUtils.rm_f(file(table))
 
     private
 

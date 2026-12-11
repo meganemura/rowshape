@@ -17,6 +17,9 @@ module Rowshape
   class Checkpoint
     # A table's place: the key of the last row read, how many rows were
     # read, whether every row was, and the count of each set of classes.
+    # A scan of verdicts adds the bytes its rows file held then, and, once
+    # the table is done, the count of each constraint, so a resumed scan
+    # cuts the keys it will write again and counts no constraint twice.
     class Place < Data
       attr_reader last(): Array[untyped]?
 
@@ -26,12 +29,16 @@ module Rowshape
 
       attr_reader counts(): Hash[Array[String], Integer]
 
-      def self.new: (Array[untyped]? last, Integer read, bool done, Hash[Array[String], Integer] counts) -> instance
-                  | (last: Array[untyped]?, read: Integer, done: bool, counts: Hash[Array[String], Integer]) -> instance
+      attr_reader written(): Integer?
 
-      def self.members: () -> [ :last, :read, :done, :counts ]
+      attr_reader constraints(): Array[Constraint]?
 
-      def members: () -> [ :last, :read, :done, :counts ]
+      def self.new: (Array[untyped]? last, Integer read, bool done, Hash[Array[String], Integer] counts, Integer? written, Array[Constraint]? constraints) -> instance
+                  | (last: Array[untyped]?, read: Integer, done: bool, counts: Hash[Array[String], Integer], written: Integer?, constraints: Array[Constraint]?) -> instance
+
+      def self.members: () -> [ :last, :read, :done, :counts, :written, :constraints ]
+
+      def members: () -> [ :last, :read, :done, :counts, :written, :constraints ]
     end
 
     @made: bool
@@ -73,8 +80,19 @@ module Rowshape
     # @rbs return: bool
     def exist?: () -> bool
 
+    # The bytes the rows file held at the last place kept of any table,
+    # which is where a resumed scan goes on writing it: 0 with no place.
+    # @rbs return: Integer
+    def written: () -> Integer
+
     # @rbs return: void
     def clear: () -> void
+
+    # Drops +table+'s place, so a scan given this checkpoint reads the
+    # table from its first row.
+    # @rbs table: String
+    # @rbs return: void
+    def forget: (String table) -> void
 
     private
 

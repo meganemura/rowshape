@@ -18,6 +18,7 @@ require_relative "rowshape/comparison"
 require_relative "rowshape/decided"
 require_relative "rowshape/part"
 require_relative "rowshape/checkpoint"
+require_relative "rowshape/verdicts"
 require_relative "rowshape/features"
 require_relative "rowshape/source/active_record"
 
@@ -88,6 +89,12 @@ module Rowshape
   # its times, so a shape holds the rule alone, as rowshape verdicts reads
   # it. The table still declares its columns: the rule names them.
   #
+  # constraints, when given, plans the constraints of each table before
+  # any row is read (Source::ActiveRecord.constraints), and the scan counts
+  # them after the table's rows, with pause after each query. rows, when
+  # given, takes the key of each row whose verdict is not ok
+  # (Verdicts::RowsFile).
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -109,9 +116,11 @@ module Rowshape
   # @rbs counts: :banded | :hidden
   # @rbs except: Array[String]
   # @rbs columns: bool
+  # @rbs constraints: (^(untyped, Part) -> Array[Constraint::Pending])?
+  # @rbs rows: Verdicts::RowsFile?
   # @rbs return: ShapeFile
   def self.scan(models, rule: true, keys: [], children: true, parents: true, parent_columns: [], progress: nil, from: nil, to: nil, sample: nil,
-    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0, counts: :banded, except: [], columns: true)
+    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0, counts: :banded, except: [], columns: true, constraints: nil, rows: nil)
     switches = Scan.new(columns:, rule:, children:, parents:, counts:)
     part = Part.new(from:, to:, sample:)
     plain = tables.map { Source::ActiveRecord.anonymous(_1) }
@@ -123,11 +132,29 @@ module Rowshape
     end
     built = tables(models + plain, keys:, children:, parents:, parent_columns:, except:, failed: note)
     built.each_key { Source::ActiveRecord.key_bounds(_1, part) } if part.ranged?
-    read = {} #: Hash[String, Census]
+    planned = {} #: Hash[String, Array[Constraint::Pending]]
     built.each do |model, table|
-      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:, checkpoint:, pause:, counts:, columns:)
+      planned[table.name] = constraints&.call(model, part) || []
     rescue StandardError => e
       note.call(table.name, e)
+    end
+    read = {} #: Hash[String, Census]
+    built.each do |model, table|
+      pending = planned[table.name] or next
+      start = rows&.size
+      begin
+        read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:, checkpoint:, pause:, counts:, columns:, constraints: pending, rows:)
+      rescue StandardError => e
+        # An error that stops the scan leaves the keys and the place as
+        # they are, and a resumed scan cuts the keys after the place. A
+        # table the scan goes on from is unread: its keys are taken back,
+        # and so is its place, which counted them.
+        note.call(table.name, e)
+        if rows && start
+          rows.cut(start)
+          checkpoint&.forget(table.name)
+        end
+      end
     end
     ShapeFile.new(tables: read, unread:, scan: switches)
   end
@@ -146,10 +173,14 @@ module Rowshape
   # @rbs pause: Float
   # @rbs counts: :banded | :hidden
   # @rbs columns: bool
+  # @rbs constraints: Array[Constraint::Pending]
+  # @rbs rows: Verdicts::RowsFile?
   # @rbs return: Census
-  def self.census(model, table, rule:, part:, batch:, progress:, checkpoint:, pause:, counts: :banded, columns: true)
+  def self.census(model, table, rule:, part:, batch:, progress:, checkpoint:, pause:, counts: :banded, columns: true, constraints: [], rows: nil)
     functions = functions(table, rule:, columns:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
     names = functions.flat_map(&:names)
+    verdict_at = rows && names.index(Feature::RULE)
+    key = verdict_at ? Source::ActiveRecord.key(model) : [] #: Array[String]
     # What a place's counts depend on: the code that classes a row, the
     # columns, children, and parents as the code declares them, and the
     # rows read. A parent's state columns are declared by its own table,
@@ -161,24 +192,76 @@ module Rowshape
       "rowshape" => VERSION, "columns" => table.columns.map(&:to_h), "children" => table.children, "parents" => table.parents.map(&:declared),
       "features" => names, "from" => part.from, "to" => part.to, "sample" => part.sample, "counts" => counts.to_s
     }
+    # A place of other constraints holds counts of them, so it is refused
+    # as one of other features is. A scan with none keeps the scan's own.
+    scan["constraints"] = constraints.map(&:name) unless constraints.empty?
     place = checkpoint&.place(table.name, scan)
     counts = Hash.new(0) #: Hash[Array[String], Integer]
     counts.merge!(place.counts) if place
     read = place ? place.read : 0
     unless place&.done
       progress&.call(table.name, read)
-      Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:, after: place&.last) do |rows, last, size|
-        unless rows.empty?
-          results = functions.map { _1.classes(rows) }
-          rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+      Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:, after: place&.last) do |batch_rows, last, size|
+        unless batch_rows.empty?
+          results = functions.map { _1.classes(batch_rows) }
+          batch_rows.each_with_index do |row, at|
+            classes = results.flat_map { _1.fetch(at) }
+            counts[classes] += 1
+            verdict = classes.fetch(verdict_at) if verdict_at
+            next if verdict.nil? || verdict == Features::Rule::OK
+
+            id = key.map { row.read_attribute(_1) }
+            rows&.write(table.name, id.one? ? id.fetch(0) : id, verdict)
+          end
         end
         progress&.call(table.name, read += size)
-        checkpoint&.keep(table.name, scan, Checkpoint::Place.new(last:, read:, done: false, counts:))
+        checkpoint&.keep(table.name, scan, Checkpoint::Place.new(last:, read:, done: false, counts:, written: rows&.size, constraints: nil))
         sleep(pause) if pause.positive?
       end
-      checkpoint&.keep(table.name, scan, Checkpoint::Place.new(last: nil, read:, done: true, counts:))
     end
-    Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample: part.sample, constraints: [])
+    counted = place&.constraints || constraints.map do |pending|
+      constraint = pending.call
+      sleep(pause) if pause.positive?
+      constraint
+    end
+    checkpoint&.keep(table.name, scan, Checkpoint::Place.new(last: nil, read:, done: true, counts:, written: rows&.size, constraints: counted)) unless place&.done
+    Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample: part.sample,
+      constraints: counted.sort_by(&:name))
+  end
+
+  # The verdict of today's rule on each row of each model, counted per
+  # table, with the rows that break each constraint the rule does not run:
+  # each uniqueness validator, and, with a schema (a Hash of settings, a
+  # URL, or the name of an environment of the app's database
+  # configuration), each NOT NULL, unique index, check, and foreign key
+  # that schema declares and the copy lacks. It reads the copy as scan
+  # does, and takes its arguments, so a file of it is a shape file whose
+  # shapes hold the rule alone (Scan::VERDICTS), which merge, audit, and
+  # compare read. rows, when given, takes the key of each row whose
+  # verdict is not ok.
+  # @rbs models: Array[untyped]
+  # @rbs schema: untyped
+  # @rbs rows: Verdicts::RowsFile?
+  # @rbs progress: (^(String, Integer) -> void)?
+  # @rbs from: untyped
+  # @rbs to: untyped
+  # @rbs sample: Integer?
+  # @rbs batch: Integer
+  # @rbs tables: Array[String]
+  # @rbs failed: (^(String, StandardError) -> void)?
+  # @rbs checkpoint: Checkpoint?
+  # @rbs pause: Float
+  # @rbs counts: :banded | :hidden
+  # @rbs except: Array[String]
+  # @rbs return: ShapeFile
+  def self.verdicts(models, schema: nil, rows: nil, progress: nil, from: nil, to: nil, sample: nil, batch: Source::ActiveRecord::BATCH, tables: [], failed: nil,
+    checkpoint: nil, pause: 0.0, counts: :banded, except: [])
+    read = lambda do |connection|
+      constraints = ->(model, part) { Source::ActiveRecord.constraints(model, schema: connection, part:, except:) }
+      scan(models, rule: true, children: false, parents: false, columns: false, progress:, from:, to:, sample:, batch:, tables:, failed:, checkpoint:, pause:, counts:,
+        except:, constraints:, rows:)
+    end
+    schema ? Source::ActiveRecord.with_schema(schema, models.first) { read.call(_1) } : read.call(nil)
   end
 
   # The table of each model, one model per table, the first, but the

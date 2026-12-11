@@ -70,6 +70,12 @@ module Rowshape
   # its times, so a shape holds the rule alone, as rowshape verdicts reads
   # it. The table still declares its columns: the rule names them.
   #
+  # constraints, when given, plans the constraints of each table before
+  # any row is read (Source::ActiveRecord.constraints), and the scan counts
+  # them after the table's rows, with pause after each query. rows, when
+  # given, takes the key of each row whose verdict is not ok
+  # (Verdicts::RowsFile).
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -91,8 +97,10 @@ module Rowshape
   # @rbs counts: :banded | :hidden
   # @rbs except: Array[String]
   # @rbs columns: bool
+  # @rbs constraints: (^(untyped, Part) -> Array[Constraint::Pending])?
+  # @rbs rows: Verdicts::RowsFile?
   # @rbs return: ShapeFile
-  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?progress: (^(String, Integer) -> void)?, ?from: untyped, ?to: untyped, ?sample: Integer?, ?batch: Integer, ?tables: Array[String], ?failed: (^(String, StandardError) -> void)?, ?checkpoint: Checkpoint?, ?pause: Float, ?counts: :banded | :hidden, ?except: Array[String], ?columns: bool) -> ShapeFile
+  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?progress: (^(String, Integer) -> void)?, ?from: untyped, ?to: untyped, ?sample: Integer?, ?batch: Integer, ?tables: Array[String], ?failed: (^(String, StandardError) -> void)?, ?checkpoint: Checkpoint?, ?pause: Float, ?counts: :banded | :hidden, ?except: Array[String], ?columns: bool, ?constraints: (^(untyped, Part) -> Array[Constraint::Pending])?, ?rows: Verdicts::RowsFile?) -> ShapeFile
 
   # The census of +model+'s rows of +part+, from the place checkpoint kept
   # of it, if any. The place is kept after the progress is said, so a stop
@@ -108,8 +116,37 @@ module Rowshape
   # @rbs pause: Float
   # @rbs counts: :banded | :hidden
   # @rbs columns: bool
+  # @rbs constraints: Array[Constraint::Pending]
+  # @rbs rows: Verdicts::RowsFile?
   # @rbs return: Census
-  def self.census: (untyped model, Table table, rule: bool, part: Part, batch: Integer, progress: (^(String, Integer) -> void)?, checkpoint: Checkpoint?, pause: Float, ?counts: :banded | :hidden, ?columns: bool) -> Census
+  def self.census: (untyped model, Table table, rule: bool, part: Part, batch: Integer, progress: (^(String, Integer) -> void)?, checkpoint: Checkpoint?, pause: Float, ?counts: :banded | :hidden, ?columns: bool, ?constraints: Array[Constraint::Pending], ?rows: Verdicts::RowsFile?) -> Census
+
+  # The verdict of today's rule on each row of each model, counted per
+  # table, with the rows that break each constraint the rule does not run:
+  # each uniqueness validator, and, with a schema (a Hash of settings, a
+  # URL, or the name of an environment of the app's database
+  # configuration), each NOT NULL, unique index, check, and foreign key
+  # that schema declares and the copy lacks. It reads the copy as scan
+  # does, and takes its arguments, so a file of it is a shape file whose
+  # shapes hold the rule alone (Scan::VERDICTS), which merge, audit, and
+  # compare read. rows, when given, takes the key of each row whose
+  # verdict is not ok.
+  # @rbs models: Array[untyped]
+  # @rbs schema: untyped
+  # @rbs rows: Verdicts::RowsFile?
+  # @rbs progress: (^(String, Integer) -> void)?
+  # @rbs from: untyped
+  # @rbs to: untyped
+  # @rbs sample: Integer?
+  # @rbs batch: Integer
+  # @rbs tables: Array[String]
+  # @rbs failed: (^(String, StandardError) -> void)?
+  # @rbs checkpoint: Checkpoint?
+  # @rbs pause: Float
+  # @rbs counts: :banded | :hidden
+  # @rbs except: Array[String]
+  # @rbs return: ShapeFile
+  def self.verdicts: (Array[untyped] models, ?schema: untyped, ?rows: Verdicts::RowsFile?, ?progress: (^(String, Integer) -> void)?, ?from: untyped, ?to: untyped, ?sample: Integer?, ?batch: Integer, ?tables: Array[String], ?failed: (^(String, StandardError) -> void)?, ?checkpoint: Checkpoint?, ?pause: Float, ?counts: :banded | :hidden, ?except: Array[String]) -> ShapeFile
 
   # The table of each model, one model per table, the first, but the
   # tables except names. A name in keys that is no JSON column of these

@@ -27,10 +27,12 @@ module Rowshape
 
     # Why a constraint is not counted: an option of a uniqueness validator
     # that plain SQL cannot follow, an attribute type that changes a value
-    # before the validator's query compares it (type), a column or a table
-    # the copy lacks, a unique index on an expression or a prefix of its
-    # columns, or the exception its query raised, as "raised Class".
-    REASONS = ["if", "unless", "conditions", "allow_blank", "type", "no column", "no table", "expression", "lengths"].freeze #: Array[String]
+    # before the validator's query compares it (type), an attribute or a
+    # scope named by its association, whose value Rails reads through the
+    # parent row (association), a column or a table the copy lacks, a
+    # unique index on an expression or a prefix of its columns, or the
+    # exception its query raised, as "raised Class".
+    REASONS = ["if", "unless", "conditions", "allow_blank", "type", "association", "no column", "no table", "expression", "lengths"].freeze #: Array[String]
     RAISED = "raised " #: String
 
     # The forms of a constraint's name, as a table's names fill them. A
@@ -95,6 +97,31 @@ module Rowshape
       return with(broken: nil, reason: reason || other.reason) if mine.nil? || yours.nil?
 
       with(broken: mine + yours)
+    end
+
+    # A constraint before it is counted: its name, and the query that
+    # counts the rows that break it, or the reason it is not counted. The
+    # source plans it before any row is read, so an argument it refuses
+    # stops a scan at once, and the scan counts it after the table's rows.
+    Pending = Data.define(
+      :name, #: String
+      :reason, #: String?
+      :count #: (^() -> Integer)?
+    )
+
+    class Pending
+      # The constraint with its count. A query the copy refuses, such as a
+      # check that reads a column the copy lacks, gives the class of its
+      # error as the reason, and the scan goes on.
+      # @rbs return: Constraint
+      def call
+        query = count
+        return Constraint.new(name:, broken: nil, reason:) unless query
+
+        Constraint.new(name:, broken: query.call, reason: nil)
+      rescue StandardError => e
+        Constraint.new(name:, broken: nil, reason: "#{RAISED}#{Grammar.named(e.class)}")
+      end
     end
   end
 end

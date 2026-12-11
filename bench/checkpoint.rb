@@ -63,7 +63,7 @@ Dir.mktmpdir("rowshape-bench") do |dir|
   census = Rowshape.scan([Loan], rule: options[:rule], children: false).table("loans")
   counts = census.counts.to_h { |shape, count| [shape.features.map(&:klass), count] }
   scan = {"features" => census.counts.keys.first.features.map(&:column)}
-  place = Rowshape::Checkpoint::Place.new(last: [rows], read: rows, done: false, counts:)
+  place = Rowshape::Checkpoint::Place.new(last: [rows], read: rows, done: false, counts:, written: nil, constraints: nil)
   keeps = 200
   started = clock
   keeps.times { checkpoint.keep("loans", scan, place) }

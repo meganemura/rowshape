@@ -99,10 +99,10 @@ class ResumeTest < Minitest::Test
       checkpoint = Rowshape::Checkpoint.new(File.join(dir, "c"), every: 1.0, clock: -> { times.shift || raise("the clock ran out") })
       scan = {"features" => ["name"]}
       kept = [1, 2, 3, 4].map do |read|
-        checkpoint.keep("members", scan, Rowshape::Checkpoint::Place.new(last: [read], read:, done: false, counts: {}))
+        checkpoint.keep("members", scan, Rowshape::Checkpoint::Place.new(last: [read], read:, done: false, counts: {}, written: nil, constraints: nil))
         checkpoint.place("members", scan).read
       end
-      checkpoint.keep("members", scan, Rowshape::Checkpoint::Place.new(last: nil, read: 5, done: true, counts: {["a"] => 5}))
+      checkpoint.keep("members", scan, Rowshape::Checkpoint::Place.new(last: nil, read: 5, done: true, counts: {["a"] => 5}, written: nil, constraints: nil))
       assert_equal [[1, 1, 3, 3], 5, {["a"] => 5}], [kept, checkpoint.place("members", scan).read, checkpoint.place("members", scan).counts]
     end
   end
@@ -113,7 +113,7 @@ class ResumeTest < Minitest::Test
     Dir.mktmpdir("rowshape") do |dir|
       checkpoint = Rowshape::Checkpoint.new(File.join(dir, "c"))
       names = ["a b", "a%20b", "public.loans", "本"]
-      names.each_with_index { |name, read| checkpoint.keep(name, {}, Rowshape::Checkpoint::Place.new(last: [name], read:, done: true, counts: {})) }
+      names.each_with_index { |name, read| checkpoint.keep(name, {}, Rowshape::Checkpoint::Place.new(last: [name], read:, done: true, counts: {}, written: nil, constraints: nil)) }
       assert_equal [0, 1, 2, 3], names.map { checkpoint.place(_1, {}).read }
       assert_equal %w[a%20b.json a%2520b.json public.loans.json %E6%9C%AC.json].sort, Dir.children(File.join(dir, "c")).sort
     end
