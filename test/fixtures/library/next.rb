@@ -12,6 +12,8 @@ class Member < ActiveRecord::Base
   has_many :loans
   enum :plan, {basic: "basic", plus: "plus", gold: "gold"}, validate: true
   enum :status, {active: "active", closed: "closed"}, validate: true
+  # As in library.rb: MariaDB keeps a JSON column as text with a check.
+  attribute :preferences, ActiveRecord::Type::Json.new
   validates :name, presence: true, length: {maximum: 20}
   validates :nickname, length: {maximum: 12}
   validates :fines_cents, numericality: {only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 9000}
