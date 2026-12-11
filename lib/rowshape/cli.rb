@@ -6,11 +6,14 @@ require_relative "../rowshape"
 
 module Rowshape
   # The rowshape command. scan and results run in the root of the app that
-  # holds the copy; rows, gaps, and absent read shape files anywhere. The
+  # holds the copy; merge, rows, gaps, and absent read shape files anywhere. The
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
-      usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--no-parents] [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--progress]
+      usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
+                           [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--progress]
+                           [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
+             rowshape merge FILE... --out FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
              rowshape absent FILE TABLE [--min-expected N] [--all]
@@ -25,6 +28,7 @@ module Rowshape
       command, *args = argv
       case command
       when "scan" then scan(args, out, err)
+      when "merge" then merge(args, out)
       when "rows" then rows(args, out)
       when "gaps" then gaps(args, out)
       when "absent" then absent(args, out)
@@ -41,7 +45,19 @@ module Rowshape
     class Usage < StandardError; end
 
     # The progress goes to err, where a terminal shows it, or with
-    # --progress, where a log keeps it.
+    # --progress, where a log keeps it. --all reads every model of the app
+    # after the ones named, and --table a table the code has no model of.
+    # A table that cannot be read is said on err with its error, at once,
+    # and named in the file and on out; the others are read and written,
+    # and the command exits 1.
+    #
+    # --resume keeps the scan's place in FILE.checkpoint beside the file,
+    # goes on from the place kept there, and deletes it once the file is
+    # written with every table read. A scan without --resume refuses to
+    # start where a place is kept: one that forgot the flag would read
+    # again for hours what the scan that stopped had read. --pause waits
+    # MS milliseconds after each batch. Ctrl-C stops the scan with exit
+    # code 130, as a shell gives a command an interrupt stopped.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs err: IO
@@ -51,36 +67,85 @@ module Rowshape
       children = !args.delete("--no-children")
       parents = !args.delete("--no-parents")
       progress = !args.delete("--progress").nil? || err.tty?
-      keys = named(args, "--keys")
-      parent_columns = named(args, "--parents")
-      at = args.index("--out") or raise Usage
-      path = args.delete_at(at + 1) or raise Usage
-      args.delete_at(at)
-      file = Rowshape.scan(models(args), rule:, keys:, children:, parents:, parent_columns:, progress: progress ? progress(err) : nil)
+      all = !args.delete("--all").nil?
+      resume = !args.delete("--resume").nil?
+      keys = values(args, "--keys")
+      parent_columns = values(args, "--parents")
+      tables = values(args, "--table")
+      path = value(args, "--out") or raise Usage
+      from, to = %w[--from --to].map { |flag| value(args, flag)&.then { Integer(_1, 10, exception: false) || _1 } }
+      sample = count(args, "--sample")
+      batch = count(args, "--batch") || Source::ActiveRecord::BATCH
+      pause = count(args, "--pause") || 0
+      raise Usage if args.empty? && !all && tables.empty?
+
+      checkpoint = Checkpoint.new("#{path}.checkpoint")
+      raise Error, "#{checkpoint.path} holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again" if !resume && checkpoint.exist?
+
+      models = models(args)
+      models += Source::ActiveRecord.models if all
+      failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message}" }
+      file = begin
+        Rowshape.scan(models, rule:, keys:, children:, parents:, parent_columns:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:,
+          checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0)
+      rescue Interrupt
+        # A stop the person asked for: no backtrace, and the way on.
+        err.puts(resume && checkpoint.exist? ? "stopped: run the same command to go on from #{checkpoint.path}" : "stopped")
+        return 130
+      end
+      status = wrote(file, path, out)
+      checkpoint.clear if resume && file.unread.empty?
+      status
+    end
+
+    # The files of parts of one copy, as one file whose counts add up.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.merge(args, out)
+      path = value(args, "--out") or raise Usage
+      raise Usage if args.empty? || args.any? { _1.start_with?("-") }
+
+      wrote(Rowshape.merge(args), path, out)
+    end
+
+    # Writes +file+ to +path+, and says so with the rows and shapes of
+    # each table, or the error of a table that was not read. It gives 1
+    # when a table was not read, so a script that runs it stops.
+    # @rbs file: ShapeFile
+    # @rbs path: String
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.wrote(file, path, out)
       file.write(path)
       out.puts "wrote #{path}"
-      file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}" }
-      0
+      read = file.tables.map { |name, census| [name, "#{name} rows=#{census.rows} shapes=#{census.counts.size}#{" sample=1/#{census.sample}" if census.sample}"] }
+      unread = file.unread.map { |name, error| [name, "#{name} error #{error}"] }
+      (read + unread).sort_by(&:first).each { out.puts _1.last }
+      file.unread.empty? ? 0 : 1
     end
 
     # A line on +err+ at most once a second: the table, the rows read from
     # it so far, and the rows per second since its scan began. A copy of
     # millions of rows takes minutes, and a scan that says nothing for
-    # minutes cannot be told from one that hangs. It keeps no place to
-    # resume from: a scan holds only counts, and a second scan reads the
-    # copy again from the start.
+    # minutes cannot be told from one that hangs. A table's scan begins
+    # with its first call, which a resumed scan makes with the rows read
+    # before it stopped, so the rate counts the rows this run read.
     # @rbs err: IO
     # @rbs clock: ^() -> Float
     # @rbs return: ^(String, Integer) -> void
     def self.progress(err, clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
       began = said = clock.call
+      current = nil #: String?
+      start = 0
       lambda do |table, rows|
         now = clock.call
-        if rows.zero?
+        if table != current || rows.zero?
+          current, start = table, rows
           began = said = now
         elsif now - said >= 1
           said = now
-          err.puts "#{table} rows=#{rows} rows/s=#{(rows / (now - began)).round}"
+          err.puts "#{table} rows=#{rows} rows/s=#{((rows - start) / (now - began)).round}"
         end
       end
     end
@@ -102,7 +167,11 @@ module Rowshape
 
     # What production has that the tests do not make. Exits 1 when there
     # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own.
+    # echoes another on a line of its own. A table either file could not
+    # read is named first, and has no gap lines: its gaps are not known,
+    # so the command exits 1 for it too. Then a table either file holds as
+    # a sample: a sample misses the rare shapes, and the gaps that follow
+    # can miss them too, or name a shape the tests' sample missed.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -110,9 +179,17 @@ module Rowshape
       all = !args.delete("--all").nil?
       prod_path, test_path = two(args)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
-      gaps = prod.tables.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
+      files = [[prod_path, prod], [test_path, test]] #: Array[[String, ShapeFile]]
+      files.each do |path, file|
+        file.unread.sort.each { |name, error| out.puts "#{name} error #{error} in #{path}: its rows were not read" }
+      end
+      files.each do |path, file|
+        file.tables.sort.each { |name, census| out.puts "#{name} sample 1/#{census.sample} in #{path}: a shape few rows hold can be missing" if census.sample }
+      end
+      known = prod.tables.reject { |name, _| test.unread.key?(name) }
+      gaps = known.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
       gaps.each { |gap| gap.lines(all:).each { out.puts _1 } }
-      gaps.all?(&:empty?) ? 0 : 1
+      gaps.all?(&:empty?) && prod.unread.empty? && test.unread.empty? ? 0 : 1
     end
 
     # Pairs of common features no row holds together, one line per fact.
@@ -140,8 +217,10 @@ module Rowshape
       rule = !args.delete("--no-rule")
       children = !args.delete("--no-children")
       parents = !args.delete("--no-parents")
-      keys = named(args, "--keys")
-      parent_columns = named(args, "--parents")
+      keys = values(args, "--keys")
+      parent_columns = values(args, "--parents")
+      raise Usage if args.empty?
+
       Rowshape.tables(models(args), keys:, children:, parents:, parent_columns:).each do |model, table|
         function = Rowshape.features(table, rule:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
         Source::ActiveRecord.each_result(model, function) do |result|
@@ -151,27 +230,55 @@ module Rowshape
       0
     end
 
-    # Takes each +flag+ NAME out of args, such as --keys TABLE.COLUMN.
+    # Takes +flag+ and the value after it out of args, and gives the value,
+    # or nil when args has no +flag+. A value can start with one -, as a
+    # negative key does, but not with --, as the next flag does.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: String?
+    def self.value(args, flag)
+      at = args.index(flag) or return
+      args.delete_at(at)
+      value = args.delete_at(at)
+      raise Usage if value.nil? || value.start_with?("--")
+
+      value
+    end
+
+    # Takes +flag+ and the whole number of 1 or more after it out of args.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: Integer?
+    def self.count(args, flag)
+      text = value(args, flag) or return
+      count = Integer(text, 10, exception: false)
+      raise Usage unless count&.positive?
+
+      count
+    end
+
+    # Takes each +flag+ and the value after it out of args, such as each
+    # --keys TABLE.COLUMN.
     # @rbs args: Array[String]
     # @rbs flag: String
     # @rbs return: Array[String]
-    def self.named(args, flag)
-      names = [] #: Array[String]
+    def self.values(args, flag)
+      values = [] #: Array[String]
       while (at = args.index(flag))
         args.delete_at(at)
-        name = args.delete_at(at)
-        raise Usage if name.nil? || name.start_with?("-")
+        value = args.delete_at(at)
+        raise Usage if value.nil? || value.start_with?("-")
 
-        names << name
+        values << value
       end
-      names
+      values
     end
 
     # Loads the app in the current directory and finds each model by name.
     # @rbs names: Array[String]
     # @rbs return: Array[untyped]
     def self.models(names)
-      raise Usage if names.empty? || names.any? { _1.start_with?("-") }
+      raise Usage if names.any? { _1.start_with?("-") }
 
       environment = ::File.expand_path("config/environment.rb")
       raise Error, "no config/environment.rb in #{Dir.pwd}; run rowshape in the root of the app" unless ::File.exist?(environment)

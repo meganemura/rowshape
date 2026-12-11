@@ -3,7 +3,7 @@
 module Rowshape
   module Source
     # The one code that touches ActiveRecord. It reads a model's columns and
-    # validators into a Table, and its rows in id order, in batches, with
+    # validators into a Table, and its rows in key order, in batches, with
     # writes refused, with the counts of their children and their parents.
     # Its one write is plant, which a test calls to put a row of a shape
     # into the test database. It requires nothing: the host app has loaded
@@ -31,12 +31,20 @@ module Rowshape
       # reads the row, as a find does, so a callback that runs on a find
       # runs there, and not inside the rule, which turns an error into the
       # row's verdict.
+      #
+      # A row whose inheritance column names no class of the code cannot be
+      # built at all: a find of it raises SubclassNotFound. That is the
+      # shape of the row, not a fault of the app, so the error is kept and
+      # raised by each question asked of the record, and the rule's verdict
+      # on the row is the error, as for a validator that raises.
       class Row
         @model: untyped
 
         @values: Hash[String, untyped]
 
         @record: untyped
+
+        @unbuilt: Exception?
 
         # @rbs model: untyped
         # @rbs values: Hash[String, untyped]
@@ -61,6 +69,11 @@ module Rowshape
         # The record a read of the row by the model gives.
         # @rbs return: untyped
         def record: () -> untyped
+
+        private
+
+        # @rbs return: void
+        def build: () -> void
       end
 
       # created_at and updated_at stay: a time's order with them is a
@@ -93,6 +106,23 @@ module Rowshape
       # @rbs model: untyped
       # @rbs return: Array[untyped]
       def self.followed: (untyped model) -> Array[untyped]
+
+      # Every model the app defines whose table a scan can read, one per
+      # table, in order of name: concrete and named, and the base class of
+      # a table of several classes, which reads every row of it. Where two
+      # models name one table, the first by name reads it. A Rails app
+      # loads its models when one is first named, so the app is loaded
+      # whole first. The join class a has_and_belongs_to_many builds is left
+      # out: its table has no key, and no code of the app names it.
+      # @rbs return: Array[untyped]
+      def self.models: () -> Array[untyped]
+
+      # A model of +name+, a table the code has no model of, which reads
+      # its columns as the database declares them. It reads no type column
+      # as a class, since no class of the code is stored there.
+      # @rbs name: String
+      # @rbs return: untyped
+      def self.anonymous: (String name) -> untyped
 
       # The has_many and has_one associations whose children a row counts.
       # One grouped query per batch counts them, so an association that
@@ -159,27 +189,72 @@ module Rowshape
       # @rbs return: untyped
       def self.model_named: (untyped model, untyped type) -> untyped
 
-      # Each row of +model+ in id order, as {table:, id:, key:}. +function+
-      # takes each batch of records and gives one key per record, in order.
-      # A tool that compares the copy before and after a change reads the
-      # same stream with its own function. The records are read as the scan
-      # reads its rows, so a row gives the same classes in both.
+      # Each row of +model+ in key order, as {table:, id:, key:}, where id
+      # is the key's value, or its values when the key is several columns.
+      # +function+ takes each batch of Rows, the ones the scan reads, and
+      # gives one key per row, in order; a function that needs the model's
+      # record asks a row for its record. A tool that compares the copy
+      # before and after a change reads the same stream with its own
+      # function. Handing it the scan's rows, not records, gives a row the
+      # same classes in both, and gives a row that no record can be built
+      # from its rule's verdict, where building the records stopped there.
       # @rbs model: untyped
-      # @rbs function: ^(Array[untyped]) -> Array[untyped]
+      # @rbs function: ^(Array[Row]) -> Array[untyped]
       # @rbs &block: (Hash[Symbol, untyped]) -> void
       # @rbs return: void
-      def self.each_result: (untyped model, ^(Array[untyped]) -> Array[untyped] function) { (Hash[Symbol, untyped]) -> void } -> void
+      def self.each_result: (untyped model, ^(Array[Row]) -> Array[untyped] function) { (Hash[Symbol, untyped]) -> void } -> void
 
-      # Each batch of +model+'s rows in id order, as Rows, with writes
-      # refused, and with the record of each row when +records+ is true. It
-      # reads the table without its default scope, and pages by the last id
-      # it read, so each query starts where the last one stopped.
+      # Each batch of +model+'s rows of +part+ in key order, as Rows, with
+      # writes refused, and with the record of each row when +records+ is
+      # true. It reads the table without its default scope, and pages by the
+      # last key it read, so each query starts where the last one stopped:
+      # after +after+, the key of a row read before, when given. The block
+      # takes the rows of the page that are in +part+'s sample, the key of
+      # the last row of the page, and how many rows the page held. A row
+      # left out of the sample is never built, so its record never is.
       # @rbs model: untyped
       # @rbs records: bool
       # @rbs size: Integer
-      # @rbs &block: (Array[Row]) -> void
+      # @rbs after: Array[untyped]?
+      # @rbs part: Part
+      # @rbs &block: (Array[Row], Array[untyped], Integer) -> void
       # @rbs return: void
-      def self.each_batch: (untyped model, records: bool, ?size: Integer) { (Array[Row]) -> void } -> void
+      def self.each_batch: (untyped model, records: bool, ?size: Integer, ?after: Array[untyped]?, ?part: Part) { (Array[Row], Array[untyped], Integer) -> void } -> void
+
+      # The columns of +model+'s primary key, which a scan pages by. A table
+      # with none is refused: paging by any other column can skip a row or
+      # read it twice, and paging by an offset reads the table again for
+      # every page.
+      # @rbs model: untyped
+      # @rbs return: Array[String]
+      def self.key: (untyped model) -> Array[String]
+
+      # The rows of +relation+ whose +key+ is in +part+. An integer key read
+      # from the command line is an Integer, and anything else would be
+      # cast to no key at all, which no row has, so it is refused.
+      # @rbs relation: untyped
+      # @rbs model: untyped
+      # @rbs key: String
+      # @rbs part: Part
+      # @rbs return: untyped
+      def self.within: (untyped relation, untyped model, String key, Part part) -> untyped
+
+      # Refuses a bound of +part+ that +model+'s key cannot read. A scan
+      # asks before it reads any table, so a bound the arguments got wrong
+      # stops it at once, not after hours of the tables before.
+      # @rbs model: untyped
+      # @rbs part: Part
+      # @rbs return: void
+      def self.key_bounds: (untyped model, Part part) -> void
+
+      # The rows after +last+ in key order: the first column greater, or
+      # the first equal and the second greater, and so on. Arel builds it
+      # from the key's attributes, so each value is cast as a where casts it.
+      # @rbs table: untyped
+      # @rbs key: Array[String]
+      # @rbs last: Array[untyped]
+      # @rbs return: untyped
+      def self.following: (untyped table, Array[String] key, Array[untyped] last) -> untyped
 
       # Writes +row+ into +model+'s table as the database will hold it, and
       # gives the record read back. The INSERT is built below the model's
@@ -190,6 +265,11 @@ module Rowshape
       # database refuses (a NOT NULL, a check, a foreign key) raises the
       # error ActiveRecord raises for it. It reads the record back without
       # the default scope, as the scan reads a table.
+      #
+      # A shape leaves out every column of the key, so a row of one holds
+      # none. A key the database makes needs nothing. A key it does not
+      # make, text or several columns, is the test's to give in +row+, and
+      # the database refuses the row without it.
       # @rbs model: untyped
       # @rbs row: Hash[String, untyped]
       # @rbs return: untyped
@@ -253,6 +333,22 @@ module Rowshape
       # @rbs validators: Array[untyped]
       # @rbs return: Array[String]?
       def self.listed: (untyped model, String name, Array[untyped] validators) -> Array[String]?
+
+      # The names the inheritance column of a table of several classes
+      # holds for the classes the code defines: the model's own, then each
+      # concrete subclass's by name. They are names of code, as an enum's
+      # values are, so a stored name no class has is not listed.
+      # @rbs model: untyped
+      # @rbs return: Array[String]
+      def self.classes: (untyped model) -> Array[String]
+
+      # An attribute the model encrypts holds ciphertext, whose length and
+      # characters say nothing of the value, so it is only there or not.
+      # Its class needs no key.
+      # @rbs model: untyped
+      # @rbs name: String
+      # @rbs return: bool
+      def self.encrypted?: (untyped model, String name) -> bool
 
       # @rbs value: untyped
       # @rbs return: bool

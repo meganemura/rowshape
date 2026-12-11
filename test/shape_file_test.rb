@@ -21,22 +21,27 @@ class ShapeFileTest < Minitest::Test
           )
         end
         table = Rowshape::Table.new(name:, columns:, children: tc.draw(arrays(text(min_size: 1, max_size: 6), max_size: 2)).uniq, parents:)
-        [name, Rowshape::Census.new(table:, counts:)]
+        [name, Rowshape::Census.new(table:, counts:, sample: tc.draw(optional(integers(min_value: 2, max_value: 100))))]
       end
-      file = Rowshape::ShapeFile.new(tables:)
+      unread = tc.draw(arrays(text(min_size: 1, max_size: 6), max_size: 2)).uniq.reject { tables.key?(_1) }
+      file = Rowshape::ShapeFile.new(tables:, unread: unread.to_h { [_1, tc.draw(sampled_from(["ActiveRecord::StatementInvalid", "Rowshape::Error"]))] })
       assert_equal floored(file), Rowshape::ShapeFile.parse(file.to_json)
     end
   end
 
-  def test_the_layout_puts_one_column_or_shape_on_a_line
+  def test_the_layout_puts_one_column_parent_or_shape_on_a_line
     member = Rowshape::Parent.new(name: "member", foreign_key: "member_id", foreign_type: nil, columns: [column("status", :string, listed: %w[active closed])])
     table = Rowshape::Table.new(name: "loans", columns: [column("renewals", :integer, min: 0, max: 3), column("title", :string, max_length: 40)], parents: [member])
-    census = Rowshape::Census.new(table:, counts: {shape(%w[renewals in], ["title", "len 2+ [ascii]"]) => 12, shape(%w[renewals <min], ["title", "len 1 [ja]"]) => 2})
-    assert_equal <<~JSON, Rowshape::ShapeFile.new(tables: {"loans" => census}).to_json
+    census = Rowshape::Census.new(table:, counts: {shape(%w[renewals in], ["title", "len 2+ [ascii]"]) => 12, shape(%w[renewals <min], ["title", "len 1 [ja]"]) => 2}, sample: 10)
+    assert_equal <<~JSON, Rowshape::ShapeFile.new(tables: {"loans" => census}, unread: {"holds" => "ActiveRecord::StatementInvalid"}).to_json
       {
-        "version": 4,
+        "version": 5,
         "tables": {
+          "holds": {
+            "error": "ActiveRecord::StatementInvalid"
+          },
           "loans": {
+            "sample": 10,
             "columns": [
               {"name":"renewals","kind":"integer","min":0,"max":3,"max_length":null,"listed":null,"keys":false},
               {"name":"title","kind":"string","min":null,"max":null,"max_length":40,"listed":null,"keys":false}
@@ -56,9 +61,9 @@ class ShapeFileTest < Minitest::Test
   end
 
   def test_a_file_of_another_kind_is_refused
-    assert_equal "not a rowshape file: version 3, expected 4", assert_raises(Rowshape::Error) { Rowshape::ShapeFile.parse(%q({"version":3})) }.message
+    assert_equal "not a rowshape file: version 4, expected 5", assert_raises(Rowshape::Error) { Rowshape::ShapeFile.parse(%q({"version":4})) }.message
     assert_equal "column a has an unknown kind money", assert_raises(Rowshape::Error) {
-      Rowshape::ShapeFile.parse(%q({"version":4,"tables":{"t":{"columns":[{"name":"a","kind":"money","min":null,"max":null,"max_length":null,"listed":null}],"shapes":[]}}}))
+      Rowshape::ShapeFile.parse(%q({"version":5,"tables":{"t":{"columns":[{"name":"a","kind":"money","min":null,"max":null,"max_length":null,"listed":null}],"shapes":[]}}}))
     }.message
   end
 end

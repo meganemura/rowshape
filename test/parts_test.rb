@@ -1,0 +1,173 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "active_record"
+require "tmpdir"
+require_relative "fixtures/library/catalog"
+
+# A scan of a part of a table: by a key of one column or several, of
+# numbers or of text, between two keys.
+class PartsTest < Minitest::Test
+  def setup
+    Library.connect(Library.database("test"))
+    Catalog.create_schema
+    Library.today!
+    Catalog.today!
+  end
+
+  def keys(model, size: 1000, part: Rowshape::Part::WHOLE)
+    keys = []
+    Rowshape::Source::ActiveRecord.each_batch(model, records: false, size:, part:) do |rows|
+      keys.concat(rows.map { _1.attributes_before_type_cast.values_at(*Array(model.primary_key)) })
+    end
+    keys
+  end
+
+  # Holds of member 1 and 2 on every item, so a page of two ends inside a
+  # member's holds.
+  def more_holds
+    Item.find_each { |item| [1, 2].each { Hold.find_or_create_by!(member_id: _1, item_id: item.id) { |hold| hold.placed_at = Time.utc(2026) } } }
+  end
+
+  def test_a_key_of_text_and_a_key_of_two_columns_read_every_row_once_in_key_order
+    more_holds
+    assert_equal Card.order(:number).pluck(:number).map { [_1] }, keys(Card, size: 2)
+    assert_equal Hold.order(:member_id, :item_id).pluck(:member_id, :item_id), keys(Hold, size: 2)
+    assert_equal Hold.count, Rowshape.scan([Hold], batch: 2).table("holds").rows
+  end
+
+  # A row of a shape holds no key, so a key the database does not make is
+  # the test's to give, and the record comes back by it.
+  def test_a_row_is_planted_with_the_key_the_test_gives
+    holds = Rowshape.scan([Hold]).table("holds")
+    hold = Rowshape.plant(Hold, holds.row(holds.counts.keys.first).merge("member_id" => 2, "item_id" => 3))
+    assert_equal [[2, 3], Time.utc(2000)], [hold.id, hold.placed_at]
+    cards = Rowshape.scan([Card], rule: false).table("cards")
+    row = cards.row(cards.counts.keys.first).merge("member_id" => 1)
+    assert_equal "T-1", Rowshape.plant(Card, row.merge("number" => "T-1")).id
+    assert_raises(ActiveRecord::NotNullViolation) { Rowshape.plant(Card, row) }
+  end
+
+  # The key is what tells rows apart, so it is no column of a shape.
+  def test_every_column_of_the_key_is_left_out
+    assert_equal %w[member_id holder], Rowshape::Source::ActiveRecord.table(Card).columns.map(&:name)
+    assert_equal %w[placed_at], Rowshape::Source::ActiveRecord.table(Hold).columns.map(&:name)
+  end
+
+  def test_a_table_with_no_primary_key_is_refused
+    error = assert_raises(Rowshape::Error) { Rowshape.scan([Visit]) }
+    assert_equal "visits has no primary key, and a scan pages by it", error.message
+  end
+
+  def test_a_part_reads_the_keys_from_its_start_up_to_its_end
+    part = ->(from, to) { Rowshape::Part.new(from:, to:) }
+    assert_equal [[2], [3], [4]], keys(Member, part: part.(2, 5))
+    assert_equal [[5], [6]], keys(Member, part: part.(5, nil))
+    assert_equal [[1]], keys(Member, part: part.(nil, 2))
+    assert_equal %w[C-0002 C-0003 C-0004].map { [_1] }, keys(Card, size: 2, part: part.("C-0002", "C-0005"))
+    more_holds
+    assert_equal Hold.where(member_id: 2...).order(:member_id, :item_id).pluck(:member_id, :item_id), keys(Hold, size: 3, part: part.(2, nil))
+    assert_equal 3, Rowshape.scan([Member], from: 2, to: 5).table("members").rows
+  end
+
+  def test_a_bound_an_integer_key_cannot_read_is_refused
+    error = assert_raises(Rowshape::Error) { Rowshape.scan([Member], from: "two") }
+    assert_equal "members.id is an integer, and two is none", error.message
+  end
+
+  # How the file writes a count, and so what a count read back is.
+  def floor(count) = count < Rowshape::ShapeFile::FLOOR ? 1 : count
+
+  # Members of the copy's shapes, drawn, planted, and scanned in ranges
+  # laid end to end, whole or as a sample. Added in memory, the ranges'
+  # counts are the counts of one scan. Through files, which write a count
+  # under 5 as 1, a merged count is the floor of the sum of the parts'
+  # floors: never above what one scan writes, and the same wherever no
+  # part holds a shape 2 to 4 times, where the merged file is one scan's
+  # file byte for byte. A sample holds no shape the table does not, and
+  # no more rows of one.
+  def test_ranges_merged_give_the_file_of_one_scan_but_for_banded_counts
+    Library.legacy!
+    copy = Rowshape.scan([Member], children: false).table("members")
+    Dir.mktmpdir("rowshape") do |dir|
+      Hegel.test(test_cases: 40) do |tc|
+        Member.transaction do
+          Member.delete_all
+          # Runs of one shape, and cuts at the start of a run or anywhere,
+          # so a part often holds a shape once or 5 times or more.
+          starts = tc.draw(arrays(tuples(sampled_from(copy.counts.keys), sampled_from([1, 2, 5, 6])), max_size: 8)).map do |shape, times|
+            times.times.map { Rowshape.plant(Member, copy.row(shape)).id }.first
+          end
+          ids = Member.order(:id).pluck(:id)
+          cuts = tc.draw(arrays(one_of(sampled_from([0] + starts), sampled_from([0] + ids)), max_size: 4)).uniq.sort
+          sample = tc.draw(sampled_from([nil, 2, 3]))
+          whole = Rowshape.scan([Member], children: false, sample:)
+          parts = ([nil] + cuts).zip(cuts + [nil]).map { |from, to| Rowshape.scan([Member], children: false, from:, to:, sample:) }
+          assert_equal whole.table("members"), parts.map { _1.table("members") }.reduce(:+)
+          every = Rowshape.scan([Member], children: false).table("members").counts
+          whole.table("members").counts.each { |shape, count| assert_operator count, :<=, every.fetch(shape) }
+
+          paths = parts.each_with_index.map { |part, at| File.join(dir, "#{at}.json").tap { part.write(_1) } }
+          merged = Rowshape.merge(paths)
+          one = Rowshape::ShapeFile.parse(whole.to_json).table("members").counts
+          assert_equal one.keys.sort_by(&:key), merged.table("members").counts.keys.sort_by(&:key)
+          merged.table("members").counts.each do |shape, count|
+            assert_equal parts.filter_map { _1.table("members").counts[shape] }.sum { floor(_1) }, count
+            assert_operator floor(count), :<=, one.fetch(shape)
+          end
+          banded = parts.any? { |part| part.table("members").counts.values.any? { floor(_1) != _1 } }
+          assert_equal whole.to_json, merged.to_json unless banded
+          raise ActiveRecord::Rollback
+        end
+      end
+    end
+  end
+
+  # A sample takes a row by a digest of its key, so it takes the same rows
+  # on every run, in every range, and on every database.
+  def test_a_sample_takes_rows_by_their_key
+    assert_equal [2, 4, 7, 9, 10, 11, 12], (1..12).select { Rowshape::Part.new(sample: 2).sampled?([_1]) }
+    assert_equal [6, 8, 9, 10, 12], (1..12).select { Rowshape::Part.new(sample: 3).sampled?([_1]) }
+    file = Rowshape.scan([Member, Card], sample: 2)
+    assert_equal [2, 2, 2], [file.table("members").rows, file.table("cards").rows, file.table("cards").sample]
+    assert_equal "a sample is 1 row in 2 or more, not in 1", assert_raises(Rowshape::Error) { Rowshape.scan([Member], sample: 1) }.message
+  end
+
+  def test_a_file_says_first_which_tables_it_holds_a_sample_of
+    file = Rowshape.scan([Member, Loan], sample: 2)
+    assert_equal [2, 2], Rowshape::ShapeFile.parse(file.to_json).tables.values.map(&:sample)
+    assert_equal [%(    "loans": {), %(      "sample": 2,), %(      "columns": [)], file.to_json.lines(chomp: true)[3, 3]
+    assert_nil Rowshape::ShapeFile.parse(Rowshape.scan([Loan]).to_json).table("loans").sample
+  end
+
+  def test_files_that_describe_a_table_differently_are_refused
+    Dir.mktmpdir("rowshape") do |dir|
+      write = ->(name, file) { File.join(dir, name).tap { file.write(_1) } }
+      plain = write.("plain.json", Rowshape.scan([Member]))
+      keyed = write.("keyed.json", Rowshape.scan([Member], keys: ["members.preferences"]))
+      alone = write.("alone.json", Rowshape.scan([Member], children: false))
+      sampled = write.("sampled.json", Rowshape.scan([Member], sample: 2))
+      assert_equal "members differs: sample none in #{plain}, 1/2 in #{sampled}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, sampled]) }.message
+      assert_equal "members differs: column preferences keys false in #{plain}, true in #{keyed}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, keyed]) }.message
+      assert_equal "members differs: children loans in #{plain}, none in #{alone}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, alone]) }.message
+      old = File.join(dir, "old.json").tap { File.write(_1, %({"version":1,"tables":{}})) }
+      assert_equal "#{old}: not a rowshape file: version 1, expected 5", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
+      error = assert_raises(Rowshape::Error) { Rowshape.scan([Member]).table("members") + Rowshape.scan([Member], keys: ["members.preferences"]).table("members") }
+      assert_equal "members differs: column preferences keys false in one, true in the other", error.message
+    end
+  end
+
+  # Ranges laid end to end, of any page size, read each row once, in key
+  # order, as one read of the whole table does.
+  def test_ranges_laid_end_to_end_read_each_row_once
+    more_holds
+    Hegel.test(test_cases: 50) do |tc|
+      model = tc.draw(sampled_from([Member, Card, Hold]))
+      whole = keys(model)
+      cuts = tc.draw(arrays(sampled_from(whole.map(&:first)), max_size: 4)).uniq.sort
+      size = tc.draw(integers(min_value: 1, max_value: 4))
+      parts = ([nil] + cuts).zip(cuts + [nil]).map { |from, to| Rowshape::Part.new(from:, to:) }
+      assert_equal whole, parts.flat_map { keys(model, size:, part: _1) }
+    end
+  end
+end

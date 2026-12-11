@@ -19,7 +19,7 @@ Use it when:
 Do not use it when:
 
 - there is no production copy. A scan of the test database alone shows only what the tests already make.
-- the rows you care about have no ActiveRecord model. rowshape reads models only.
+- the rows you care about are in a table with no primary key. rowshape pages by the key, and refuses such a table.
 - the question is one exact value, such as one customer's name. A shape holds the class of a value, never the value.
 
 ## Install
@@ -46,11 +46,7 @@ bundle install
 
 ### 1. Scan the copy
 
-Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in id order, and refuses to write. Name the model of every table whose rows you care about. This lists the app's models:
-
-```sh
-bin/rails runner 'Rails.application.eager_load!; puts ApplicationRecord.descendants.reject(&:abstract_class?).map(&:name).sort'
-```
+Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in key order, and refuses to write. Name the model of every table whose rows you care about, or read every model of the app with `--all`. `--table NAME` reads a table no model reads, such as one older code wrote, as the database declares its columns, with no rule and no children.
 
 Write the shape files under `tmp/`, which git ignores in a Rails app, until a person has read them (see "What the shape file holds"):
 
@@ -66,6 +62,28 @@ loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
+A table that cannot be read does not stop the scan. Its error goes to stderr at once, the summary and the file name the table with the class of its error, the other tables are written, and the command exits 1. On the library app with its catalog, which holds a model whose table the copy lacks and a table with no primary key:
+
+```sh
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan --all --table legacy_fines --out tmp/all.json
+```
+
+```text
+reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
+visits: Rowshape::Error: visits has no primary key, and a scan pages by it
+wrote tmp/all.json
+cards rows=6 shapes=2
+holds rows=6 shapes=1
+items rows=5 shapes=5
+legacy_fines rows=2 shapes=2
+loans rows=5 shapes=5
+members rows=6 shapes=6
+reviews error ActiveRecord::StatementInvalid
+visits error Rowshape::Error
+```
+
+Report each `error` line to the person: a model whose table the copy lacks is code newer than the copy, or a model nothing uses, and a table with no primary key cannot be scanned. `gaps` names a table either file could not read before anything else, prints no gap of it, and exits 1.
+
 The scan runs every validation on every row to give its `rule` feature, the ones that query included. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
 
 A copy of millions of rows takes minutes. When stderr is a terminal, or with `--progress`, the scan prints a line there at most once a second: the table, the rows read from it so far, and the rows per second since its scan began. On a copy of the library app with 200,000 members and 600,000 loans:
@@ -77,7 +95,35 @@ members rows=35000 rows/s=17136
 loans rows=579000 rows/s=19518
 ```
 
-A scan keeps no place to resume from. If it stops, run it again from the start. That copy took 43 seconds with the rule and 16 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
+That copy took 43 seconds with the rule and 16 without it, on a shared 4-CPU machine; half of the time with the rule is the app's own validations.
+
+Scan a large copy with `--resume`. It keeps the scan's place in a folder beside the file, and the same command run again goes on from it: a table that is done is not read again, and a table begun is read after the last key kept. Ctrl-C stops the scan with exit code 130 and says how to go on:
+
+```text
+stopped: run the same command to go on from tmp/prod.json.checkpoint
+```
+
+The file of a scan that stopped and went on is the file of one scan that never stopped, and the folder is deleted once the file is written with every table read. A scan without `--resume` refuses to start beside a kept place. The folder holds exact counts and the key of the last row read, which can be a value of a row: it stays on the machine that holds the copy, as `results` does. `--pause MS` waits after each batch, for a replica that serves others.
+
+The scan pages each table by its primary key: a number, a string such as a uuid, or several columns. A table with no primary key is refused with its name. `--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out, and a key of several columns is bounded by its first column. `--batch N` sets the rows each query reads (default 1000).
+
+`rowshape merge FILE... --out FILE` adds up the counts of each table of the files into one file. Scan a table too large for one run in ranges laid end to end, or each shard or tenant's database, then merge the files:
+
+```sh
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan Member Loan --to 4 --out tmp/prod-1.json
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan Member Loan --from 4 --out tmp/prod-2.json
+bundle exec rowshape merge tmp/prod-1.json tmp/prod-2.json --out tmp/prod.json
+```
+
+```text
+wrote tmp/prod.json
+loans rows=5 shapes=5
+members rows=6 shapes=6
+```
+
+On the library app that is the file of one scan, byte for byte. A merged count is a lower bound, as every count in a file is, and never above the count one scan writes. `merge` refuses files that describe a table differently, such as one scanned with `--keys` and one without, and names the table, what differs, and both files. Overlapping ranges count the rows they share twice.
+
+`--sample N` reads 1 row in N, chosen by key. Use it only for a first look at a table too large to read soon, or to time a whole scan. A sample misses the few rows an older version left, which are what you scan for: on the library app, a sample of 1 in 2 printed 9 of the 16 feature and pair lines of `gaps`. `gaps` names each sampled table on its first lines, `members sample 1/2 in tmp/prod-sample.json: a shape few rows hold can be missing`. Never decide from a sample that production holds no row of a shape, and never scan the tests' side as a sample.
 
 ### 2. Scan what the tests make
 
@@ -154,6 +200,19 @@ For each `feature` and `candidate pair` line, decide one of three, and write dow
 
 On the library app: `members feature name empty` is 1, because every page that lists members reads that name. `loans feature borrowed_at <=> returned_at after` is 2, and 1 too where the code sums the days a loan was out. `loans candidate pair lost true + returned_at set` is no chance: today's code never returns a lost loan, and production holds one that was returned, so it is 1 or 2. `loans feature member parent missing` is 2, a loan whose member was deleted, and 1 too wherever a page names a loan's borrower. `loans candidate pair member.status =closed + returned_at nil` is no chance either: today's code closes a member only when no loan of theirs is out, and production holds a loan out to a closed member, so it is 1 or 2.
 
+A table of several classes lists the names of the classes the code defines in its inheritance column, and reads each row as its own class. Scan the base class, `Item` here, not a subclass, which reads its own rows only. On the library app's catalog of books, discs, and other items, where older code left a scroll:
+
+```text
+items feature pages 0 rows=1
+items feature rule pages:greater_than rows=1
+items feature rule raised ActiveRecord::SubclassNotFound rows=1
+items feature type not listed rows=1
+items row rule=pages:greater_than {"type":"Book","title":"aa","pages":0,"minutes":null,"tags":"aa"}
+items row rule=raised ActiveRecord::SubclassNotFound {"type":"a","title":"a a","pages":null,"minutes":null,"tags":null}
+```
+
+`rule=pages:greater_than` is a validation of `Book` alone. `type not listed` with `raised ActiveRecord::SubclassNotFound` is a row of a class the code no longer has: every query that loads it raises, so a page that lists items fails. That is 1 or 2, never chance.
+
 ### 5. Plant the row in a test and see it fail
 
 Copy the JSON of a `row` line into the test as it is. It holds the least value of each class and no value from the database, so it can live in the test file, and the test needs no shape file. Plant the parent its `parents=` names first, and point each reference (a column whose name ends in `_id`, which the line fills with 1) at a row the test made. The line here has `parents={"member":{"plan":"basic","status":"closed"}}`, so the test plants a member of `rowshape rows tmp/test.json members`, a row today's code makes, with that plan and status put in:
@@ -197,6 +256,7 @@ Expected -1.000011574074074 to be >= 0.
 - A time as ISO 8601 text, as the line prints it, is written as ActiveRecord writes the column's type. A JSON column's value is written as JSON text.
 - What the database refuses (a NOT NULL, a check, a foreign key, a unique index) raises the error ActiveRecord raises for it, such as `ActiveRecord::InvalidForeignKey` or `ActiveRecord::RecordNotUnique`. A refusal of the row you copied is information: production cannot hold the row either, unless the constraint came after the row. A reference left at 1 fails this way when the table has a foreign key.
 - A line holds the least value of each class, so two rows of one shape hold the same values. When you plant one line twice and a unique index covers a column, the second plant raises `ActiveRecord::RecordNotUnique`. Give the second row its own value inside the same class: `"a1"` is `len 2+ [ascii digit]` as `"a0"` is.
+- A line holds no column of the primary key. A key the database makes needs nothing. Give a key it does not make, text or several columns, in the row, or the database refuses the row with `ActiveRecord::NotNullViolation`.
 - It raises `Rowshape::InProduction` where `Rails.env.production?` is true, and writes nothing.
 
 **Parents.** `parents=` says what the row's parent was through each `belongs_to`. rowshape plants no parent for you: `Rowshape.plant` writes the one row it is given, so the test shows every row it writes. For each association, `parents=` holds one of four things:
@@ -365,6 +425,7 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 ## What rowshape does not see
 
 - A value inside a class. Two names of the same length and kinds of character are one class, so a bug that needs one exact value is not found.
+- What an encrypted or a serialized column holds. An attribute the model `encrypts` is `nil` or `set`, and its class needs no key; without the app's keys, the rule of each row that holds one is `raised ActiveRecord::Encryption::Errors::Configuration`. A `serialize`d or `store` column is the class of the text its coder wrote. A row built from a shape holds `0` or text such as `aa` there, which the model cannot read back, so set such an attribute through the model where the test reads it.
 - Rows across tables, beyond how many children a row has through each `has_many` and `has_one`, and what its parent is through each `belongs_to`: missing or not, and the parent's state columns. What the children hold, the parent's other columns, a grandparent, and the children of a `through:` or polymorphic (`as:`) association are not read. Name a parent column the code reads as a state with `--parents TABLE.ASSOCIATION.COLUMN`.
 - Three features at once. The cover holds every pair; draw from `census.counts.keys` for a bug that needs three.
-- A table with no model, a column of a kind it does not know (a float, a binary: only `nil` or `set`), and rows the scan was not pointed at.
+- The rule and the children of a table with no model, which `--table` reads as the database declares its columns; a table with no primary key, which no scan reads; a column of a kind it does not know (a float, a binary: only `nil` or `set`); and rows the scan was not pointed at.

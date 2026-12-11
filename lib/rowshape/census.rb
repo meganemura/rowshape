@@ -5,9 +5,12 @@ module Rowshape
   # How many rows of one table have each shape, and the questions a test
   # suite asks of it. Every query is pure and reads only the counts, so a
   # census read back from a shape file answers the same as the scan did.
+  # sample is N when the scan read 1 row in N (Part), and nil when it read
+  # every row.
   Census = Data.define(
     :table, #: Table
-    :counts #: Hash[Shape, Integer]
+    :counts, #: Hash[Shape, Integer]
+    :sample #: Integer?
   )
 
   class Census
@@ -18,8 +21,9 @@ module Rowshape
     # place to keep it in is made first.
     # @rbs table: Table
     # @rbs counts: Hash[Shape, Integer]
+    # @rbs sample: Integer?
     # @rbs return: void
-    def initialize(table:, counts:)
+    def initialize(table:, counts:, sample: nil)
       @kept = {}
       super
     end
@@ -30,12 +34,12 @@ module Rowshape
     def self.count(table, shapes)
       counts = Hash.new(0) #: Hash[Shape, Integer]
       shapes.each { counts[_1] += 1 }
-      new(table:, counts: counts.to_h)
+      new(table:, counts: counts.to_h, sample: nil)
     end
 
     # @rbs table: Table
     # @rbs return: Census
-    def self.empty(table) = new(table:, counts: {})
+    def self.empty(table) = new(table:, counts: {}, sample: nil)
 
     # @rbs return: Integer
     def rows = counts.values.sum
@@ -171,6 +175,42 @@ module Rowshape
       holders
     end
 
+    # The census of the rows of both, as one scan of both counts them, for
+    # one table read in parts: key ranges, shards, tenants' databases. A
+    # count read back from a file is a lower bound (ShapeFile::FLOOR), so a
+    # sum of them is one too. Tables that differ do not add up, and nor do
+    # a sample and every row, or samples of other sizes.
+    # @rbs other: Census
+    # @rbs return: Census
+    def +(other)
+      what, ours, theirs = difference(other)
+      raise Error, "#{table.name} differs: #{what} #{ours} in one, #{theirs} in the other" if what
+
+      with(counts: counts.merge(other.counts) { |_, mine, yours| mine + yours })
+    end
+
+    # The first thing that tells this census's table from +other+'s, as
+    # what differs and the value of each, or nil when they are the same
+    # table: the same columns, as the code declared them, and the same
+    # counted children. Two such censuses were read by two scans that
+    # gave a row the same shape.
+    # @rbs other: Census
+    # @rbs return: [String, String, String]?
+    def difference(other)
+      return ["sample", fraction(sample), fraction(other.sample)] if sample != other.sample
+
+      ours, theirs = table.columns.to_h { [_1.name, _1.to_h] }, other.table.columns.to_h { [_1.name, _1.to_h] }
+      return ["columns", ours.keys.join(", "), theirs.keys.join(", ")] if ours.keys != theirs.keys
+
+      ours.each do |name, column|
+        attribute, value = column.find { |key, held| theirs.fetch(name).fetch(key) != held }
+        return ["column #{name} #{attribute}", JSON.generate(value), JSON.generate(theirs.fetch(name).fetch(attribute))] if attribute
+      end
+      return ["children", listed(table.children), listed(other.table.children)] if table.children != other.table.children
+
+      nil
+    end
+
     # What this census has and +other+ does not.
     # @rbs other: Census
     # @rbs return: Gap
@@ -184,6 +224,14 @@ module Rowshape
     end
 
     private
+
+    # @rbs names: Array[String]
+    # @rbs return: String
+    def listed(names) = names.empty? ? "none" : names.join(", ")
+
+    # @rbs sample: Integer?
+    # @rbs return: String
+    def fraction(sample) = sample ? "1/#{sample}" : "none"
 
     # @rbs &block: (Shape) -> Array[untyped]
     # @rbs return: Hash[untyped, Integer]

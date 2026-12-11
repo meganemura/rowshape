@@ -1,0 +1,94 @@
+# Generated from lib/rowshape/checkpoint.rb with RBS::Inline
+
+module Rowshape
+  # Where a scan keeps its place, so a scan that stops goes on from it:
+  # one file per table in a folder beside the shape file, which holds the
+  # scan that kept it, the key of the last row read, the rows read, whether
+  # the table is done, and the count of each set of classes so far. A file
+  # is written whole under another name and renamed over the old one, so a
+  # scan stopped at any moment, a kill included, leaves a place it reached
+  # whole, and never half of one.
+  #
+  # It holds what a shape file does not: exact counts, and the key of the
+  # last row read, which can be a value of a row, such as a code or an
+  # email that is a key. So it stays beside the shape file, on the machine
+  # that holds the copy, and the scan deletes it once it has written the
+  # file. It holds no other value.
+  class Checkpoint
+    # A table's place: the key of the last row read, how many rows were
+    # read, whether every row was, and the count of each set of classes.
+    class Place < Data
+      attr_reader last(): Array[untyped]?
+
+      attr_reader read(): Integer
+
+      attr_reader done(): bool
+
+      attr_reader counts(): Hash[Array[String], Integer]
+
+      def self.new: (Array[untyped]? last, Integer read, bool done, Hash[Array[String], Integer] counts) -> instance
+                  | (last: Array[untyped]?, read: Integer, done: bool, counts: Hash[Array[String], Integer]) -> instance
+
+      def self.members: () -> [ :last, :read, :done, :counts ]
+
+      def members: () -> [ :last, :read, :done, :counts ]
+    end
+
+    @made: bool
+
+    @kept: Hash[String, Float]
+
+    @every: Float
+
+    @clock: ^() -> Float
+
+    attr_reader path: String
+
+    # A place is kept at most once in +every+ seconds for each table, and
+    # always when the table is done: a scan stopped between two places reads
+    # again the rows after the earlier one, which costs less than keeping a
+    # place after every batch (docs/decisions/0014-a-scan-keeps-its-place-beside-the-file.md).
+    # @rbs path: String
+    # @rbs every: Float
+    # @rbs clock: ^() -> Float
+    # @rbs return: void
+    def initialize: (String path, ?every: Float, ?clock: ^() -> Float) -> void
+
+    # The place a scan of +scan+ left +table+ at, or nil when it kept none.
+    # A place another scan kept is refused, by what differs: its counts are
+    # of other classes, or of other rows.
+    # @rbs table: String
+    # @rbs scan: Hash[String, untyped]
+    # @rbs return: Place?
+    def place: (String table, Hash[String, untyped] scan) -> Place?
+
+    # Keeps +place+ for +table+, unless a place of it was kept less than
+    # every seconds ago and the table is not done.
+    # @rbs table: String
+    # @rbs scan: Hash[String, untyped]
+    # @rbs place: Place
+    # @rbs return: void
+    def keep: (String table, Hash[String, untyped] scan, Place place) -> void
+
+    # @rbs return: bool
+    def exist?: () -> bool
+
+    # @rbs return: void
+    def clear: () -> void
+
+    private
+
+    # Each table's file is named by its name, with each byte that is not a
+    # letter, a digit, _, ., or - written as %XX, so two names never share
+    # a file and every name makes one.
+    # @rbs table: String
+    # @rbs return: String
+    def file: (String table) -> String
+
+    # +scan+ as JSON reads it back, so a scan compares equal to the one
+    # read from a file.
+    # @rbs scan: Hash[String, untyped]
+    # @rbs return: Hash[String, untyped]
+    def plain: (Hash[String, untyped] scan) -> Hash[String, untyped]
+  end
+end

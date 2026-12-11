@@ -2,7 +2,7 @@
 
 module Rowshape
   # The rowshape command. scan and results run in the root of the app that
-  # holds the copy; rows, gaps, and absent read shape files anywhere. The
+  # holds the copy; merge, rows, gaps, and absent read shape files anywhere. The
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE: String
@@ -17,19 +17,46 @@ module Rowshape
     end
 
     # The progress goes to err, where a terminal shows it, or with
-    # --progress, where a log keeps it.
+    # --progress, where a log keeps it. --all reads every model of the app
+    # after the ones named, and --table a table the code has no model of.
+    # A table that cannot be read is said on err with its error, at once,
+    # and named in the file and on out; the others are read and written,
+    # and the command exits 1.
+    #
+    # --resume keeps the scan's place in FILE.checkpoint beside the file,
+    # goes on from the place kept there, and deletes it once the file is
+    # written with every table read. A scan without --resume refuses to
+    # start where a place is kept: one that forgot the flag would read
+    # again for hours what the scan that stopped had read. --pause waits
+    # MS milliseconds after each batch. Ctrl-C stops the scan with exit
+    # code 130, as a shell gives a command an interrupt stopped.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs err: IO
     # @rbs return: Integer
     def self.scan: (Array[String] args, untyped out, IO err) -> Integer
 
+    # The files of parts of one copy, as one file whose counts add up.
+    # @rbs args: Array[String]
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.merge: (Array[String] args, untyped out) -> Integer
+
+    # Writes +file+ to +path+, and says so with the rows and shapes of
+    # each table, or the error of a table that was not read. It gives 1
+    # when a table was not read, so a script that runs it stops.
+    # @rbs file: ShapeFile
+    # @rbs path: String
+    # @rbs out: IO
+    # @rbs return: Integer
+    def self.wrote: (ShapeFile file, String path, untyped out) -> Integer
+
     # A line on +err+ at most once a second: the table, the rows read from
     # it so far, and the rows per second since its scan began. A copy of
     # millions of rows takes minutes, and a scan that says nothing for
-    # minutes cannot be told from one that hangs. It keeps no place to
-    # resume from: a scan holds only counts, and a second scan reads the
-    # copy again from the start.
+    # minutes cannot be told from one that hangs. A table's scan begins
+    # with its first call, which a resumed scan makes with the rows read
+    # before it stopped, so the rate counts the rows this run read.
     # @rbs err: IO
     # @rbs clock: ^() -> Float
     # @rbs return: ^(String, Integer) -> void
@@ -43,7 +70,11 @@ module Rowshape
 
     # What production has that the tests do not make. Exits 1 when there
     # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own.
+    # echoes another on a line of its own. A table either file could not
+    # read is named first, and has no gap lines: its gaps are not known,
+    # so the command exits 1 for it too. Then a table either file holds as
+    # a sample: a sample misses the rare shapes, and the gaps that follow
+    # can miss them too, or name a shape the tests' sample missed.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -64,11 +95,26 @@ module Rowshape
     # @rbs return: Integer
     def self.results: (Array[String] args, untyped out) -> Integer
 
-    # Takes each +flag+ NAME out of args, such as --keys TABLE.COLUMN.
+    # Takes +flag+ and the value after it out of args, and gives the value,
+    # or nil when args has no +flag+. A value can start with one -, as a
+    # negative key does, but not with --, as the next flag does.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: String?
+    def self.value: (Array[String] args, String flag) -> String?
+
+    # Takes +flag+ and the whole number of 1 or more after it out of args.
+    # @rbs args: Array[String]
+    # @rbs flag: String
+    # @rbs return: Integer?
+    def self.count: (Array[String] args, String flag) -> Integer?
+
+    # Takes each +flag+ and the value after it out of args, such as each
+    # --keys TABLE.COLUMN.
     # @rbs args: Array[String]
     # @rbs flag: String
     # @rbs return: Array[String]
-    def self.named: (Array[String] args, String flag) -> Array[String]
+    def self.values: (Array[String] args, String flag) -> Array[String]
 
     # Loads the app in the current directory and finds each model by name.
     # @rbs names: Array[String]

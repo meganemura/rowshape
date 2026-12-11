@@ -4,17 +4,21 @@ module Rowshape
   # How many rows of one table have each shape, and the questions a test
   # suite asks of it. Every query is pure and reads only the counts, so a
   # census read back from a shape file answers the same as the scan did.
+  # sample is N when the scan read 1 row in N (Part), and nil when it read
+  # every row.
   class Census < Data
     attr_reader table(): Table
 
     attr_reader counts(): Hash[Shape, Integer]
 
-    def self.new: (Table table, Hash[Shape, Integer] counts) -> instance
-                | (table: Table, counts: Hash[Shape, Integer]) -> instance
+    attr_reader sample(): Integer?
 
-    def self.members: () -> [ :table, :counts ]
+    def self.new: (Table table, Hash[Shape, Integer] counts, Integer? sample) -> instance
+                | (table: Table, counts: Hash[Shape, Integer], sample: Integer?) -> instance
 
-    def members: () -> [ :table, :counts ]
+    def self.members: () -> [ :table, :counts, :sample ]
+
+    def members: () -> [ :table, :counts, :sample ]
   end
 
   class Census
@@ -25,8 +29,9 @@ module Rowshape
     # place to keep it in is made first.
     # @rbs table: Table
     # @rbs counts: Hash[Shape, Integer]
+    # @rbs sample: Integer?
     # @rbs return: void
-    def initialize: (table: Table, counts: Hash[Shape, Integer]) -> void
+    def initialize: (table: Table, counts: Hash[Shape, Integer], ?sample: Integer?) -> void
 
     # @rbs table: Table
     # @rbs shapes: Enumerable[Shape]
@@ -120,12 +125,38 @@ module Rowshape
     # @rbs return: Hash[Array[Feature], Array[Shape]]
     def holders: () -> Hash[Array[Feature], Array[Shape]]
 
+    # The census of the rows of both, as one scan of both counts them, for
+    # one table read in parts: key ranges, shards, tenants' databases. A
+    # count read back from a file is a lower bound (ShapeFile::FLOOR), so a
+    # sum of them is one too. Tables that differ do not add up, and nor do
+    # a sample and every row, or samples of other sizes.
+    # @rbs other: Census
+    # @rbs return: Census
+    def +: (Census other) -> Census
+
+    # The first thing that tells this census's table from +other+'s, as
+    # what differs and the value of each, or nil when they are the same
+    # table: the same columns, as the code declared them, and the same
+    # counted children. Two such censuses were read by two scans that
+    # gave a row the same shape.
+    # @rbs other: Census
+    # @rbs return: [String, String, String]?
+    def difference: (Census other) -> [ String, String, String ]?
+
     # What this census has and +other+ does not.
     # @rbs other: Census
     # @rbs return: Gap
     def -: (Census other) -> Gap
 
     private
+
+    # @rbs names: Array[String]
+    # @rbs return: String
+    def listed: (Array[String] names) -> String
+
+    # @rbs sample: Integer?
+    # @rbs return: String
+    def fraction: (Integer? sample) -> String
 
     # @rbs &block: (Shape) -> Array[untyped]
     # @rbs return: Hash[untyped, Integer]

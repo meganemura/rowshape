@@ -155,7 +155,7 @@ end
 def test_a_polymorphic_parent_is_found_by_its_type
   ActiveRecord::Schema.define { create_table(:notes, force: true) { _1.references :subject, polymorphic: true, type: :string } }
   Note.reset_column_information
-  [["Member", "1"], ["Loan", "2"], ["Member", "999"], ["Shelf", "1"], ["String", "1"], [nil, nil]].each { |type, id| Rowshape.plant(Note, {"subject_type" => type, "subject_id" => id}) }
+  [["Member", "1"], ["Loan", "2"], ["Member", "999"], ["Scroll", "1"], ["String", "1"], [nil, nil]].each { |type, id| Rowshape.plant(Note, {"subject_type" => type, "subject_id" => id}) }
   assert_equal [Rowshape::Parent.new(name: "subject", foreign_key: "subject_id", foreign_type: "subject_type", columns: [])], Rowshape::Source::ActiveRecord.table(Note).parents
   queries = []
   finding = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << payload[:sql] if payload[:name] == "Rowshape parents" }
@@ -164,7 +164,7 @@ def test_a_polymorphic_parent_is_found_by_its_type
   Rowshape::Source::ActiveRecord.each_result(Note, Rowshape.features(Rowshape::Source::ActiveRecord.table(Note), lookup:)) { results << _1[:key].find { |feature| feature.column == "subject parent" }.klass }
   assert_equal ["present", "present", "missing", "unknown type", "unknown type", "n/a"], results
   assert_equal 2, queries.size
-  refute_match(/Shelf|String/, Rowshape.scan([Note]).to_json)
+  refute_match(/Scroll|String/, Rowshape.scan([Note]).to_json)
 ensure
   ActiveSupport::Notifications.unsubscribe(finding) if finding
 end
@@ -317,7 +317,7 @@ end
 
   def test_each_result_streams_ids_and_keys_in_id_order
     results = []
-    Rowshape::Source::ActiveRecord.each_result(Loan, ->(batch) { batch.map(&:title) }) { results << _1 }
+    Rowshape::Source::ActiveRecord.each_result(Loan, ->(batch) { batch.map { _1.record.title } }) { results << _1 }
     assert_equal [1, 2, 3, 4, 5], results.map { _1[:id] }
     assert_equal({table: "loans", id: 1, key: "Dune"}, results.first)
   end

@@ -30,6 +30,31 @@ module Rowshape
   # rows read from it so far: with 0 as the table's scan begins, then
   # after each batch.
   #
+  # from and to bound the rows read by key, from included and to left
+  # out, so a table read in ranges and merged gives the file of one scan.
+  # sample reads 1 row in that many, chosen by key (Part), and the file
+  # says so on each table. batch is the rows each query reads.
+  #
+  # tables names tables the code has no model of. Each is read through a
+  # model the scan makes (Source::ActiveRecord.anonymous), as the database
+  # declares its columns, with no rule and no children: no code declares
+  # them. A table is read once, by the first model of it.
+  #
+  # failed, when given, is called with a table's name and the error that
+  # stopped its read, and the scan goes on to the next table; the file
+  # names the table as unread, with the error's class. Without it, the
+  # error stops the scan. A scan of every table of a large copy runs for
+  # hours, and one table the code cannot read is no reason to lose the
+  # others. A refusal of the arguments, a key that is no JSON column or a
+  # bound the key cannot read, stops the scan either way, before any row
+  # is read.
+  #
+  # checkpoint, when given, keeps the place each table was read to, and a
+  # scan given the same checkpoint goes on from that place: a table done
+  # is not read again, and a table begun is read after the last key kept
+  # (Checkpoint). pause is the seconds the scan waits after each batch, so
+  # a scan of a replica leaves room for the queries of others.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -40,20 +65,47 @@ module Rowshape
   # @rbs parents: bool
   # @rbs parent_columns: Array[String]
   # @rbs progress: (^(String, Integer) -> void)?
+  # @rbs from: untyped
+  # @rbs to: untyped
+  # @rbs sample: Integer?
+  # @rbs batch: Integer
+  # @rbs tables: Array[String]
+  # @rbs failed: (^(String, StandardError) -> void)?
+  # @rbs checkpoint: Checkpoint?
+  # @rbs pause: Float
   # @rbs return: ShapeFile
-  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?progress: (^(String, Integer) -> void)?) -> ShapeFile
+  def self.scan: (Array[untyped] models, ?rule: bool, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?progress: (^(String, Integer) -> void)?, ?from: untyped, ?to: untyped, ?sample: Integer?, ?batch: Integer, ?tables: Array[String], ?failed: (^(String, StandardError) -> void)?, ?checkpoint: Checkpoint?, ?pause: Float) -> ShapeFile
 
-  # The table of each model. A name in keys that is no JSON column of
-  # these tables, or one in parent_columns that is no column of a parent
-  # they read, is refused before any row is read: a misspelt name would
-  # otherwise scan for hours and keep nothing of it.
+  # The census of +model+'s rows of +part+, from the place checkpoint kept
+  # of it, if any. The place is kept after the progress is said, so a stop
+  # that the progress raises leaves the place of the batch before, and the
+  # batch it stopped at is read again.
+  # @rbs model: untyped
+  # @rbs table: Table
+  # @rbs rule: bool
+  # @rbs part: Part
+  # @rbs batch: Integer
+  # @rbs progress: (^(String, Integer) -> void)?
+  # @rbs checkpoint: Checkpoint?
+  # @rbs pause: Float
+  # @rbs return: Census
+  def self.census: (untyped model, Table table, rule: bool, part: Part, batch: Integer, progress: (^(String, Integer) -> void)?, checkpoint: Checkpoint?, pause: Float) -> Census
+
+  # The table of each model, one model per table, the first. A name in
+  # keys that is no JSON column of these tables, or one in parent_columns
+  # that is no column of a parent they read, is refused before any row is
+  # read: a misspelt name would otherwise scan for hours and keep nothing
+  # of it. A model whose table cannot be read, such as one with no key or
+  # no table, or a parent whose table cannot be, goes to failed, which
+  # raises by default, and a name of its table is not refused.
   # @rbs models: Array[untyped]
   # @rbs keys: Array[String]
   # @rbs children: bool
   # @rbs parents: bool
   # @rbs parent_columns: Array[String]
+  # @rbs failed: ^(String, StandardError) -> void
   # @rbs return: Hash[untyped, Table]
-  def self.tables: (Array[untyped] models, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String]) -> Hash[untyped, Table]
+  def self.tables: (Array[untyped] models, ?keys: Array[String], ?children: bool, ?parents: bool, ?parent_columns: Array[String], ?failed: ^(String, StandardError) -> void) -> Hash[untyped, Table]
 
   # The feature functions of a table as one function of a batch of
   # records, which gives each record its features in the batch's order.
@@ -80,6 +132,17 @@ module Rowshape
   # @rbs path: String
   # @rbs return: ShapeFile
   def self.load: (String path) -> ShapeFile
+
+  # The shape files at +paths+, scans of parts of one copy (key ranges,
+  # shards, tenants' databases), as one file in which the counts of each
+  # table add up (Census#+). A table that two files describe differently
+  # is refused with both files named: its shapes were read by other code.
+  # A table that a file names as unread is unread in the merge, with the
+  # error of the first such file: the others hold the counts of a part of
+  # it, which would read as the whole.
+  # @rbs paths: Array[String]
+  # @rbs return: ShapeFile
+  def self.merge: (Array[String] paths) -> ShapeFile
 
   # Writes +row+, a row of a shape (Census#row, a row line of gaps or rows,
   # or a draw of Rowshape::Hegel.rows), into +model+'s table exactly as
