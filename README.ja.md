@@ -664,8 +664,11 @@ members rows=6 shapes=6
 どの部分もその形を 2 から 4 件持っていなければ、1 回のスキャンが書く件数と同じになります([docs/decisions/0010-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md](docs/decisions/0010-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md))。
 
 テーブルを別のように書いたファイルは、足し合わせられないので、`merge` が断ります。
-別のコードで読んだもの、`--keys` が違うもの、数えた子が違うものです。
+別のコードで読んだもの、`--keys` が違うもの、数えた子が違うもの、読んだ親が違うものです。
 `members differs: column preferences keys false in prod-1.json, true in keyed.json` のように出ます。
+`--parents loans.member.deleted_at` を付けてスキャンしたファイルなら、`loans differs: parent member columns plan, status in prod-1.json, plan, status, deleted_at in deleted.json` と出ます。
+部分のスキャンは、行の親を親のテーブル全体から探します。
+そのため、ある範囲の貸し出しは別の範囲の会員を見つけ、部分は親を含めて 1 回のスキャンのファイルに合わさります([docs/decisions/0015-parents-in-a-scan-of-parts.md](docs/decisions/0015-parents-in-a-scan-of-parts.md))。
 ファイルは自分が読んだ範囲を記録しません。
 範囲は端をつないでください。
 重なった範囲の 2 つのファイルは、重なった行を 2 回数えます。

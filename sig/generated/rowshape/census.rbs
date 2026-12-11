@@ -136,9 +136,10 @@ module Rowshape
 
     # The first thing that tells this census's table from +other+'s, as
     # what differs and the value of each, or nil when they are the same
-    # table: the same columns, as the code declared them, and the same
-    # counted children. Two such censuses were read by two scans that
-    # gave a row the same shape.
+    # table: the same columns, as the code declared them, the same counted
+    # children, and the same parents, with the same state columns as their
+    # own tables declared them. Two such censuses were read by two scans
+    # that gave a row the same shape.
     # @rbs other: Census
     # @rbs return: [String, String, String]?
     def difference: (Census other) -> [ String, String, String ]?
@@ -149,6 +150,14 @@ module Rowshape
     def -: (Census other) -> Gap
 
     private
+
+    # The first thing that tells +ours+ from +theirs+, columns of a table
+    # or of a parent, which +prefix+ names, as difference gives it.
+    # @rbs prefix: String
+    # @rbs ours: Array[Column]
+    # @rbs theirs: Array[Column]
+    # @rbs return: [String, String, String]?
+    def columns_difference: (String prefix, Array[Column] ours, Array[Column] theirs) -> [ String, String, String ]?
 
     # @rbs names: Array[String]
     # @rbs return: String

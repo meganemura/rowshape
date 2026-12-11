@@ -78,44 +78,54 @@ class PartsTest < Minitest::Test
   # How the file writes a count, and so what a count read back is.
   def floor(count) = count < Rowshape::ShapeFile::FLOOR ? 1 : count
 
-  # Members of the copy's shapes, drawn, planted, and scanned in ranges
-  # laid end to end, whole or as a sample. Added in memory, the ranges'
-  # counts are the counts of one scan. Through files, which write a count
-  # under 5 as 1, a merged count is the floor of the sum of the parts'
-  # floors: never above what one scan writes, and the same wherever no
-  # part holds a shape 2 to 4 times, where the merged file is one scan's
-  # file byte for byte. A sample holds no shape the table does not, and
-  # no more rows of one.
+  # Members or loans of the copy's shapes, drawn, planted, and scanned in
+  # ranges laid end to end, whole or as a sample. A loan names a member
+  # who is active, closed, discarded, or gone, so its parent features take
+  # each of their classes. Added in memory, the ranges' counts are the
+  # counts of one scan. Through files, which write a count under 5 as 1,
+  # a merged count is the floor of the sum of the parts' floors: never
+  # above what one scan writes, and the same wherever no part holds a
+  # shape 2 to 4 times, where the merged file is one scan's file byte for
+  # byte. A sample holds no shape the table does not, and no more rows of
+  # one.
   def test_ranges_merged_give_the_file_of_one_scan_but_for_banded_counts
     Library.legacy!
-    copy = Rowshape.scan([Member], children: false).table("members")
+    members = Member.ids + [Member.maximum(:id) + 1]
+    named = {Member => [], Loan => ["loans.member.deleted_at"]}
+    scan = ->(model, **part) { Rowshape.scan([model], children: false, parent_columns: named.fetch(model), **part) }
+    copies = named.keys.to_h { [_1, scan.(_1).table(_1.table_name)] }
     Dir.mktmpdir("rowshape") do |dir|
       Hegel.test(test_cases: 40) do |tc|
-        Member.transaction do
-          Member.delete_all
+        model = tc.draw(sampled_from(named.keys))
+        copy = copies.fetch(model)
+        name = model.table_name
+        model.transaction do
+          model.delete_all
           # Runs of one shape, and cuts at the start of a run or anywhere,
           # so a part often holds a shape once or 5 times or more.
-          starts = tc.draw(arrays(tuples(sampled_from(copy.counts.keys), sampled_from([1, 2, 5, 6])), max_size: 8)).map do |shape, times|
-            times.times.map { Rowshape.plant(Member, copy.row(shape)).id }.first
+          runs = tc.draw(arrays(tuples(sampled_from(copy.counts.keys), sampled_from([1, 2, 5, 6]), sampled_from(members)), max_size: 8))
+          starts = runs.map do |shape, times, member|
+            row = model == Loan ? copy.row(shape).merge("member_id" => member) : copy.row(shape)
+            times.times.map { Rowshape.plant(model, row).id }.first
           end
-          ids = Member.order(:id).pluck(:id)
+          ids = model.order(:id).pluck(:id)
           cuts = tc.draw(arrays(one_of(sampled_from([0] + starts), sampled_from([0] + ids)), max_size: 4)).uniq.sort
           sample = tc.draw(sampled_from([nil, 2, 3]))
-          whole = Rowshape.scan([Member], children: false, sample:)
-          parts = ([nil] + cuts).zip(cuts + [nil]).map { |from, to| Rowshape.scan([Member], children: false, from:, to:, sample:) }
-          assert_equal whole.table("members"), parts.map { _1.table("members") }.reduce(:+)
-          every = Rowshape.scan([Member], children: false).table("members").counts
-          whole.table("members").counts.each { |shape, count| assert_operator count, :<=, every.fetch(shape) }
+          whole = scan.(model, sample:)
+          parts = ([nil] + cuts).zip(cuts + [nil]).map { |from, to| scan.(model, from:, to:, sample:) }
+          assert_equal whole.table(name), parts.map { _1.table(name) }.reduce(:+)
+          every = scan.(model).table(name).counts
+          whole.table(name).counts.each { |shape, count| assert_operator count, :<=, every.fetch(shape) }
 
           paths = parts.each_with_index.map { |part, at| File.join(dir, "#{at}.json").tap { part.write(_1) } }
           merged = Rowshape.merge(paths)
-          one = Rowshape::ShapeFile.parse(whole.to_json).table("members").counts
-          assert_equal one.keys.sort_by(&:key), merged.table("members").counts.keys.sort_by(&:key)
-          merged.table("members").counts.each do |shape, count|
-            assert_equal parts.filter_map { _1.table("members").counts[shape] }.sum { floor(_1) }, count
+          one = Rowshape::ShapeFile.parse(whole.to_json).table(name).counts
+          assert_equal one.keys.sort_by(&:key), merged.table(name).counts.keys.sort_by(&:key)
+          merged.table(name).counts.each do |shape, count|
+            assert_equal parts.filter_map { _1.table(name).counts[shape] }.sum { floor(_1) }, count
             assert_operator floor(count), :<=, one.fetch(shape)
           end
-          banded = parts.any? { |part| part.table("members").counts.values.any? { floor(_1) != _1 } }
+          banded = parts.any? { |part| part.table(name).counts.values.any? { floor(_1) != _1 } }
           assert_equal whole.to_json, merged.to_json unless banded
           raise ActiveRecord::Rollback
         end
@@ -147,13 +157,24 @@ class PartsTest < Minitest::Test
       keyed = write.("keyed.json", Rowshape.scan([Member], keys: ["members.preferences"]))
       alone = write.("alone.json", Rowshape.scan([Member], children: false))
       sampled = write.("sampled.json", Rowshape.scan([Member], sample: 2))
+      loans = write.("loans.json", Rowshape.scan([Loan]))
+      orphans = write.("orphans.json", Rowshape.scan([Loan], parents: false))
+      deleted = write.("deleted.json", Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"]))
       assert_equal "members differs: sample none in #{plain}, 1/2 in #{sampled}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, sampled]) }.message
       assert_equal "members differs: column preferences keys false in #{plain}, true in #{keyed}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, keyed]) }.message
       assert_equal "members differs: children loans in #{plain}, none in #{alone}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, alone]) }.message
+      assert_equal "loans differs: parents member in #{loans}, none in #{orphans}", assert_raises(Rowshape::Error) { Rowshape.merge([loans, orphans]) }.message
+      assert_equal "loans differs: parent member columns plan, status in #{loans}, plan, status, deleted_at in #{deleted}",
+        assert_raises(Rowshape::Error) { Rowshape.merge([loans, deleted]) }.message
       old = File.join(dir, "old.json").tap { File.write(_1, %({"version":1,"tables":{}})) }
       assert_equal "#{old}: not a rowshape file: version 1, expected 5", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
       error = assert_raises(Rowshape::Error) { Rowshape.scan([Member]).table("members") + Rowshape.scan([Member], keys: ["members.preferences"]).table("members") }
       assert_equal "members differs: column preferences keys false in one, true in the other", error.message
+      census = Rowshape.load(loans).table("loans")
+      member = census.table.parents.fetch(0)
+      older = member.with(columns: member.columns.map { _1.name == "status" ? _1.with(listed: %w[active]) : _1 })
+      error = assert_raises(Rowshape::Error) { census + census.with(table: census.table.with(parents: [older])) }
+      assert_equal %(loans differs: parent member column status listed ["active","closed"] in one, ["active"] in the other), error.message
     end
   end
 

@@ -191,23 +191,30 @@ module Rowshape
 
     # The first thing that tells this census's table from +other+'s, as
     # what differs and the value of each, or nil when they are the same
-    # table: the same columns, as the code declared them, and the same
-    # counted children. Two such censuses were read by two scans that
-    # gave a row the same shape.
+    # table: the same columns, as the code declared them, the same counted
+    # children, and the same parents, with the same state columns as their
+    # own tables declared them. Two such censuses were read by two scans
+    # that gave a row the same shape.
     # @rbs other: Census
     # @rbs return: [String, String, String]?
     def difference(other)
       return ["sample", fraction(sample), fraction(other.sample)] if sample != other.sample
 
-      ours, theirs = table.columns.to_h { [_1.name, _1.to_h] }, other.table.columns.to_h { [_1.name, _1.to_h] }
-      return ["columns", ours.keys.join(", "), theirs.keys.join(", ")] if ours.keys != theirs.keys
-
-      ours.each do |name, column|
-        attribute, value = column.find { |key, held| theirs.fetch(name).fetch(key) != held }
-        return ["column #{name} #{attribute}", JSON.generate(value), JSON.generate(theirs.fetch(name).fetch(attribute))] if attribute
-      end
+      columns = columns_difference("", table.columns, other.table.columns)
+      return columns if columns
       return ["children", listed(table.children), listed(other.table.children)] if table.children != other.table.children
 
+      ours, theirs = table.parents.to_h { [_1.name, _1] }, other.table.parents.to_h { [_1.name, _1] }
+      return ["parents", listed(ours.keys), listed(theirs.keys)] if ours.keys != theirs.keys
+
+      ours.each do |name, parent|
+        mine, yours = parent.to_h.except(:columns), theirs.fetch(name).to_h.except(:columns)
+        attribute, value = mine.find { |key, held| yours.fetch(key) != held }
+        return ["parent #{name} #{attribute}", JSON.generate(value), JSON.generate(yours.fetch(attribute))] if attribute
+
+        columns = columns_difference("parent #{name} ", parent.columns, theirs.fetch(name).columns)
+        return columns if columns
+      end
       nil
     end
 
@@ -224,6 +231,23 @@ module Rowshape
     end
 
     private
+
+    # The first thing that tells +ours+ from +theirs+, columns of a table
+    # or of a parent, which +prefix+ names, as difference gives it.
+    # @rbs prefix: String
+    # @rbs ours: Array[Column]
+    # @rbs theirs: Array[Column]
+    # @rbs return: [String, String, String]?
+    def columns_difference(prefix, ours, theirs)
+      ours, theirs = ours.to_h { [_1.name, _1.to_h] }, theirs.to_h { [_1.name, _1.to_h] }
+      return ["#{prefix}columns", listed(ours.keys), listed(theirs.keys)] if ours.keys != theirs.keys
+
+      ours.each do |name, column|
+        attribute, value = column.find { |key, held| theirs.fetch(name).fetch(key) != held }
+        return ["#{prefix}column #{name} #{attribute}", JSON.generate(value), JSON.generate(theirs.fetch(name).fetch(attribute))] if attribute
+      end
+      nil
+    end
 
     # @rbs names: Array[String]
     # @rbs return: String
