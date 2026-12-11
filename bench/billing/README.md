@@ -168,6 +168,20 @@ A person reads 498 lines to decide: 264 features and 234 pairs; the 118 `row` li
 
 Ordering the pairs by how far fewer rows hold them than if their two features were independent (lift, as `absent` reads) would not bring the planted pairs up. The closed accounts' pair has a lift of 0.05 and is first of the 65 in `subscriptions` in the order `gaps` prints, and first by lift too. The zero-item invoices are as often paid as other invoices, lift 0.999: they are 8th of the 46 pairs of `invoices` as printed, 17th by lift, and 24th by fewest rows. What makes that pair wrong is what the words mean, and a person reads it; the order stays.
 
+`test/rowshape/decided.txt` decides the 51 lines that the planted kinds make: each kind's lines and the lines the same rows make beside them, such as the nine lines of the 9,356 subscriptions with no period, and `invoices feature paid_at <=> created_at before`, the 898 invoices paid before issued again. `gaps --decided` took 11.2 s and printed 557 lines: 215 features, 232 pairs, and 108 rows left, then `51 decided`, no line stale. What is left is the classes production holds that the suite never makes: the other currencies and tenant tiers; 14 pairs of `quantity in` with another class, because the factory makes every subscription at quantity 1, the bound; and orders of times, because the factories fix each business time at one day, `Factories::NOW`, weeks before the clock writes `created_at`.
+
+### Step 4: five rows planted
+
+`test/planted/plants_test.rb` pastes five `row` lines of the whole copy's gaps and plants each with `Rowshape.plant`, pointing each reference at a row the test made, as the skill's step 5 does. Its five tests pass in 0.26 s, and say what today's code does:
+
+| Gap | Planted | What the code does |
+| --- | --- | --- |
+| `subscriptions candidate pair account.state =closed + canceled_at nil` (a parent) | an active subscription under an account the factory made and closed | `Invoice.draft_for` drafts an invoice for the closed account, and the subscription is valid |
+| `payments feature invoice parent missing` (an orphan) | a payment whose `invoice_id` names no invoice, of a card the test made | `payment.invoice` is nil, and a refund, `update!(status: "refunded")`, raises `RecordInvalid` on `invoice: blank` |
+| `plans feature type not listed` (a removed class) | a plan of type `a`, read back as a record of the table's columns | `Subscription#monthly_cents` of a subscription on it raises `ActiveRecord::SubclassNotFound` |
+| `memberships feature access =viewer` (a key of two columns) | a membership, with `account_id` and `user_id` merged into the row | without them the database refuses the row, `NotNullViolation` on `account_id`, because a line holds no column of the key; with them `Rowshape.plant` reads it back by `[account_id, user_id]` |
+| `line_items feature invoice parent missing` (the database refuses it) | a line item of the removed kind 4 whose invoice is gone | its `kind` reads as nil; with the stricter schema's foreign key added inside the test's transaction, the plant raises `ActiveRecord::InvalidForeignKey`: the key came after the rows, so they are a data fix before the migration |
+
 ## Findings
 
 Each finding of the run, with what was done about it. A fix in the gem is its own commit, with a test on the library app.
