@@ -64,3 +64,13 @@ What `generate.rb` planted at `--scale 1 --seed 1`, counted afterwards by the qu
 | rare: a description longer than today's bound | line_items | 4 |
 
 The copy at `--scale 1` holds 9,969,106 line items, 1,049,471 invoices, 913,965 payments, and about 14.2 million rows in all, in 2.2 GB. `generate.rb` wrote it in 76 seconds.
+
+## Findings
+
+Each finding of the run, with what was done about it. A fix in the gem is its own commit, with a test on the library app.
+
+| Step | Finding | Done |
+| --- | --- | --- |
+| 6 | The rule sent a query for each parent of each row: a Rails app requires every `belongs_to`, and the library app, plain ActiveRecord, never did. On Postgres that was nine tenths of a scan: 99,398 line items took 91.6 s with the rule and 2.4 s without, and the whole copy at `--scale 0.01` 128.6 s. | Fixed: the rule loads a batch's parents with one query per association (`docs/decisions/0025-the-rule-loads-a-batchs-parents-at-once.md`). 9.9 s and 15.0 s, the same file. |
+| 6 | A parent of a removed class (`SeatPlan`) in nearly every batch of subscriptions made the batch's load fail, and every row loaded its plan alone. | Fixed: each half of the batch is loaded apart, down to 16 rows. 5,004 plan loads for 5,000 subscriptions became 763; 20,000 subscriptions took 6.7 to 7.4 s, from 12.0 to 15.1. |
+| 1 | `--from` and `--to` bound the key of every table a scan reads. Postgres casts a number under a uuid key to nil, so `scan --all --to N` read no row of `api_tokens` in any part, and the merged file held none of its rows with no error. | Fixed: such a bound is refused before any row is read, `api_tokens.id holds uuid keys, and 100 is none`; the skill and the README say to leave such a table out of the ranged parts with `--except` and scan it apart. |
