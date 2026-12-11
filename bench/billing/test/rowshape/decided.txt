@@ -1,0 +1,57 @@
+# Gaps of the billing copy at --scale 1 --seed 1 that the team decided: the
+# kinds of row older code left, which answer_key.rb lists, and the lines
+# that the same rows make. One gap per line, as rowshape gaps prints it
+# without rows= and echoes=, then " # " and why. The other lines are the
+# classes production holds that the suite does not make yet.
+
+accounts feature name empty # should not exist: reported as a data fix; Account#display_name already shows "Account <id>" for it
+accounts feature rule name:blank # should not exist: the account with an empty name
+accounts feature rule name:blank,settings:not_an_object # should not exist: an empty name and settings of another JSON type
+accounts feature settings string # should not exist: settings older code wrote as a JSON string, reported as a data fix
+accounts feature rule settings:not_an_object # should not exist: the settings written as a JSON string
+coupons feature percent_off >max # should not exist: reported as a data fix; Coupon#discount_cents would take off more than the amount
+coupons feature rule percent_off:less_than_or_equal_to # should not exist: the coupon above 100 percent
+invoices feature currency nil # should not exist: invoices from before the currency was required; the stricter change fills them before its NOT NULL
+invoices feature rule currency:blank # should not exist: the invoice with no currency
+invoices feature rule currency:blank,number:invalid # should not exist: no currency, and a number of an older form
+invoices feature rule number:invalid # today's code must handle it: numbers of an older form, which InvoiceNumberValidator refuses on the next save
+invoices feature issued_at <=> paid_at after # should not exist: paid before issued, reported as a data fix; Invoice#days_to_pay is below zero for it
+invoices feature paid_at <=> created_at before # should not exist: the invoice paid before it was issued
+invoices candidate pair line_items count 0 + paid_at set # should not exist: a paid invoice with no line item; Invoice#average_line_cents divides by zero on it
+line_items feature invoice parent missing # should not exist: test/planted/plants_test.rb plants it, and the stricter schema's foreign key refuses it
+line_items feature invoice.status n/a # should not exist: the line item whose invoice is gone
+line_items feature kind not listed # today's code must handle it: test/planted/plants_test.rb reads the kind 4 as nil
+line_items feature rule kind:inclusion # today's code must handle it: the line item of the removed kind
+line_items feature rule kind:inclusion,quantity:less_than_or_equal_to # today's code must handle it: the removed kind, with a quantity above the bound
+line_items feature quantity >max # should not exist: reported as a data fix; the stricter schema's check refuses it
+line_items feature rule quantity:less_than_or_equal_to # should not exist: the quantity above the bound
+line_items feature period_start <=> period_end after # should not exist: one row, reported as a data fix
+line_items feature rule period_end:before_start # should not exist: the period that ends before it starts
+line_items feature unit_amount_cents <min # should not exist: two rows, reported as a data fix
+line_items feature rule unit_amount_cents:greater_than_or_equal_to # should not exist: the unit price below zero
+line_items feature description len >200 [ascii space] # should not exist: four rows from before the bound, reported as a data fix
+line_items feature rule description:too_long # should not exist: the description longer than the bound
+payments feature invoice parent missing # should not exist: test/planted/plants_test.rb plants it; such a payment cannot be refunded
+payments feature invoice.status n/a # should not exist: the payment whose invoice is gone
+payments feature source parent unknown type # should not exist: a source type the code never had, reported as a data fix
+payments feature rule raised NameError # should not exist: the payment of the unknown source type
+plans feature type not listed # today's code must handle it: test/planted/plants_test.rb plants a plan of the removed class
+plans feature rule raised ActiveRecord::SubclassNotFound # today's code must handle it: the plan of the removed class
+subscriptions feature plan.type not listed # today's code must handle it: test/planted/plants_test.rb; Subscription#monthly_cents raises on it
+subscriptions feature rule raised ActiveRecord::SubclassNotFound # today's code must handle it: the subscription of a plan of the removed class
+subscriptions feature quantity <min # should not exist: reported as a data fix
+subscriptions feature rule quantity:greater_than_or_equal_to # should not exist: the quantity below 1
+subscriptions feature current_period_start nil # today's code must handle it: subscriptions from before periods were kept; the stricter change requires them
+subscriptions feature current_period_end nil # today's code must handle it: the subscription with no period
+subscriptions feature current_period_end <=> created_at n/a # today's code must handle it: the subscription with no period
+subscriptions feature current_period_end <=> updated_at n/a # today's code must handle it: the subscription with no period
+subscriptions feature current_period_start <=> created_at n/a # today's code must handle it: the subscription with no period
+subscriptions feature current_period_start <=> current_period_end n/a # today's code must handle it: the subscription with no period
+subscriptions feature current_period_start <=> updated_at n/a # today's code must handle it: the subscription with no period
+subscriptions feature started_at <=> current_period_end n/a # today's code must handle it: the subscription with no period
+subscriptions feature started_at <=> current_period_start n/a # today's code must handle it: the subscription with no period
+subscriptions feature rule raised NoMethodError # today's code must handle it: the period check raises on a subscription with no period
+subscriptions candidate pair account.state =closed + canceled_at nil # should not exist: test/planted/plants_test.rb plants one, and Invoice.draft_for bills the closed account
+users feature name len 2+ [ascii space] pad # should not exist: names from before normalizes strips them; the next save strips them
+users feature name len 2+ [ascii ja space] pad # should not exist: a padded name from before normalizes
+users feature name len 2+ [ja space] pad # should not exist: a padded name from before normalizes
