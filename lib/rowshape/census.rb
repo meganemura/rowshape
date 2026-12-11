@@ -323,13 +323,16 @@ module Rowshape
 
     # One fact per line, in a stable order, for an agent to read. The pairs
     # that one set of rows holds are one line, which names how many other
-    # pairs echo it; all: true gives every pair a line.
+    # pairs echo it; all: true gives every pair a line. counts: false
+    # leaves out rows=, for a census whose file hid its counts.
     # @rbs all: bool
+    # @rbs counts: bool
     # @rbs return: Array[String]
-    def lines(all: false)
+    def lines(all: false, counts: true)
       name = census.table.name
-      features.map { |feature, count| "#{name} feature #{feature} rows=#{count}" } +
-        groups(all).map { |pair, count, echoes| "#{name} candidate pair #{pair.join(" + ")} rows=#{count}#{" echoes=#{echoes}" if echoes.positive?}" } +
+      rows = ->(count) { " rows=#{count}" if counts }
+      features.map { |feature, count| "#{name} feature #{feature}#{rows.call(count)}" } +
+        groups(all).map { |pair, count, echoes| "#{name} candidate pair #{pair.join(" + ")}#{rows.call(count)}#{" echoes=#{echoes}" if echoes.positive?}" } +
         shapes.map { |shape| "#{name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}#{beside(shape)}" }
     end
 

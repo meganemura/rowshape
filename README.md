@@ -66,7 +66,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 - The pairs that the same rows hold are one line. `echoes=3` says that three more pairs name the same rows: here, the orders of the returned time with the other times of the lost loan. The line names the pair that reads the fewest orders, because an order with a `nil` time only repeats the `nil`. `gaps --all` prints each pair on a line of its own.
 - A `row` line is the smallest row of one shape. The shapes are chosen greedily, a shape that alone holds a feature or a pair first, so that a few rows show every gap. Features and pairs that the same shapes hold count once, so the orders that repeat a `nil` time add no row. Its times keep every order of the shape. `rule=` is what today's validations say about the row: `ok`, or each `attribute:error` they report. `children=` is the class of each child count of the shape: a test makes that many children beside the row. `parents=` is the parent the row needs through each `belongs_to`, the least value of each of the parent's state columns, or why the row has none (`"missing"`): a test plants the parent first.
 
-`gaps` prints nothing and exits 0 when the tests hold every feature and pair. It exits 1 when there is a gap, so a CI job can run it.
+`gaps` prints nothing and exits 0 when the tests hold every feature and pair. It exits 1 when there is a gap, so a CI job can run it. It refuses two files whose scans read other features, `scan differs: rule true in prod.json, false in test.json` for a scan of the tests with `--no-rule`, because a feature one side never read would be a gap by the switch alone. Scan both sides with the same switches.
 
 ## Use the shapes in a test
 
@@ -309,7 +309,8 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 ```json
 {
-  "version": 5,
+  "version": 6,
+  "scan": {"rule":true,"children":true,"parents":true,"counts":"banded"},
   "tables": {
     "members": {
       "columns": [
@@ -337,7 +338,8 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 }
 ```
 
-- **A count under 5 is written as 1.** A rare shape can point at one person, and a count from 1 to 4 adds nothing to "rare". A sum of counts from the file is a lower bound.
+- **A count under 5 is written as 1.** A rare shape can point at one person, and a count from 1 to 4 adds nothing to "rare". A sum of counts from the file is a lower bound. `scan --counts hidden` writes every count as 1, so the file says which shapes the copy holds and not how many rows hold each.
+- `scan` names the switches the scan ran with: whether it ran the rule, counted children, and read parents, and whether its counts are `banded` or `hidden`. They are the person's choices, not the code's, so the file says them once, and `merge` and `gaps` refuse two files whose switches differ.
 - The columns are the code's declarations, not the data. The only values from the database are the `listed` values and the `=value` classes, which the code already holds, and the keys of a JSON column whose `keys` is true, which you named.
 - `children` names the associations whose counts the shapes hold.
 - `parents` names each `belongs_to` whose parent the shapes hold: its foreign key, its type column when it is polymorphic, and the parent's state columns as the parent's own table declares them. Members have none; the library's loans have one:
@@ -349,7 +351,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 ```
 
 - Tables and shapes are sorted, one column, parent, or shape per line, so the diff of two scans reads line by line.
-- `version` changes with the layout or the meaning of a class. Every command that reads a file refuses one of another version with its path, `old.json: not a rowshape file: version 4, expected 5`, and a file that is not there with `no file nothing.json`. Scan again.
+- `version` changes with the layout or the meaning of a class. Every command that reads a file refuses one of another version with its path, `old.json: not a rowshape file: version 5, expected 6`, and a file that is not there with `no file nothing.json`. Scan again.
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) records why the file is the one contract, why a value is a class only for a listed column, and why the cover holds pairs and not whole shapes.
 
@@ -357,7 +359,7 @@ A parent is not a column, so a row built from a shape leaves it out. The file na
 
 ```
 usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
-                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--progress]
+                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--counts hidden] [--progress]
                      [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
@@ -381,7 +383,7 @@ Pairs whose two features the same two sets of rows hold are one line, as in `gap
 
 `results` prints one JSON line per row, `{"table":..., "id":..., "key":[...]}`, with the row's features as the key. The id of a row whose key is several columns is an array of its values. A tool that compares a copy before and after a change reads the same stream. It holds row ids, so keep its output on the machine that holds the copy.
 
-`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--no-parents` leaves out the parents, so the scan does not query the parent tables. `--progress` prints a line to stderr at most once a second, `members rows=100000 rows/s=16182`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. `--resume` keeps the scan's place, so a scan that stops goes on from it (see "A large copy"). On a library copy of 800,000 rows, on a shared 4-CPU machine, the scan read 19,288 rows a second with the rule and 47,916 with no rule and no children: about 9 minutes for 10 million rows with the rule, half of it the app's own validations, and under 4 minutes without it ([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md)). The parents of its 600,000 loans took 600 queries and 5 to 6 seconds of that: `--no-parents` read 22,771 rows a second with the rule and 68,786 with no rule and no children ([docs/decisions/0008-a-rows-parent-is-a-feature.md](docs/decisions/0008-a-rows-parent-is-a-feature.md)).
+`--no-rule` leaves out the `rule` feature, so the scan does not run the validations. `--no-children` leaves out the child counts, so the scan does not query the child tables. `--no-parents` leaves out the parents, so the scan does not query the parent tables. `--counts hidden` writes every count as 1: the summary prints `shapes=` alone, `gaps` prints no `rows=`, `rows` prints no `"count"`, and `absent`, which weighs each pair by how many rows hold its features, refuses the file, `prod.json hides its counts, and absent weighs each pair by them` ([docs/decisions/0016-the-file-names-its-switches-and-can-hide-its-counts.md](docs/decisions/0016-the-file-names-its-switches-and-can-hide-its-counts.md)). `--progress` prints a line to stderr at most once a second, `members rows=100000 rows/s=16182`: the table, the rows read from it so far, and the rows per second since its scan began. The scan prints it without `--progress` when stderr is a terminal. `--resume` keeps the scan's place, so a scan that stops goes on from it (see "A large copy"). On a library copy of 800,000 rows, on a shared 4-CPU machine, the scan read 19,288 rows a second with the rule and 47,916 with no rule and no children: about 9 minutes for 10 million rows with the rule, half of it the app's own validations, and under 4 minutes without it ([docs/decisions/0003-read-each-row-of-a-copy-once.md](docs/decisions/0003-read-each-row-of-a-copy-once.md)). The parents of its 600,000 loans took 600 queries and 5 to 6 seconds of that: `--no-parents` read 22,771 rows a second with the rule and 68,786 with no rule and no children ([docs/decisions/0008-a-rows-parent-is-a-feature.md](docs/decisions/0008-a-rows-parent-is-a-feature.md)).
 
 ## A large copy
 
@@ -437,7 +439,7 @@ members rows=6 shapes=6
 
 Here `prod.json` is the file of one scan of the copy, byte for byte. A count in a file is a lower bound, because a count under 5 is written as 1, and a merge adds the counts the files hold. So a merged count never says that more rows hold a shape than do, and never passes the count one scan writes. It is that count wherever no part holds the shape 2 to 4 times ([docs/decisions/0010-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md](docs/decisions/0010-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md)).
 
-Files that describe a table differently, read by other code, with other `--keys`, with other children counted, or with other parents read, do not add up, and `merge` refuses them: `members differs: column preferences keys false in prod-1.json, true in keyed.json`, or `loans differs: parent member columns plan, status in prod-1.json, plan, status, deleted_at in deleted.json` for a file scanned with `--parents loans.member.deleted_at`. A part reads each row's parent in the parent's whole table, so a loan of one range finds its member in another, and the parts merge into the file of one scan with its parents ([docs/decisions/0015-parents-in-a-scan-of-parts.md](docs/decisions/0015-parents-in-a-scan-of-parts.md)). A file says nothing of the range it read, so keep the ranges laid end to end: two files of overlapping ranges count the rows they share twice.
+Files of other switches do not add up, and `merge` refuses them with the switch: `scan differs: rule true in prod-1.json, false in bare.json` for a file scanned with `--no-rule`, and the same for `--no-children`, `--no-parents`, and `--counts hidden`. Files that describe a table differently, read by other code, with other `--keys`, or with other parent columns, do not add up either, and `merge` refuses them with the table: `members differs: column preferences keys false in prod-1.json, true in keyed.json`, or `loans differs: parent member columns plan, status in prod-1.json, plan, status, deleted_at in deleted.json` for a file scanned with `--parents loans.member.deleted_at`. A part reads each row's parent in the parent's whole table, so a loan of one range finds its member in another, and the parts merge into the file of one scan with its parents ([docs/decisions/0015-parents-in-a-scan-of-parts.md](docs/decisions/0015-parents-in-a-scan-of-parts.md)). A file says nothing of the range it read, so keep the ranges laid end to end: two files of overlapping ranges count the rows they share twice.
 
 ### Stop, and go on
 
@@ -481,6 +483,8 @@ A sample is for a first look at a table too large to read soon: its common shape
 ```ruby
 file = Rowshape.scan([Member, Loan])   # in the app, against the copy
 file.write("prod.json")
+file.scan                              # the switches it ran with: rule, children, parents, counts
+Rowshape.scan([Member, Loan], counts: :hidden)   # every count written as 1
 Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state column the code does not list; parents: false reads no parent
 
 every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })

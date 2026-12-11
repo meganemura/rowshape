@@ -224,10 +224,12 @@ module Rowshape
 
     # One fact per line, in a stable order, for an agent to read. The pairs
     # that one set of rows holds are one line, which names how many other
-    # pairs echo it; all: true gives every pair a line.
+    # pairs echo it; all: true gives every pair a line. counts: false
+    # leaves out rows=, for a census whose file hid its counts.
     # @rbs all: bool
+    # @rbs counts: bool
     # @rbs return: Array[String]
-    def lines: (?all: bool) -> Array[String]
+    def lines: (?all: bool, ?counts: bool) -> Array[String]
 
     # The child counts and the parents that go beside a row, for a table
     # that counts children or reads parents.

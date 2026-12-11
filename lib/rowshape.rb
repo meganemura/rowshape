@@ -69,6 +69,9 @@ module Rowshape
   # (Checkpoint). pause is the seconds the scan waits after each batch, so
   # a scan of a replica leaves room for the queries of others.
   #
+  # counts: :hidden writes every count as 1, so the file says which shapes
+  # the copy holds and not how many rows hold each.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -87,9 +90,11 @@ module Rowshape
   # @rbs failed: (^(String, StandardError) -> void)?
   # @rbs checkpoint: Checkpoint?
   # @rbs pause: Float
+  # @rbs counts: :banded | :hidden
   # @rbs return: ShapeFile
   def self.scan(models, rule: true, keys: [], children: true, parents: true, parent_columns: [], progress: nil, from: nil, to: nil, sample: nil,
-    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0)
+    batch: Source::ActiveRecord::BATCH, tables: [], failed: nil, checkpoint: nil, pause: 0.0, counts: :banded)
+    switches = Scan.new(rule:, children:, parents:, counts:)
     part = Part.new(from:, to:, sample:)
     plain = tables.map { Source::ActiveRecord.anonymous(_1) }
     report = failed || ->(_, error) { raise error }
@@ -102,11 +107,11 @@ module Rowshape
     built.each_key { Source::ActiveRecord.key_bounds(_1, part) } if part.ranged?
     read = {} #: Hash[String, Census]
     built.each do |model, table|
-      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:, checkpoint:, pause:)
+      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:, checkpoint:, pause:, counts:)
     rescue StandardError => e
       note.call(table.name, e)
     end
-    ShapeFile.new(tables: read, unread:)
+    ShapeFile.new(tables: read, unread:, scan: switches)
   end
 
   # The census of +model+'s rows of +part+, from the place checkpoint kept
@@ -121,17 +126,21 @@ module Rowshape
   # @rbs progress: (^(String, Integer) -> void)?
   # @rbs checkpoint: Checkpoint?
   # @rbs pause: Float
+  # @rbs counts: :banded | :hidden
   # @rbs return: Census
-  def self.census(model, table, rule:, part:, batch:, progress:, checkpoint:, pause:)
+  def self.census(model, table, rule:, part:, batch:, progress:, checkpoint:, pause:, counts: :banded)
     functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children), lookup: Source::ActiveRecord.lookup(model, table.parents))
     names = functions.flat_map(&:names)
     # What a place's counts depend on: the code that classes a row, the
     # columns, children, and parents as the code declares them, and the
     # rows read. A parent's state columns are declared by its own table,
-    # so a place kept before a change to them is of other classes.
+    # so a place kept before a change to them is of other classes. The
+    # place keeps exact counts whatever counts says, but a scan begun to
+    # hide them and resumed without the switch would write them: the
+    # person chose to hide them, and a forgotten flag must not undo it.
     scan = {
       "rowshape" => VERSION, "columns" => table.columns.map(&:to_h), "children" => table.children, "parents" => table.parents.map(&:declared),
-      "features" => names, "from" => part.from, "to" => part.to, "sample" => part.sample
+      "features" => names, "from" => part.from, "to" => part.to, "sample" => part.sample, "counts" => counts.to_s
     }
     place = checkpoint&.place(table.name, scan)
     counts = Hash.new(0) #: Hash[Array[String], Integer]
@@ -242,15 +251,23 @@ module Rowshape
   # is refused with both files named: its shapes were read by other code.
   # A table that a file names as unread is unread in the merge, with the
   # error of the first such file: the others hold the counts of a part of
-  # it, which would read as the whole.
+  # it, which would read as the whole. Files of other switches (Scan) are
+  # refused, with the switch and both files: their tables hold other
+  # features, or counts that a sum would put back.
   # @rbs paths: Array[String]
   # @rbs return: ShapeFile
   def self.merge(paths)
     first = {} #: Hash[String, String]
     tables = {} #: Hash[String, Census]
     unread = {} #: Hash[String, String]
+    scans = [] #: Array[[String, Scan]]
     paths.each do |path|
       file = load(path)
+      scans << [path, file.scan]
+      first_path, kept = scans.fetch(0)
+      what, ours, theirs = kept.difference(file.scan)
+      raise Error, "scan differs: #{what} #{ours} in #{first_path}, #{theirs} in #{path}" if what
+
       file.unread.each { |name, error| unread[name] ||= error }
       file.tables.each do |name, census|
         seen = tables[name]
@@ -265,7 +282,7 @@ module Rowshape
         tables[name] = seen + census
       end
     end
-    ShapeFile.new(tables: tables.reject { |name, _| unread.key?(name) }, unread:)
+    ShapeFile.new(tables: tables.reject { |name, _| unread.key?(name) }, unread:, scan: scans.first&.last || Scan::DEFAULT)
   end
 
   # Writes +row+, a row of a shape (Census#row, a row line of gaps or rows,

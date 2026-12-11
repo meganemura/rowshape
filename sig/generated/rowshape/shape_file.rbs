@@ -14,30 +14,76 @@ module Rowshape
   # error, and holds no columns and no shapes: counts of the rows read
   # before the error would read as the whole table. The error's message
   # stays out, because a database puts values of rows into its messages.
+  #
+  # scan is what the scan was told to read, which every table shares.
   class ShapeFile < Data
     attr_reader tables(): Hash[String, Census]
 
     attr_reader unread(): Hash[String, String]
 
-    def self.new: (Hash[String, Census] tables, Hash[String, String] unread) -> instance
-                | (tables: Hash[String, Census], unread: Hash[String, String]) -> instance
+    attr_reader scan(): Scan
 
-    def self.members: () -> [ :tables, :unread ]
+    def self.new: (Hash[String, Census] tables, Hash[String, String] unread, Scan scan) -> instance
+                | (tables: Hash[String, Census], unread: Hash[String, String], scan: Scan) -> instance
 
-    def members: () -> [ :tables, :unread ]
+    def self.members: () -> [ :tables, :unread, :scan ]
+
+    def members: () -> [ :tables, :unread, :scan ]
+  end
+
+  # The switches a scan ran with, which its file names once: whether it ran
+  # the rule, counted children, and read parents, and whether it wrote a
+  # count of each shape, banded, or hid them all as 1. They are the
+  # person's choices, not the code's, so two files of other switches are
+  # not two states of one code: a merge of them would add counts of other
+  # features, and gaps between them would name features one side never
+  # read. Neither is done.
+  class Scan < Data
+    attr_reader rule(): bool
+
+    attr_reader children(): bool
+
+    attr_reader parents(): bool
+
+    attr_reader counts(): :banded | :hidden
+
+    def self.new: (bool rule, bool children, bool parents, :banded | :hidden counts) -> instance
+                | (rule: bool, children: bool, parents: bool, counts: :banded | :hidden) -> instance
+
+    def self.members: () -> [ :rule, :children, :parents, :counts ]
+
+    def members: () -> [ :rule, :children, :parents, :counts ]
+  end
+
+  class Scan
+    # What a scan reads when it is told nothing.
+    DEFAULT: Scan
+
+    # The first switch of +names+ whose value differs from +other+'s, with
+    # both values, or nil when they agree.
+    # @rbs other: Scan
+    # @rbs names: Array[Symbol]
+    # @rbs return: [String, String, String]?
+    def difference: (Scan other, ?Array[Symbol] names) -> [ String, String, String ]?
+
+    # @rbs return: bool
+    def hidden?: () -> bool
   end
 
   class ShapeFile
     # @rbs tables: Hash[String, Census]
     # @rbs unread: Hash[String, String]
+    # @rbs scan: Scan
     # @rbs return: void
-    def initialize: (tables: Hash[String, Census], ?unread: Hash[String, String]) -> void
+    def initialize: (tables: Hash[String, Census], ?unread: Hash[String, String], ?scan: Scan) -> void
 
     VERSION: Integer
 
     # A count under FLOOR is written as 1: a shape that few rows have can
     # point at one person.
     FLOOR: Integer
+
+    COUNTS: Array[:banded | :hidden]
 
     # A file that is not one names its path, as a command that reads two
     # files must.
@@ -62,7 +108,9 @@ module Rowshape
     def table: (String name) -> Census
 
     # One column, parent, or shape per line, tables and shapes sorted, so
-    # the diff of two files reads line by line.
+    # the diff of two files reads line by line. Hidden counts are written
+    # as 1 here, as a count under FLOOR is, so a scan and a merge keep
+    # their exact counts until the file is written.
     # @rbs return: String
     def to_json: () -> String
 

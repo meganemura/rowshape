@@ -11,7 +11,7 @@ module Rowshape
   module CLI
     USAGE = <<~TEXT #: String
       usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
-                           [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--progress]
+                           [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--counts hidden] [--progress]
                            [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
              rowshape merge FILE... --out FILE
              rowshape rows FILE TABLE
@@ -77,6 +77,7 @@ module Rowshape
       sample = count(args, "--sample")
       batch = count(args, "--batch") || Source::ActiveRecord::BATCH
       pause = count(args, "--pause") || 0
+      counts = value(args, "--counts")&.then { |word| ShapeFile::COUNTS.find { _1.to_s == word } || raise(Usage) } || :banded
       raise Usage if args.empty? && !all && tables.empty?
 
       checkpoint = Checkpoint.new("#{path}.checkpoint")
@@ -88,7 +89,7 @@ module Rowshape
       failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message.lines.first&.chomp}" }
       file = begin
         Rowshape.scan(models, rule:, keys:, children:, parents:, parent_columns:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:,
-          checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0)
+          checkpoint: resume ? checkpoint : nil, pause: pause / 1000.0, counts:)
       rescue Interrupt
         # A stop the person asked for: no backtrace, and the way on.
         err.puts(resume && checkpoint.exist? ? "stopped: run the same command to go on from #{checkpoint.path}" : "stopped")
@@ -112,7 +113,8 @@ module Rowshape
 
     # Writes +file+ to +path+, and says so with the rows and shapes of
     # each table, or the error of a table that was not read. It gives 1
-    # when a table was not read, so a script that runs it stops.
+    # when a table was not read, so a script that runs it stops. A file
+    # that hides its counts says no rows: it holds none to say.
     # @rbs file: ShapeFile
     # @rbs path: String
     # @rbs out: IO
@@ -120,7 +122,9 @@ module Rowshape
     def self.wrote(file, path, out)
       file.write(path)
       out.puts "wrote #{path}"
-      read = file.tables.map { |name, census| [name, "#{name} rows=#{census.rows} shapes=#{census.counts.size}#{" sample=1/#{census.sample}" if census.sample}"] }
+      read = file.tables.map do |name, census|
+        [name, "#{name}#{" rows=#{census.rows}" unless file.scan.hidden?} shapes=#{census.counts.size}#{" sample=1/#{census.sample}" if census.sample}"]
+      end
       unread = file.unread.map { |name, error| [name, "#{name} error #{error}"] }
       (read + unread).sort_by(&:first).each { out.puts _1.last }
       file.unread.empty? ? 0 : 1
@@ -151,17 +155,20 @@ module Rowshape
       end
     end
 
-    # The smallest row of each shape of the cover, with the shape it keeps.
+    # The smallest row of each shape of the cover, with the shape it keeps,
+    # and its count unless the file hid them.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.rows(args, out)
       path, name = two(args)
-      census = Rowshape.load(path).table(name)
+      file = Rowshape.load(path)
+      census = file.table(name)
       census.smallest_rows.each do |shape, row|
+        count = %("count":#{census.counts.fetch(shape)},) unless file.scan.hidden?
         children = %(,"children":#{JSON.generate(census.children(shape))}) unless census.table.children.empty?
         parents = %(,"parents":#{Rowshape.json(census.parents(shape))}) unless census.table.parents.empty?
-        out.puts %({"count":#{census.counts.fetch(shape)},"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}#{children}#{parents}})
+        out.puts %({#{count}"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}#{children}#{parents}})
       end
       0
     end
@@ -173,6 +180,11 @@ module Rowshape
     # so the command exits 1 for it too. Then a table either file holds as
     # a sample: a sample misses the rare shapes, and the gaps that follow
     # can miss them too, or name a shape the tests' sample missed.
+    #
+    # Files whose scans read other features, the rule, the children, or
+    # the parents, are refused: a feature one side never read would be a
+    # gap, or no gap, by the switch alone. Their counts may differ: only
+    # PROD's are printed, and none when PROD hid them.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -180,6 +192,9 @@ module Rowshape
       all = !args.delete("--all").nil?
       prod_path, test_path = two(args)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
+      what, ours, theirs = prod.scan.difference(test.scan, %i[rule children parents])
+      raise Error, "scan differs: #{what} #{ours} in #{prod_path}, #{theirs} in #{test_path}" if what
+
       files = [[prod_path, prod], [test_path, test]] #: Array[[String, ShapeFile]]
       files.each do |path, file|
         file.unread.sort.each { |name, error| out.puts "#{name} error #{error} in #{path}: its rows were not read" }
@@ -189,12 +204,15 @@ module Rowshape
       end
       known = prod.tables.reject { |name, _| test.unread.key?(name) }
       gaps = known.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
-      gaps.each { |gap| gap.lines(all:).each { out.puts _1 } }
+      gaps.each { |gap| gap.lines(all:, counts: !prod.scan.hidden?).each { out.puts _1 } }
       gaps.all?(&:empty?) && prod.unread.empty? && test.unread.empty? ? 0 : 1
     end
 
     # Pairs of common features no row holds together, one line per fact.
-    # --all prints each pair that echoes another on a line of its own.
+    # --all prints each pair that echoes another on a line of its own. A
+    # pair is absent by how many rows hold each feature, so a file that
+    # hid its counts is refused: every count is 1 there, and the pairs it
+    # gave would be pairs of shapes, not of rows.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -204,7 +222,10 @@ module Rowshape
       min_expected = at ? Float(args.delete_at(at + 1).to_s, exception: false) || raise(Usage) : 5
       args.delete_at(at) if at
       path, name = two(args)
-      Rowshape.load(path).table(name).absent_lines(min_expected:, all:).each { out.puts _1 }
+      file = Rowshape.load(path)
+      raise Error, "#{path} hides its counts, and absent weighs each pair by them" if file.scan.hidden?
+
+      file.table(name).absent_lines(min_expected:, all:).each { out.puts _1 }
       0
     end
 

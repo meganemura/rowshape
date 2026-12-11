@@ -183,6 +183,42 @@ class CLITest < Minitest::Test
     assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Loan", "--out", path, "--parents")
   end
 
+  # A file that hides its counts holds 1 for every shape, and no command
+  # says how many rows hold one: the summary, gaps, and rows print no
+  # count, and absent, which weighs pairs by them, refuses the file.
+  # Hidden files merge with each other, as hidden.
+  def test_a_file_that_hides_its_counts_names_which_shapes_exist_and_no_rows
+    path = File.join(@dir, "hidden.json")
+    out, err, status = rowshape("scan", "Member", "Loan", "--counts", "hidden", "--out", path, database: @prod)
+    assert_equal [0, "", "wrote #{path}\nloans shapes=7\nmembers shapes=6\n"], [status, err, out]
+    assert_equal [1], Rowshape.load(path).tables.values.flat_map { _1.counts.values }.uniq
+    assert_includes File.read(path), %("scan": {"rule":true,"children":true,"parents":true,"counts":"hidden"},)
+    now, = scan("now.json", @now)
+    out, err, status = rowshape("gaps", path, now)
+    assert_equal [1, ""], [status, err]
+    assert_equal ["loans feature borrowed_at <=> returned_at after", "members candidate pair deleted_at set + loans count 2+ echoes=5"], out.lines(chomp: true).grep_v(/ row /).values_at(0, -1)
+    refute_includes out, "rows="
+    # The counts of the tests' side are never printed, so it may hide them.
+    prod, = scan("prod.json", @prod)
+    assert_equal [0, ""], rowshape("gaps", prod, path).values_at(2, 1)
+    out, = rowshape("rows", path, "members")
+    assert out.lines.all? { _1.start_with?(%({"shape":)) }
+    assert_equal ["", "#{path} hides its counts, and absent weighs each pair by them\n", 1], rowshape("absent", path, "loans")
+    out, err, status = rowshape("merge", path, path, "--out", File.join(@dir, "twice.json"))
+    assert_equal [0, "", "wrote #{File.join(@dir, "twice.json")}\nloans shapes=7\nmembers shapes=6\n"], [status, err, out]
+    assert_equal File.read(path), File.read(File.join(@dir, "twice.json"))
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "Member", "--counts", "none", "--out", path)
+  end
+
+  # gaps refuses two files whose scans read other features: a feature one
+  # side never read would be a gap by the switch alone.
+  def test_gaps_refuses_files_of_other_switches
+    prod, = scan("prod.json", @prod)
+    bare = File.join(@dir, "bare.json")
+    rowshape("scan", "Member", "Loan", "--no-children", "--out", bare)
+    assert_equal ["", "scan differs: children true in #{prod}, false in #{bare}\n", 1], rowshape("gaps", prod, bare)
+  end
+
   # --progress takes the same scan and writes the same file. A line comes
   # only after a second, which a scan of the library app never reaches.
   def test_scan_with_progress_writes_the_same_file

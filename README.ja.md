@@ -102,6 +102,10 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 
 テストがすべての特徴とペアを持っていれば、`gaps` は何も出さずに 0 で終わります。
 差があれば 1 で終わるので、CI のジョブで走らせられます。
+読んだ特徴の違うスキャンの 2 つのファイルは断ります。
+テストの側を `--no-rule` でスキャンしたなら `scan differs: rule true in prod.json, false in test.json` と出ます。
+片方が読まなかった特徴は、スイッチだけで差になってしまうからです。
+両方を同じスイッチでスキャンしてください。
 
 ## テストで形を使う
 
@@ -490,7 +494,8 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 ```json
 {
-  "version": 5,
+  "version": 6,
+  "scan": {"rule":true,"children":true,"parents":true,"counts":"banded"},
   "tables": {
     "members": {
       "columns": [
@@ -521,6 +526,12 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 - **5 未満の件数は 1 と書きます。**
   まれな形は特定の 1 人を指すことがあり、1 から 4 という件数は「まれ」以上のことを何も伝えません。
   ファイルから件数を足した値は、下限です。
+  `scan --counts hidden` はすべての件数を 1 と書きます。
+  そのときファイルは、コピーにどの形があるかだけを伝え、それぞれの形を何行が持つかは伝えません。
+- `scan` は、スキャンを走らせたときのスイッチです。
+  ルールを走らせたか、子を数えたか、親を読んだか、件数が `banded` か `hidden` かを書きます。
+  これはコードではなく人が選ぶものなので、ファイルの先頭に 1 回だけ書きます。
+  スイッチの違う 2 つのファイルは、`merge` も `gaps` も断ります。
 - 列はコードの宣言で、データではありません。
   データベースから来る値は、`listed` の値と `=value` の分類(どちらもコードがすでに持っています)と、`keys` が true の JSON の列のキー(名前を挙げたのはあなたです)だけです。
 - `children` は、形が数を持つ関連の名前です。
@@ -537,7 +548,7 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 - テーブルと形は並べ替えてあり、1 行に 1 つの列か親か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
 - `version` は、ファイルの形か分類の意味が変わると変わります。
-  ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 4, expected 5` のようにパスを付けて断ります。
+  ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 5, expected 6` のようにパスを付けて断ります。
   無いファイルには `no file nothing.json` と伝えます。
   スキャンし直してください。
 
@@ -547,7 +558,7 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 
 ```
 usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children] [--no-parents]
-                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--progress]
+                     [--keys TABLE.COLUMN]... [--parents TABLE.ASSOCIATION.COLUMN]... [--counts hidden] [--progress]
                      [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
@@ -591,6 +602,9 @@ loans never renewals in + title len 2+ [ascii] expected=0.8
 `--no-rule` を付けると `rule` の特徴を除き、スキャンはバリデーションを走らせません。
 `--no-children` を付けると子の数を除き、スキャンは子のテーブルに問い合わせません。
 `--no-parents` を付けると親を除き、スキャンは親のテーブルに問い合わせません。
+`--counts hidden` を付けると、すべての件数を 1 と書きます。
+スキャンの要約は `shapes=` だけを出し、`gaps` は `rows=` を出さず、`rows` は `"count"` を出しません。
+`absent` はペアを特徴ごとの行数で重みづけするので、このファイルを `prod.json hides its counts, and absent weighs each pair by them` と断ります([docs/decisions/0016-the-file-names-its-switches-and-can-hide-its-counts.md](docs/decisions/0016-the-file-names-its-switches-and-can-hide-its-counts.md))。
 `--progress` を付けると、スキャンは 1 秒に 1 回まで、`members rows=100000 rows/s=16182` のような行を stderr に出します。
 テーブル、そこまでに読んだ行数、そのテーブルを読み始めてからの毎秒の行数です。
 stderr が端末のときは、付けなくても出します。
@@ -689,8 +703,11 @@ members rows=6 shapes=6
 そのため、合わせた件数が、ある形を持つ行の数を上回ることはなく、1 回のスキャンが書く件数を超えることもありません。
 どの部分もその形を 2 から 4 件持っていなければ、1 回のスキャンが書く件数と同じになります([docs/decisions/0010-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md](docs/decisions/0010-merge-adds-counts-and-a-banded-count-stays-a-lower-bound.md))。
 
-テーブルを別のように書いたファイルは、足し合わせられないので、`merge` が断ります。
-別のコードで読んだもの、`--keys` が違うもの、数えた子が違うもの、読んだ親が違うものです。
+スイッチの違うファイルは足し合わせられないので、`merge` がスイッチを挙げて断ります。
+`--no-rule` でスキャンしたファイルなら `scan differs: rule true in prod-1.json, false in bare.json` と出ます。
+`--no-children`、`--no-parents`、`--counts hidden` も同じです。
+テーブルを別のように書いたファイルも足し合わせられないので、`merge` がテーブルを挙げて断ります。
+別のコードで読んだもの、`--keys` が違うもの、親の列が違うものです。
 `members differs: column preferences keys false in prod-1.json, true in keyed.json` のように出ます。
 `--parents loans.member.deleted_at` を付けてスキャンしたファイルなら、`loans differs: parent member columns plan, status in prod-1.json, plan, status, deleted_at in deleted.json` と出ます。
 部分のスキャンは、行の親を親のテーブル全体から探します。
@@ -778,6 +795,8 @@ rowshape の本来の目的には向きません。
 ```ruby
 file = Rowshape.scan([Member, Loan])   # in the app, against the copy
 file.write("prod.json")
+file.scan                              # the switches it ran with: rule, children, parents, counts
+Rowshape.scan([Member, Loan], counts: :hidden)   # every count written as 1
 Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"])   # a state column the code does not list; parents: false reads no parent
 
 every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })

@@ -146,7 +146,7 @@ class PartsTest < Minitest::Test
   def test_a_file_says_first_which_tables_it_holds_a_sample_of
     file = Rowshape.scan([Member, Loan], sample: 2)
     assert_equal [2, 2], Rowshape::ShapeFile.parse(file.to_json).tables.values.map(&:sample)
-    assert_equal [%(    "loans": {), %(      "sample": 2,), %(      "columns": [)], file.to_json.lines(chomp: true)[3, 3]
+    assert_equal [%(    "loans": {), %(      "sample": 2,), %(      "columns": [)], file.to_json.lines(chomp: true)[4, 3]
     assert_nil Rowshape::ShapeFile.parse(Rowshape.scan([Loan]).to_json).table("loans").sample
   end
 
@@ -162,12 +162,19 @@ class PartsTest < Minitest::Test
       deleted = write.("deleted.json", Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"]))
       assert_equal "members differs: sample none in #{plain}, 1/2 in #{sampled}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, sampled]) }.message
       assert_equal "members differs: column preferences keys false in #{plain}, true in #{keyed}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, keyed]) }.message
-      assert_equal "members differs: children loans in #{plain}, none in #{alone}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, alone]) }.message
-      assert_equal "loans differs: parents member in #{loans}, none in #{orphans}", assert_raises(Rowshape::Error) { Rowshape.merge([loans, orphans]) }.message
+      assert_equal "scan differs: children true in #{plain}, false in #{alone}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, alone]) }.message
+      assert_equal "scan differs: parents true in #{loans}, false in #{orphans}", assert_raises(Rowshape::Error) { Rowshape.merge([loans, orphans]) }.message
+      # A file of no rule would add shapes with no rule to shapes with one.
+      bare = write.("bare.json", Rowshape.scan([Member], rule: false))
+      assert_equal "scan differs: rule true in #{plain}, false in #{bare}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, bare]) }.message
+      # A sum of hidden counts and counted ones would say how many rows
+      # hold a shape the hidden file holds.
+      hidden = write.("hidden.json", Rowshape.scan([Member], counts: :hidden))
+      assert_equal "scan differs: counts banded in #{plain}, hidden in #{hidden}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, hidden]) }.message
       assert_equal "loans differs: parent member columns plan, status in #{loans}, plan, status, deleted_at in #{deleted}",
         assert_raises(Rowshape::Error) { Rowshape.merge([loans, deleted]) }.message
       old = File.join(dir, "old.json").tap { File.write(_1, %({"version":1,"tables":{}})) }
-      assert_equal "#{old}: not a rowshape file: version 1, expected 5", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
+      assert_equal "#{old}: not a rowshape file: version 1, expected 6", assert_raises(Rowshape::Error) { Rowshape.merge([plain, old]) }.message
       error = assert_raises(Rowshape::Error) { Rowshape.scan([Member]).table("members") + Rowshape.scan([Member], keys: ["members.preferences"]).table("members") }
       assert_equal "members differs: column preferences keys false in one, true in the other", error.message
       census = Rowshape.load(loans).table("loans")

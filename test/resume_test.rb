@@ -73,6 +73,10 @@ class ResumeTest < Minitest::Test
       assert_equal "#{path}/members.json is the place of a scan of other features; delete #{path} to scan again", error.message
       error = assert_raises(Rowshape::Error) { Rowshape.scan([Member], from: 3, checkpoint: Rowshape::Checkpoint.new(path)) }
       assert_equal "#{path}/members.json is the place of a scan of other from; delete #{path} to scan again", error.message
+      # A scan begun to hide its counts and resumed without the switch
+      # would write the counts the person chose to hide.
+      error = assert_raises(Rowshape::Error) { Rowshape.scan([Member], counts: :hidden, checkpoint: Rowshape::Checkpoint.new(path)) }
+      assert_equal "#{path}/members.json is the place of a scan of other counts; delete #{path} to scan again", error.message
       Rowshape.scan([Loan], checkpoint: Rowshape::Checkpoint.new(path))
       [{parents: false}, {parent_columns: ["loans.member.deleted_at"]}].each do |other|
         error = assert_raises(Rowshape::Error) { Rowshape.scan([Loan], **other, checkpoint: Rowshape::Checkpoint.new(path)) }

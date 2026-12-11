@@ -121,7 +121,7 @@ loans rows=7 shapes=7
 members rows=6 shapes=6
 ```
 
-On the library app that is the file of one scan, byte for byte. A merged count is a lower bound, as every count in a file is, and never above the count one scan writes. `merge` refuses files that describe a table differently, such as one scanned with `--keys` or `--parents` and one without, and names the table, what differs, and both files. Overlapping ranges count the rows they share twice.
+On the library app that is the file of one scan, byte for byte. A merged count is a lower bound, as every count in a file is, and never above the count one scan writes. `merge` refuses files of other switches, such as one scanned with `--no-rule` and one without, `scan differs: rule true in tmp/prod-1.json, false in tmp/prod-2.json`, and files that describe a table differently, such as one scanned with `--keys` or `--parents` and one without, and names the table, what differs, and both files. Scan every part with the same switches. Overlapping ranges count the rows they share twice.
 
 `--sample N` reads 1 row in N, chosen by key. Use it only for a first look at a table too large to read soon, or to time a whole scan. A sample misses the few rows an older version left, which are what you scan for: on the library app, a sample of 1 in 2 printed 9 of the 16 feature and pair lines of `gaps`. `gaps` names each sampled table on its first lines, `members sample 1/2 in tmp/prod-sample.json: a shape few rows hold can be missing`. Never decide from a sample that production holds no row of a shape, and never scan the tests' side as a sample.
 
@@ -186,7 +186,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 - A `candidate pair` line needs a look: both files hold each feature, and only production holds them in one row. `echoes=3` says that three more pairs name the same rows; `gaps --all` prints each.
 - A `row` line is the smallest row of one shape that shows the lines above it, built from the shape alone, so it holds no value from the database. `rule=` says which validation today's code would refuse the row with, or `ok`. `children=` is the class of each child count: `1`, `0`, or `2+` children through that association. `parents=` is what the row's parent was through each `belongs_to`: the value of each of the parent's state columns, such as `{"member":{"plan":"basic","status":"closed"}}`, or why the row has none, `"missing"`.
 
-`gaps` exits 1 when there is a gap and 0 with no output when there is none. A file it cannot read stops it with exit code 1 and the file's path: `no file tmp/test.json` for a file that is not there, and `tmp/old.json: not a rowshape file: version 4, expected 5` for a file an older rowshape wrote. Scan again with this one; `rows`, `absent`, and `merge` say the same.
+`gaps` exits 1 when there is a gap and 0 with no output when there is none. A file it cannot read stops it with exit code 1 and the file's path: `no file tmp/test.json` for a file that is not there, and `tmp/old.json: not a rowshape file: version 5, expected 6` for a file an older rowshape wrote. Scan again with this one; `rows`, `absent`, and `merge` say the same. Files whose scans read other features are refused too: `scan differs: rule true in tmp/prod.json, false in tmp/test.json` says the tests' side was scanned with `--no-rule`. Scan both sides with the same `--no-rule`, `--no-children`, and `--no-parents`.
 
 ### 4. Decide each line
 
@@ -416,7 +416,7 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 
 ## What the shape file holds
 
-- Each table's columns as the code declares them (kind, bounds, length limit, listed values), and each shape with its count. A count under 5 is written as 1, because a rare shape can point at one person.
+- Each table's columns as the code declares them (kind, bounds, length limit, listed values), and each shape with its count. A count under 5 is written as 1, because a rare shape can point at one person. Where even a count of 5 or more may not leave the copy, scan with `--counts hidden`: every count is 1, and the file says which shapes the copy holds, not how many rows hold each. `gaps` then prints no `rows=`, so a report of a data fix says "rows hold" and no number; `absent` refuses such a file.
 - No value from the database, with two exceptions: the values of a string or integer column that an enum or an inclusion validator lists, which the code already holds, of the table's own columns and of a parent's state columns alike, and the top-level keys of a JSON column named with `--keys TABLE.COLUMN`.
 - `--keys` is opt-in, and the owner of the data decides it. In one app a JSON column's keys are names the code writes (`language`, `newsletter`); in another they are people's data, such as a map keyed by email. The file records the choice as the column's `"keys":true`.
 - The file from a company's database stays where that database's rules say. Read it before it leaves the machine that holds the copy, and commit it only when the owner of the data agrees. A `row` line holds no value from the database, so a test that holds one needs no shape file.

@@ -44,7 +44,8 @@ module Rowshape
 
     # Writes +file+ to +path+, and says so with the rows and shapes of
     # each table, or the error of a table that was not read. It gives 1
-    # when a table was not read, so a script that runs it stops.
+    # when a table was not read, so a script that runs it stops. A file
+    # that hides its counts says no rows: it holds none to say.
     # @rbs file: ShapeFile
     # @rbs path: String
     # @rbs out: IO
@@ -62,7 +63,8 @@ module Rowshape
     # @rbs return: ^(String, Integer) -> void
     def self.progress: (IO err, ?^() -> Float clock) -> ^(String, Integer) -> void
 
-    # The smallest row of each shape of the cover, with the shape it keeps.
+    # The smallest row of each shape of the cover, with the shape it keeps,
+    # and its count unless the file hid them.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -75,13 +77,21 @@ module Rowshape
     # so the command exits 1 for it too. Then a table either file holds as
     # a sample: a sample misses the rare shapes, and the gaps that follow
     # can miss them too, or name a shape the tests' sample missed.
+    #
+    # Files whose scans read other features, the rule, the children, or
+    # the parents, are refused: a feature one side never read would be a
+    # gap, or no gap, by the switch alone. Their counts may differ: only
+    # PROD's are printed, and none when PROD hid them.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.gaps: (Array[String] args, untyped out) -> Integer
 
     # Pairs of common features no row holds together, one line per fact.
-    # --all prints each pair that echoes another on a line of its own.
+    # --all prints each pair that echoes another on a line of its own. A
+    # pair is absent by how many rows hold each feature, so a file that
+    # hid its counts is refused: every count is 1 there, and the pairs it
+    # gave would be pairs of shapes, not of rows.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
