@@ -32,6 +32,7 @@ So a merge never says that more rows hold a shape than do, and never writes a co
 
 ## Consequences
 
+- Measured with `bench/merge.rb` on the files of the library copy of 800,000 rows, 5 runs each on a shared 4-CPU machine: a merge of the two halves of the copy, cut at the middle member, took 0.21 s (0.18 to 0.23), and a merge of 100 files of the whole copy, 294,116 bytes and 1,017 shapes each, took 2.02 s (1.94 to 2.25) and 39 MB at peak, about 18 ms a file. The halves held every shape of the whole; 154 of the 1,017 merged counts are below the whole's, each by its band, and none above.
 - A cover chosen from merged counts can differ from one scan's cover where a tie between two shapes is broken by their counts. Every pair the copy holds is still in it.
 - Ranges, shards, and tenants' databases are all one command. So are the rows added since an earlier scan, where keys only grow: a range from the first key that scan did not read, merged with its file. A row changed since then keeps the shape the earlier scan gave it.
 - A part's file says nothing of the range it read: a bound is a key, and a key can be a value. Two files of overlapping ranges add up the rows they share twice; ranges laid end to end share none.

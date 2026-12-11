@@ -21,5 +21,6 @@ A shape that k rows hold is missing from a sample of 1 in N with a chance of `(1
 ## Consequences
 
 - The sample's choice of rows is held by `test/parts_test.rb`: the same ids, 1 to 12, in samples of 1 in 2 and 1 in 3, and the sampled ranges of the property in `0007` merge into the sample of the whole, which holds no shape the whole table does not, and no more rows of one.
+- Measured on the library copy of 800,000 rows that `bench/scan.rb` reads, with the rule and the children, 3 runs each in turn: the whole scan took 28.9 s (28.7 to 29.3), and a sample of 1 in 100 took 3.3 s (3.3 to 3.4), for 7,948 rows and 336 of the 1,017 shapes. The database still reads every row; the classes and the rule of the rows left out are what the sample saves.
 - A sample of 1 in 1 is refused, because a file says "every row" by naming no sample.
 - The counts of a sample are the rows it read, not an estimate of the table's: a reader who wants the table's rows multiplies by N, and a count of 1 in a sample still stands for 1 to 4 sampled rows.

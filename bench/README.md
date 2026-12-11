@@ -1,6 +1,6 @@
 # Benchmarks
 
-Four instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
+Five instruments, run from the root of a checkout. None ships in the gem, and none needs a gem the Gemfile does not pin.
 
 ## The scan
 
@@ -26,6 +26,14 @@ bundle exec ruby bench/checkpoint.rb
 ```
 
 Times the scan of the scan benchmark's database with no checkpoint, with a place kept at most once a second for each table (the default of `--resume`), and with a place kept after every batch, in turn, in one process, and prints the median of each against the first. Then it times one keep of the loans table's place alone and prints its size and its shapes. Every scan must write the same file, or the script exits 1. The rule is off by default, where a scan is fastest and a place costs the most of it; `--rule` turns it on. `--members N --loans N --seed N` and `--runs N` work as above.
+
+## Merge
+
+```sh
+bundle exec ruby bench/merge.rb
+```
+
+The first time it runs, it scans the scan benchmark's database into `bench/tmp/`: whole, and in two halves cut with `--to` and `--from` at the middle member. Then it times `rowshape merge` of the two halves and of 100 copies of the whole file under other names, the most a part can hold, and prints the median seconds and the memory of each, as `bench/scan.rb` does. It checks the work: the merge of the halves holds every shape of the whole file and no count above the whole's, and the merge of the copies holds each count 100 times. `--files N` changes the number of copies; `--members N --loans N --seed N` and `--runs N` work as above.
 
 ## The generator
 
