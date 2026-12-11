@@ -219,6 +219,7 @@ Expected -1.000011574074074 to be >= 0.
 - A time as ISO 8601 text, as the line prints it, is written as ActiveRecord writes the column's type. A JSON column's value is written as JSON text.
 - What the database refuses (a NOT NULL, a check, a foreign key, a unique index) raises the error ActiveRecord raises for it, such as `ActiveRecord::InvalidForeignKey` or `ActiveRecord::RecordNotUnique`. A refusal of the row you copied is information: production cannot hold the row either, unless the constraint came after the row. A reference left at 1 fails this way when the table has a foreign key.
 - A line holds the least value of each class, so two rows of one shape hold the same values. When you plant one line twice and a unique index covers a column, the second plant raises `ActiveRecord::RecordNotUnique`. Give the second row its own value inside the same class: `"a1"` is `len 2+ [ascii digit]` as `"a0"` is.
+- A line holds no column of the primary key. A key the database makes needs nothing. Give a key it does not make, text or several columns, in the row, or the database refuses the row with `ActiveRecord::NotNullViolation`.
 - It raises `Rowshape::InProduction` where `Rails.env.production?` is true, and writes nothing.
 
 **Children.** `children={"loans":"2+"}` says the row had two or more loans. A test that reads the children makes that many: plant the smallest rows of the child table, printed one per line, with the class of each column, by `rowshape rows`:

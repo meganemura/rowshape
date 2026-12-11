@@ -36,6 +36,18 @@ class PartsTest < Minitest::Test
     assert_equal Hold.count, Rowshape.scan([Hold], batch: 2).table("holds").rows
   end
 
+  # A row of a shape holds no key, so a key the database does not make is
+  # the test's to give, and the record comes back by it.
+  def test_a_row_is_planted_with_the_key_the_test_gives
+    holds = Rowshape.scan([Hold]).table("holds")
+    hold = Rowshape.plant(Hold, holds.row(holds.counts.keys.first).merge("member_id" => 2, "item_id" => 3))
+    assert_equal [[2, 3], Time.utc(2000)], [hold.id, hold.placed_at]
+    cards = Rowshape.scan([Card], rule: false).table("cards")
+    row = cards.row(cards.counts.keys.first).merge("member_id" => 1)
+    assert_equal "T-1", Rowshape.plant(Card, row.merge("number" => "T-1")).id
+    assert_raises(ActiveRecord::NotNullViolation) { Rowshape.plant(Card, row) }
+  end
+
   # The key is what tells rows apart, so it is no column of a shape.
   def test_every_column_of_the_key_is_left_out
     assert_equal %w[member_id holder], Rowshape::Source::ActiveRecord.table(Card).columns.map(&:name)

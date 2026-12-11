@@ -558,6 +558,8 @@ Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as give
 `insert!` では、この空白が削られます。
 データベースが拒むもの(NOT NULL、チェック制約、外部キー)は、ActiveRecord がその拒否に対して上げる例外になります。
 時刻は、`Time` でも、`gaps` や `rows` が出す ISO 8601 のテキストでも、ActiveRecord がその列の型を書くときと同じ形で書きます。
+形の行は主キーの列を持たないので、テキストや複数の列のように、データベースが作らないキーは行に入れてください。
+`Rowshape.plant(Hold, row.merge("member_id" => member.id, "item_id" => item.id))` のように書きます。
 `Rails.env.production?` が true のところでは、`Rowshape::InProduction` を上げて何も書きません。
 [docs/decisions/0002-plant-below-the-attribute-types.md](docs/decisions/0002-plant-below-the-attribute-types.md) に、`insert!` が古い行をどう書き換えるかを記録しています。
 

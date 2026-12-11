@@ -173,6 +173,11 @@ module Rowshape
       # database refuses (a NOT NULL, a check, a foreign key) raises the
       # error ActiveRecord raises for it. It reads the record back without
       # the default scope, as the scan reads a table.
+      #
+      # A shape leaves out every column of the key, so a row of one holds
+      # none. A key the database makes needs nothing. A key it does not
+      # make, text or several columns, is the test's to give in +row+, and
+      # the database refuses the row without it.
       # @rbs model: untyped
       # @rbs row: Hash[String, untyped]
       # @rbs return: untyped

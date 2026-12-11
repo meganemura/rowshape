@@ -250,6 +250,11 @@ module Rowshape
       # database refuses (a NOT NULL, a check, a foreign key) raises the
       # error ActiveRecord raises for it. It reads the record back without
       # the default scope, as the scan reads a table.
+      #
+      # A shape leaves out every column of the key, so a row of one holds
+      # none. A key the database makes needs nothing. A key it does not
+      # make, text or several columns, is the test's to give in +row+, and
+      # the database refuses the row without it.
       # @rbs model: untyped
       # @rbs row: Hash[String, untyped]
       # @rbs return: untyped
@@ -263,16 +268,20 @@ module Rowshape
           [table[column.name], stored(column, value)] #: [untyped, untyped]
         end
         primary_key = model.primary_key
+        given = row.transform_keys(&:to_s)
+        several = primary_key.is_a?(Array)
         id = model.with_connection do |connection|
-          planted = connection.insert(::Arel::InsertManager.new(table).insert(fields), "Rowshape.plant", primary_key, row[primary_key])
+          planted = connection.insert(::Arel::InsertManager.new(table).insert(fields), "Rowshape.plant", primary_key, several ? nil : given[primary_key])
           # Postgres takes a new id from a sequence that an id given in the
           # INSERT does not move, so the next row a test made would take the
           # planted id and break the key. SQLite and MySQL move past it on
           # their own. ActiveRecord's fixtures reset the sequence the same way.
-          connection.reset_pk_sequence!(model.table_name) if !row[primary_key].nil? && connection.respond_to?(:reset_pk_sequence!)
+          connection.reset_pk_sequence!(model.table_name) if !several && !given[primary_key].nil? && connection.respond_to?(:reset_pk_sequence!)
           planted
         end
-        readable(model).find(id)
+        # An INSERT hands back one column's value, so a key of several
+        # columns is read back by the values the row gave for it.
+        readable(model).find(several ? primary_key.map { given[_1] } : id)
       end
 
       # +model+'s rows without the default scope, with each column as the
