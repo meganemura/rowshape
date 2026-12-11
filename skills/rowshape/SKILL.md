@@ -586,19 +586,18 @@ members rows=6 shapes=5
 holds unique member_id: 0 -> 1-4
 holds uniqueness member_id: 0 -> 1-4
 loans check renewals_in_range: 0 -> 1-4
+loans error renewals:greater_than_or_equal_to: 1-4 -> 0
 loans foreign key member_id: 0 -> 1-4
-loans rule renewals:greater_than_or_equal_to: 1-4 -> 0
-members rule fines_cents:less_than_or_equal_to: 1-4 -> 0
-members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank: 0 -> 1-4
-members rule fines_cents:less_than_or_equal_to,preferences:blank: 0 -> 1-4
-members rule plan:inclusion: 1-4 -> 0
+members error preferences:blank: 0 -> 2-8
 members uniqueness name: 0 -> not counted (type)
 members.preferences not null: 0 -> 1-4
 ```
 
 `compare` prints only what the change moves, and exits 1 when it moves anything. Read each line:
 
-- `<table> rule <verdict>: <before> -> <after>` counts the rows with that verdict, `attribute:error` as the side's validations report them. A verdict that comes from 0 is rows the new rule rejects: each fails `save` the next time the code saves it, such as when a person edits the member. A row whose verdict changes leaves one line and joins another. A row wrong the same way on both sides is no line: it is not this change's doing.
+- `<table> error <error>: <before> -> <after>` counts the rows whose verdict holds that error, `attribute:error` as the side's validations report it, or `raised Class`. An error that comes from 0 is rows the new rule rejects: each fails `save` the next time the code saves it, such as when a person edits the member. A row keeps its old errors when it gains one, so one rule of the change is one line, whatever else its rows break. A row wrong the same way on both sides is no line: it is not this change's doing.
+- An error's count adds up the verdicts that hold it, as the file writes them, so two verdicts of `1-4` are `2-8`. The file writes no count per error, because one would give back a verdict's count under 5 by a subtraction. A change that moves fewer rows than the range can hide is no line: `members error fines_cents:less_than_or_equal_to` is 1-4 before and 2-8 after, which can be one count. When the rows behind a line matter, read `tmp/head.json.rows`.
+- `--combinations` prints the verdicts too, `<table> rule <verdict>`, each the rows with exactly that set of errors. A row whose verdict changes leaves one of those lines and joins another, so use them to see which rows break which rules together, not to count what a rule does.
 - A verdict follows `before_validation`: the stricter `Loan` reads renewals below zero as 0, so that loan is `ok` after the change. Nothing is written; the copy still holds -1.
 - Every other line is a constraint, counted by one SQL query on the rows as stored: a uniqueness validator (`members uniqueness name`), or a NOT NULL, unique index, check, or foreign key the side's schema declares and the copy lacks. A constraint of the schema that comes from 0 is rows the migration that adds it fails on, unless the migration adds it without validating; a uniqueness validator that comes from 0 is rows the code finds taken the next time it saves them. Here the loan of -1 renewals is `ok` to the code and still breaks `loans check renewals_in_range`: the callback never wrote the 0.
 - `not counted (reason)` is a constraint SQL cannot count: `type` here, because the stricter `Member` normalizes the name before the validator compares it. Never read it as 0. Count those rows in a console on the copy, or say in the change that they are not counted and why.
@@ -621,18 +620,16 @@ The keys of the rows whose verdict is not ok are in `tmp/head.json.rows`, one li
 
 A key can be a value of a row, such as an email that is a key: the file stays on the machine that holds the copy, as the checkpoint does. The file of verdicts has the shape file's grammar: run `rowshape audit tmp/head.json` and show it to the owner of the data before it leaves.
 
-Write what the change means to do in its description, as a Markdown table, one row per target as `compare` prints it, with the observation `x_row_invalid` for a rule line and `x_constraint_broken` for a constraint. Write a count only where it cannot move; the copy changes every day, so write a range such as `1-4`, `>0`, or `any`:
+Write what the change means to do in its description, as a Markdown table, one row per target as `compare` prints it, with the observation `x_row_invalid` for an error and `x_constraint_broken` for a constraint. Declare one error per rule the change adds or tightens, before you run `compare`: what else its rows break does not matter. Write a count only where it cannot move; the copy changes every day, so write a range such as `1-4`, `>0`, or `any`:
 
 ```text
 | Target | Observation | Before | After |
 | --- | --- | --- | --- |
 | members.preferences not null | x_constraint_broken | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to,preferences:blank | x_row_invalid | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank | x_row_invalid | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to | x_row_invalid | any | 0 |
-| members rule plan:inclusion | x_row_invalid | any | 0 |
+| members error preferences:blank | x_row_invalid | 0 | >0 |
+| members error fines_cents:less_than_or_equal_to | x_row_invalid | any | >0 |
 | members uniqueness name | x_constraint_broken | 0 | any |
-| loans rule renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
+| loans error renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
 | loans check renewals_in_range | x_constraint_broken | 0 | 1-4 |
 | loans foreign key member_id | x_constraint_broken | 0 | 0 |
 ```
@@ -647,7 +644,7 @@ bundle exec rowshape compare tmp/base.json tmp/head.json --declared tmp/declared
 holds unique member_id: 0 -> 1-4
 holds uniqueness member_id: 0 -> 1-4
 mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 0
-8 declared
+6 declared
 ```
 
 A line as `compare` prints it is a difference no row declares, a `mismatch` line is a declaration the files do not meet, and the last line counts the declarations met. Both exit 1. Here the table missed the member who holds two items, and said every loan has its member. Do not change the table only to make it pass: each line is a fact about production that a person decides. Once the holds are a data fix the change also ships, and the loan with no member is reported, the table passes with the foreign key's row changed and the holds' rows added:
@@ -659,10 +656,10 @@ A line as `compare` prints it is a difference no row declares, a `mismatch` line
 ```
 
 ```text
-11 declared
+9 declared
 ```
 
-It exits 0, so a check can run it on every change. A tool that reads declarations of its own reads `compare --json`, one line of JSON per difference.
+It exits 0, so a check can run it on every change. A row may name a verdict, the line of `--combinations`, and a verdict no row declares is printed only with `--combinations`. A tool that reads declarations of its own reads `compare --json`, one line of JSON per difference.
 
 ## What the shape file holds
 

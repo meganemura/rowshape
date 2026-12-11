@@ -16,7 +16,7 @@ module Rowshape
                            [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
              rowshape verdicts [MODEL...] [--all] [--table NAME]... --out FILE [--schema-from NAME] [--no-schema] [--except NAME]... [--counts hidden]
                                [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
-             rowshape compare BASE_FILE HEAD_FILE [--declared FILE | --json]
+             rowshape compare BASE_FILE HEAD_FILE [--combinations] [--declared FILE | --json]
              rowshape merge FILE... --out FILE
              rowshape audit FILE
              rowshape rows FILE TABLE
@@ -303,30 +303,37 @@ module Rowshape
 
     # The targets whose counts two files of rowshape verdicts write
     # unlike, BASE's code before a change of the rules and HEAD's after it
-    # on the same copy: each verdict of a table but ok, as
-    # "<table> rule <verdict>", and each constraint, one line each as
-    # "<target>: <before> -> <after>" (Verdicts.compare). A table either
-    # file could not read is named first and compared no further. Exits 1
-    # when anything differs, so a check can stop on it.
+    # on the same copy: each error of a table's rule, as "<table> error
+    # <error>", and each constraint, one line each as "<target>: <before>
+    # -> <after>" (Verdicts.compare). --combinations prints each verdict
+    # too, the set of a row's errors, as "<table> rule <verdict>": a row
+    # whose old error stays and that gains a new one moves between two of
+    # them, which says less of the change than the new error's line. A
+    # table either file could not read is named first and compared no
+    # further. Exits 1 when anything differs, so a check can stop on it.
     #
     # --declared FILE reads the differences a team expects (Declared):
     # each one met is left out, each one the files do not meet is a
     # mismatch line, each difference it does not declare is printed, and
     # it ends with how many it declared. It exits 1 for a difference not
-    # declared and for a mismatch. --json prints each difference, and each
-    # table not read, as one line of JSON, for a tool to read.
+    # declared and for a mismatch. A declaration may name an error or a
+    # verdict, and a verdict it does not declare is printed only with
+    # --combinations.
+    # --json prints each difference, and each table not read, as one line
+    # of JSON, for a tool to read.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
     def self.compare(args, out)
       json = !args.delete("--json").nil?
+      combinations = !args.delete("--combinations").nil?
       declared = value(args, "--declared")
       raise Usage if json && declared
 
       base_path, head_path = two(args)
       base, head = Rowshape.load(base_path), Rowshape.load(head_path)
       declared = declared&.then { Verdicts::Declared.read(_1) }
-      differences = Verdicts.compare(base, head, base_path:, head_path:)
+      differences = Verdicts.compare(base, head, base_path:, head_path:, combinations:)
       files = [[base_path, base], [head_path, head]] #: Array[[String, ShapeFile]]
       unread = files.flat_map { |path, file| file.unread.sort.map { |name, error| [name, error, path] } }
       left_out = unread.map(&:first)

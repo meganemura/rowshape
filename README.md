@@ -648,28 +648,36 @@ $ rowshape compare base.json head.json
 holds unique member_id: 0 -> 1-4
 holds uniqueness member_id: 0 -> 1-4
 loans check renewals_in_range: 0 -> 1-4
+loans error renewals:greater_than_or_equal_to: 1-4 -> 0
 loans foreign key member_id: 0 -> 1-4
+members error preferences:blank: 0 -> 2-8
+members uniqueness name: 0 -> not counted (type)
+members.preferences not null: 0 -> 1-4
+```
+
+- A line `<table> error <error>` counts the rows of the table whose verdict holds that error, before and after. A verdict is the `rule` feature of a scan: `ok`, or each `attribute:error` the side's validations report, and an error is one of them, or `raised Class`. A row that gains an error keeps the ones it had, so a change that adds a rule is one line, its new error's, whatever else the rows break. A row wrong in the same way on both sides is no line, such as the member with an empty name: it is not the change's doing.
+- An error's count adds up the verdicts that hold it, as the file writes them. Two members have no preferences after the change, one of them over the new limit of fines and the other over it with a plan no longer listed: two verdicts of 1 to 4 rows each, so 2 to 8 rows. The file writes no count of an error, because beside the verdicts that hold it, that count would give back a verdict's count under 5 by a subtraction. So `members error fines_cents:less_than_or_equal_to` is no line: one member owed more than 5000 before, two owe more than 200 now, and 1 to 4 and 2 to 8 can be the same count.
+- `--combinations` prints the verdicts too, `<table> rule <verdict>`, each the rows with exactly that set of errors. A row whose verdict changes leaves one line and joins another, so one rule can move several lines:
+
+```
+$ rowshape compare base.json head.json --combinations | grep rule
 loans rule renewals:greater_than_or_equal_to: 1-4 -> 0
 members rule fines_cents:less_than_or_equal_to: 1-4 -> 0
 members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank: 0 -> 1-4
 members rule fines_cents:less_than_or_equal_to,preferences:blank: 0 -> 1-4
 members rule plan:inclusion: 1-4 -> 0
-members uniqueness name: 0 -> not counted (type)
-members.preferences not null: 0 -> 1-4
 ```
 
-- A line `<table> rule <verdict>` counts the rows of the table with that verdict, before and after. A verdict is the `rule` feature of a scan: `ok`, or each `attribute:error` the side's validations report. A row whose verdict changes leaves one line and joins another: the member with 5001 in fines and no preferences was `fines_cents:less_than_or_equal_to` and is now `fines_cents:less_than_or_equal_to,preferences:blank`. `ok` is no line, because it is what the other lines leave. A row wrong in the same way on both sides is no line either, such as the member with an empty name: it is not the change's doing.
 - A verdict is what the side's code says of the row as the code reads it: `valid?`, with its `before_validation` callbacks. A callback that rewrites the row is followed, and nothing is written, because the scan refuses writes. The stricter `Loan` reads a loan whose renewals are below zero as renewed none, so the loan of -1 renewals is `ok` after the change, and the line of `renewals:greater_than_or_equal_to` goes to 0. The copy still holds -1, and the check the schema adds counts that loan: `loans check renewals_in_range: 0 -> 1-4`. A verdict says whether the code takes the row the next time it saves it. A constraint says whether the database takes the row as it is stored, as a migration that adds the constraint would find it.
 - Each other line is a constraint: a rule a stored row breaks that `valid?` does not run, counted with one SQL query on the copy after the table's rows. A constraint is each uniqueness validator of the code (`members uniqueness name`, with ` scope a,b` for its scope and ` of Class` for one a subclass declares), and each NOT NULL (`members.preferences not null`), unique index (`holds unique member_id`, or `holds unique index NAME` for one with a condition or on an expression), check (`loans check renewals_in_range`), and foreign key (`loans foreign key member_id`) that the side's schema declares and the copy lacks. A check is named by its name, never by its expression, which can hold literals. Two constraints of one name, such as two uniqueness validators of one column with other conditions, are numbered: `members uniqueness name 2`.
 - The side's schema is the database of the app's test environment, read through the connection's own `columns`, `indexes`, `check_constraints`, and `foreign_keys`. No migration runs, so every constraint is counted, not only the first a migration would stop at. A unique index the copy covers with a unique index on some of its columns is no constraint, and neither is a check of the same expression under another name. A check or a foreign key the copy holds but has not validated is one, because its rows were never checked. `--schema-from NAME` reads another environment of the app's database configuration, `--schema-from URL` a database by its URL, and `--no-schema` none, for the uniqueness validators alone. The schema's database must use the copy's adapter, because two adapters write a schema unlike.
 - A uniqueness validator sends no query while the scan reads the rule (see "How a value becomes a class"). Its constraint counts the rows its own query would find taken, compared as the validator compares them: the adapter's comparison for `case_sensitive`, each `scope` column with `nil` equal to `nil`, and `conditions` that take no record. What plain SQL cannot follow is not counted and says why: `not counted (type)` above, because the stricter `Member` normalizes the name before the validator compares it. The reasons are `if`, `unless`, `conditions` that take the record, `allow_blank`, `association` for an attribute named by its association, `type` for an attribute whose type `normalizes`, an enum, or `encrypts` decorates, `no column` and `no table` for what the copy lacks, `expression` and `lengths` for a unique index on an expression or on a prefix of its columns, and `raised CLASS` for a query the copy refused. A constraint compares the values stored, not the ones a `before_validation` would write.
-- `compare` prints each target whose two values cannot be one count, `<target>: <before> -> <after>`, in order of target, and exits 1 when it prints one. A value is what the files write: `0`, a count of 5 or more, `1-4` for a count the file bands, `>0` for a count it hid, or `not counted (reason)`. A target a file does not name is `0`. So a count that moves inside 1 to 4 is no line, and neither is a count of 7 beside a hidden count, which can be 7 too. Between the files of the same two sides read with `--counts hidden`, a line says that a verdict or a constraint came or went:
+- `compare` prints each target whose two values cannot be one count, `<target>: <before> -> <after>`, in order of target, and exits 1 when it prints one. A value is what the files write: `0`, a count of 5 or more, `1-4` for a count the file bands, `>0` for a count it hid, or `not counted (reason)`, and for an error the sum of its verdicts', such as `2-8`, or `>1` for two hidden counts. A target a file does not name is `0`. So a count that moves inside 1 to 4 is no line, and neither is a count of 7 beside a hidden count, which can be 7 too. Between the files of the same two sides read with `--counts hidden`, a line says that an error or a constraint came or went:
 
 ```
-$ rowshape compare base-hidden.json head-hidden.json | head -3
-holds unique member_id: 0 -> >0
-holds uniqueness member_id: 0 -> >0
-loans check renewals_in_range: 0 -> >0
+$ rowshape compare base-hidden.json head-hidden.json | grep error
+loans error renewals:greater_than_or_equal_to: >0 -> 0
+members error preferences:blank: 0 -> >1
 ```
 
 A table either file could not read is named first, `<table> error <Class> in <file>: its rows were not read`, and compared no further. `compare` refuses a file of `scan`, `scan.json is no file of rowshape verdicts: its scan read the columns`, and files that sample a table unlike. [docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md](docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md) records why constraints are counted by SQL and the schema is read, not migrated.
@@ -682,12 +690,10 @@ A change that means to turn rows wrong says so beside the code: a Markdown table
 | Target | Observation | Before | After |
 | --- | --- | --- | --- |
 | members.preferences not null | x_constraint_broken | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to,preferences:blank | x_row_invalid | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank | x_row_invalid | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to | x_row_invalid | any | 0 |
-| members rule plan:inclusion | x_row_invalid | any | 0 |
+| members error preferences:blank | x_row_invalid | 0 | >0 |
+| members error fines_cents:less_than_or_equal_to | x_row_invalid | any | >0 |
 | members uniqueness name | x_constraint_broken | 0 | any |
-| loans rule renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
+| loans error renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
 | loans check renewals_in_range | x_constraint_broken | 0 | 1-4 |
 | loans foreign key member_id | x_constraint_broken | 0 | 0 |
 ```
@@ -697,10 +703,11 @@ $ rowshape compare base.json head.json --declared declared.md
 holds unique member_id: 0 -> 1-4
 holds uniqueness member_id: 0 -> 1-4
 mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 0
-8 declared
+6 declared
 ```
 
-- Target is a target as `compare` prints it, in backticks or not. Observation is `x_row_invalid` for the line of a verdict and `x_constraint_broken` for a constraint. A row of another observation belongs to another tool and is left alone, so one table can hold both.
+- Target is a target as `compare` prints it, in backticks or not. Observation is `x_row_invalid` for an error and for a verdict, and `x_constraint_broken` for a constraint. A row of another observation belongs to another tool and is left alone, so one table can hold both.
+- Declare each error a rule of the change gives, one row per rule, whatever other errors its rows hold: the team writes the table before the copy is read. A row may name a verdict, the line of `--combinations`, and a verdict no row declares is printed only with `--combinations`. A row may also declare what does not show: `members error fines_cents:less_than_or_equal_to` is met, because its count can be more than 0 after the change.
 - Before and After are a count, a range such as `1-4`, `>N`, or `any`. A copy changes every day: declare a range or `>0` where the count will move, and `any` where it does not matter. `any` is also the one value that `not counted` meets.
 - A declaration is met where some count is both the value a file writes and the declared one: `1-4` meets `2`, `0-2`, and `>0`, and `>0` meets every count but 0.
 - A difference no row declares is printed as it is without `--declared`, a declaration the files do not meet is a `mismatch` line with both values, and the last line counts the declarations met. `compare` exits 1 for a difference not declared and for a mismatch. Here the team did not think of the member who holds two items, and believed every loan had its member.
@@ -714,7 +721,7 @@ $ rowshape compare base.json head.json --json | head -2
 {"target":"holds uniqueness member_id","observation":"x_constraint_broken","before":{"min":0,"max":0},"after":{"min":1,"max":4}}
 ```
 
-[docs/decisions/0024-compare-prints-what-a-change-moves.md](docs/decisions/0024-compare-prints-what-a-change-moves.md) records why a count is compared as a range and why the declarations are a Markdown table.
+[docs/decisions/0024-compare-prints-what-a-change-moves.md](docs/decisions/0024-compare-prints-what-a-change-moves.md) records why a count is compared as a range and why the declarations are a Markdown table, and [docs/decisions/0027-compare-prints-each-error.md](docs/decisions/0027-compare-prints-each-error.md) why a line counts an error and not a combination of errors.
 
 ### What leaves the copy
 
@@ -758,7 +765,7 @@ usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule]
                      [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape verdicts [MODEL...] [--all] [--table NAME]... --out FILE [--schema-from NAME] [--no-schema] [--except NAME]... [--counts hidden]
                          [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
-       rowshape compare BASE_FILE HEAD_FILE [--declared FILE | --json]
+       rowshape compare BASE_FILE HEAD_FILE [--combinations] [--declared FILE | --json]
        rowshape merge FILE... --out FILE
        rowshape audit FILE
        rowshape rows FILE TABLE
@@ -894,7 +901,7 @@ every.unread                           # {"reviews" => "ActiveRecord::StatementI
 keys = Rowshape::Verdicts::RowsFile.new("prod.json.rows")   # the key of each row whose verdict is not ok, which stays with the copy
 verdicts = Rowshape.verdicts([Member, Loan], schema: "test", rows: keys)   # in the app, against the copy; takes scan's from:, to:, sample:, checkpoint:, pause:, counts:, except:
 verdicts.table("members").constraints.map(&:name)   # ["members unique name", "members uniqueness name", "members.preferences not null"]
-Rowshape::Verdicts.compare(Rowshape.load("base.json"), Rowshape.load("head.json")).map(&:line)   # the lines compare prints; to_h gives a line of compare --json
+Rowshape::Verdicts.compare(Rowshape.load("base.json"), Rowshape.load("head.json")).map(&:line)   # the lines compare prints; combinations: true adds the verdicts; to_h gives a line of compare --json
 
 members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features

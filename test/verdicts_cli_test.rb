@@ -80,8 +80,25 @@ class VerdictsCLITest < Minitest::Test
       holds unique member_id: 0 -> 1-4
       holds uniqueness member_id: 0 -> 1-4
       loans check renewals_in_range: 0 -> 1-4
+      loans error renewals:greater_than_or_equal_to: 1-4 -> 0
+      loans foreign key member_id: 0 -> 1-4
+      members error preferences:blank: 0 -> 2-8
+      members uniqueness name: 0 -> not counted (type)
+      members.preferences not null: 0 -> 1-4
+    TEXT
+    # Each member over the new limit of fines, or with no preferences,
+    # holds another error too, so the members move between combinations.
+    # An error adds up the combinations that hold it: two of 1 to 4 rows
+    # each are 2 to 8 rows, and fines of 1 to 4 rows before and 2 to 8
+    # after can be the same count.
+    assert_equal [<<~TEXT, "", 1], rowshape("compare", "base.json", "head.json", "--combinations")
+      holds unique member_id: 0 -> 1-4
+      holds uniqueness member_id: 0 -> 1-4
+      loans check renewals_in_range: 0 -> 1-4
+      loans error renewals:greater_than_or_equal_to: 1-4 -> 0
       loans foreign key member_id: 0 -> 1-4
       loans rule renewals:greater_than_or_equal_to: 1-4 -> 0
+      members error preferences:blank: 0 -> 2-8
       members rule fines_cents:less_than_or_equal_to: 1-4 -> 0
       members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank: 0 -> 1-4
       members rule fines_cents:less_than_or_equal_to,preferences:blank: 0 -> 1-4
@@ -91,11 +108,12 @@ class VerdictsCLITest < Minitest::Test
     TEXT
     assert_equal ["", "", 0], rowshape("compare", "head.json", "head.json")
     out, err, status = rowshape("compare", "base.json", "head.json", "--json")
-    assert_equal ["", 1, 11], [err, status, out.lines.size]
+    assert_equal ["", 1, 8], [err, status, out.lines.size]
     assert_equal [
       %({"target":"holds unique member_id","observation":"x_constraint_broken","before":{"min":0,"max":0},"after":{"min":1,"max":4}}),
+      %({"target":"members error preferences:blank","observation":"x_row_invalid","before":{"min":0,"max":0},"after":{"min":2,"max":8}}),
       %({"target":"members uniqueness name","observation":"x_constraint_broken","before":{"min":0,"max":0},"after":{"not_counted":"type"}})
-    ], out.lines(chomp: true).values_at(0, 9)
+    ], out.lines(chomp: true).values_at(0, 5, 6)
     # The keys of the rows whose verdict is not ok stay beside the file.
     assert_equal <<~TEXT, File.read(path("head.json.rows"))
       {"table":"members","id":2,"verdict":"name:blank"}
@@ -125,11 +143,9 @@ class VerdictsCLITest < Minitest::Test
       | Target | Observation | Before | After |
       | --- | --- | --- | --- |
       | `members.preferences not null` | x_constraint_broken | 0 | >0 |
+      | members error preferences:blank | x_row_invalid | 0 | 2 |
       | members rule fines_cents:less_than_or_equal_to,preferences:blank | x_row_invalid | 0 | 1-4 |
-      | members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank | x_row_invalid | 0 | any |
-      | members rule fines_cents:less_than_or_equal_to | x_row_invalid | 1-4 | 0 |
-      | members rule plan:inclusion | x_row_invalid | 1-4 | 0 |
-      | loans rule renewals:greater_than_or_equal_to | x_row_invalid | 1 | 0 |
+      | loans error renewals:greater_than_or_equal_to | x_row_invalid | 1 | 0 |
       | loans check renewals_in_range | x_constraint_broken | 0 | 1 |
       | loans foreign key member_id | x_constraint_broken | 0 | 5 |
       | members unique name | x_constraint_broken | 0 | 0 |
@@ -140,11 +156,11 @@ class VerdictsCLITest < Minitest::Test
       holds unique member_id: 0 -> 1-4
       holds uniqueness member_id: 0 -> 1-4
       mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 5
-      9 declared
+      7 declared
     TEXT
     File.write(path("declared.md"), File.read(path("declared.md")).sub("| 0 | 5 |", "| 0 | >0 |") +
       "| holds unique member_id | x_constraint_broken | 0 | 2 |\n| holds uniqueness member_id | x_constraint_broken | 0 | 2 |\n")
-    assert_equal ["12 declared\n", "", 0], rowshape("compare", "base.json", "head.json", "--declared", "declared.md")
+    assert_equal ["10 declared\n", "", 0], rowshape("compare", "base.json", "head.json", "--declared", "declared.md")
   end
 
   def test_mistakes_are_named

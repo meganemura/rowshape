@@ -58,17 +58,59 @@ class CompareTest < Minitest::Test
     base = file(verdicts: {"ok" => 9, "name:too_long" => 2, "name:blank" => 6}, constraints: [constraint("people unique name", 3), constraint("people.name not null", 7)])
     head = file(verdicts: {"ok" => 4, "name:too_long" => 4, "name:taken" => 9}, constraints: [constraint("people unique name", nil, "expression"), constraint("people.name not null", 7)])
     assert_equal [
-      "people rule name:blank: 6 -> 0",
-      "people rule name:taken: 0 -> 9",
+      "people error name:blank: 6 -> 0",
+      "people error name:taken: 0 -> 9",
       "people unique name: 1-4 -> not counted (expression)"
     ], Rowshape::Verdicts.compare(base, head).map(&:line)
     hidden = file(counts: :hidden, verdicts: {"name:too_long" => 2, "name:blank" => 6, "name:taken" => 1}, constraints: [constraint("people unique name", nil, "expression")])
     assert_equal [
-      "people rule name:taken: 0 -> >0",
+      "people error name:taken: 0 -> >0",
       "people unique name: 1-4 -> not counted (expression)",
       "people.name not null: 7 -> 0"
     ], Rowshape::Verdicts.compare(base, hidden).map(&:line)
-    assert_equal ["people rule name:blank: 0 -> >0", "people.name not null: 7 -> 0"], Rowshape::Verdicts.compare(head, hidden).map(&:line)
+    assert_equal ["people error name:blank: 0 -> >0", "people.name not null: 7 -> 0"], Rowshape::Verdicts.compare(head, hidden).map(&:line)
+  end
+
+  # A change that adds an error to rows that broke a rule already moves
+  # them from one combination of errors to another. Their old error keeps
+  # its count, so compare prints the one error the change added, and the
+  # combinations only when asked. An error's value adds up the verdicts
+  # that hold it, as the file writes them: 1-4 and 7 are 8 to 11.
+  def test_rows_that_gain_an_error_are_one_line_of_the_error
+    base = file(verdicts: {"ok" => 30, "name:too_long" => 7})
+    head = file(verdicts: {"ok" => 28, "name:taken" => 2, "name:taken,name:too_long" => 7})
+    assert_equal ["people error name:taken: 0 -> 8-11"], Rowshape::Verdicts.compare(base, head).map(&:line)
+    assert_equal [
+      "people error name:taken: 0 -> 8-11",
+      "people rule name:taken: 0 -> 1-4",
+      "people rule name:taken,name:too_long: 0 -> 7",
+      "people rule name:too_long: 7 -> 0"
+    ], Rowshape::Verdicts.compare(base, head, combinations: true).map(&:line)
+    hidden = file(counts: :hidden, verdicts: {"ok" => 28, "name:taken" => 2, "name:taken,name:too_long" => 7})
+    assert_equal ["people error name:taken: 0 -> >1"], Rowshape::Verdicts.compare(base, hidden).map(&:line)
+  end
+
+  # Over any rows on each side, banded or hidden, the rows of an error
+  # are inside the value compare gives it, so an error whose rows a change
+  # leaves as they were is never a line.
+  def test_the_rows_of_an_error_are_inside_its_value_on_each_side
+    Hegel.test(test_cases: 100) do |tc|
+      errors = %w[name:blank name:taken name:too_long]
+      verdicts = [["ok"]] + errors.combination(1).to_a + errors.combination(2).to_a
+      sides = 2.times.map { tc.draw(arrays(sampled_from(verdicts), max_size: 30)).map { _1.join(",") } }
+      files = sides.map { |rows| Rowshape::ShapeFile.parse(file(counts: tc.draw(sampled_from(%i[banded hidden])), verdicts: rows.tally).to_json) }
+      values = files.map { Rowshape::Verdicts.values(_1) }
+      targets = Rowshape::Verdicts.compare(*files).map(&:target)
+      errors.each do |error|
+        target = "people error #{error}"
+        rows = sides.map { |side| side.count { _1.split(",").include?(error) } }
+        rows.zip(values).each do |count, held|
+          _, value = held.fetch(target, [Rowshape::Verdicts::ROW_INVALID, Value::ZERO])
+          assert value.meets?(Value.new(min: count, max: count, reason: nil)), "#{target}: #{count} rows, and the value is #{value}"
+        end
+        refute_includes targets, target if rows.uniq.size == 1
+      end
+    end
   end
 
   def test_a_declared_value_meets_a_value_when_some_count_is_both

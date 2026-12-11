@@ -31,3 +31,4 @@ A change can mean to turn rows wrong: a tighter bound with a data fix that ships
 ## Consequences
 
 - `test/compare_test.rb` holds that a head equal to the base gives no difference for any rows, banded or hidden, as a property; that a value is compared as the file writes it, across banded and hidden files; when a declared value meets a value; and how the declarations are read and refused. `test/verdicts_cli_test.rb` runs `compare`, `--json`, and `--declared` on the library app's two sides with exact lines.
+- [0027](0027-compare-prints-each-error.md) changes the lines of the rule: `compare` prints one line per error, `<table> error <error>`, whose value adds up the verdicts that hold it, and a verdict, `<table> rule <verdict>`, only with `--combinations`.

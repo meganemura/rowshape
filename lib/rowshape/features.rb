@@ -191,6 +191,20 @@ module Rowshape
         end
       end
 
+      # Each error of a verdict that is not ok: a raise is one, and a
+      # verdict of errors is each of them, as "attribute:error". A change of
+      # the rules that adds an error to a row moves the row from one
+      # verdict to another, and leaves the count of each of its old errors
+      # as it was.
+      # @rbs verdict: String
+      # @rbs return: Array[String]
+      def self.errors(verdict)
+        return [] if verdict == OK
+        return [verdict] if verdict.start_with?(RAISED)
+
+        verdict.split(",")
+      end
+
       # @rbs @columns: Array[String]
 
       # @rbs table: Table

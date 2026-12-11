@@ -1001,24 +1001,41 @@ $ rowshape compare base.json head.json
 holds unique member_id: 0 -> 1-4
 holds uniqueness member_id: 0 -> 1-4
 loans check renewals_in_range: 0 -> 1-4
+loans error renewals:greater_than_or_equal_to: 1-4 -> 0
 loans foreign key member_id: 0 -> 1-4
+members error preferences:blank: 0 -> 2-8
+members uniqueness name: 0 -> not counted (type)
+members.preferences not null: 0 -> 1-4
+```
+
+- `<table> error <error>` の行は、判定がそのエラーを含むテーブルの行を、変更の前と後で数えます。
+  判定はスキャンの `rule` の特徴と同じで、`ok` か、その側のバリデーションが報告する `attribute:error` です。
+  エラーはそのうちの 1 つか、`raised Class` です。
+  エラーが増えた行も、前からのエラーは持ったままです。
+  そのため、ルールを 1 つ足す変更は、その行がほかに何を破っていても、新しいエラーの 1 行になります。
+  両側で同じように不正な行は、行になりません。
+  名前が空の会員がその例で、これはこの変更のせいではありません。
+- エラーの件数は、そのエラーを含む判定の件数を、ファイルが書いたとおりに足したものです。
+  変更の後、設定の無い会員は 2 人です。
+  1 人は新しい延滞料の上限を超え、もう 1 人は上限を超えたうえに、もう挙げられていないプランを持っています。
+  1 から 4 行の判定が 2 つなので、2 から 8 行です。
+  ファイルはエラーごとの件数を書きません。
+  その件数があると、同じエラーを含むほかの判定の件数との引き算で、5 未満の判定の件数が戻ってしまうからです。
+  そのため、`members error fines_cents:less_than_or_equal_to` は行になりません。
+  前は 5000 を超える会員が 1 人、今は 200 を超える会員が 2 人で、1 から 4 と 2 から 8 は同じ件数でありうるからです。
+- `--combinations` を付けると、判定の行 `<table> rule <verdict>` も出します。
+  それぞれ、ちょうどそのエラーの組を持つ行の件数です。
+  判定が変わった行は、ある行から抜けて別の行に入るので、1 つのルールがいくつもの行を動かします。
+
+```
+$ rowshape compare base.json head.json --combinations | grep rule
 loans rule renewals:greater_than_or_equal_to: 1-4 -> 0
 members rule fines_cents:less_than_or_equal_to: 1-4 -> 0
 members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank: 0 -> 1-4
 members rule fines_cents:less_than_or_equal_to,preferences:blank: 0 -> 1-4
 members rule plan:inclusion: 1-4 -> 0
-members uniqueness name: 0 -> not counted (type)
-members.preferences not null: 0 -> 1-4
 ```
 
-- `<table> rule <verdict>` の行は、その判定を持つテーブルの行を、変更の前と後で数えます。
-  判定はスキャンの `rule` の特徴と同じで、`ok` か、その側のバリデーションが報告する `attribute:error` です。
-  判定が変わった行は、ある行から抜けて別の行に入ります。
-  延滞料が 5001 で設定の無い会員は、`fines_cents:less_than_or_equal_to` から `fines_cents:less_than_or_equal_to,preferences:blank` に移りました。
-  `ok` は行になりません。
-  ほかの行が残したものだからです。
-  両側で同じように不正な行も、行になりません。
-  名前が空の会員がその例で、これはこの変更のせいではありません。
 - 判定は、その側のコードが読んだとおりの行について、コードが言うことです。
   つまり、`before_validation` のコールバックを含めた `valid?` です。
   行を書き換えるコールバックはそのまま走りますが、何も書き込みません。
@@ -1066,17 +1083,18 @@ members.preferences not null: 0 -> 1-4
 - `compare` は、前と後の 2 つの値が 1 つの件数になりえない対象を、対象の順に `<target>: <before> -> <after>` と出します。
   1 行でも出せば 1 で終わります。
   値はファイルが書いたとおりで、`0`、5 以上の件数、ファイルが帯にした件数の `1-4`、ファイルが隠した件数の `>0`、`not counted (reason)` のどれかです。
+  エラーの値は、その判定の値の和です。
+  たとえば `2-8` で、隠した件数 2 つなら `>1` です。
   ファイルが挙げない対象は `0` です。
   そのため、1 から 4 のあいだで動いた件数は行になりません。
   隠した件数の横にある 7 も行になりません。
   隠した件数も 7 でありうるからです。
-  同じ 2 つの側を `--counts hidden` で読んだファイルのあいだでは、行は判定や制約が現れたか消えたかを示します。
+  同じ 2 つの側を `--counts hidden` で読んだファイルのあいだでは、行はエラーや制約が現れたか消えたかを示します。
 
 ```
-$ rowshape compare base-hidden.json head-hidden.json | head -3
-holds unique member_id: 0 -> >0
-holds uniqueness member_id: 0 -> >0
-loans check renewals_in_range: 0 -> >0
+$ rowshape compare base-hidden.json head-hidden.json | grep error
+loans error renewals:greater_than_or_equal_to: >0 -> 0
+members error preferences:blank: 0 -> >1
 ```
 
 どちらかのファイルが読めなかったテーブルは、`<table> error <Class> in <file>: its rows were not read` と最初に挙げ、それ以上は比べません。
@@ -1094,12 +1112,10 @@ loans check renewals_in_range: 0 -> >0
 | Target | Observation | Before | After |
 | --- | --- | --- | --- |
 | members.preferences not null | x_constraint_broken | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to,preferences:blank | x_row_invalid | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to,plan:inclusion,preferences:blank | x_row_invalid | 0 | >0 |
-| members rule fines_cents:less_than_or_equal_to | x_row_invalid | any | 0 |
-| members rule plan:inclusion | x_row_invalid | any | 0 |
+| members error preferences:blank | x_row_invalid | 0 | >0 |
+| members error fines_cents:less_than_or_equal_to | x_row_invalid | any | >0 |
 | members uniqueness name | x_constraint_broken | 0 | any |
-| loans rule renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
+| loans error renewals:greater_than_or_equal_to | x_row_invalid | any | 0 |
 | loans check renewals_in_range | x_constraint_broken | 0 | 1-4 |
 | loans foreign key member_id | x_constraint_broken | 0 | 0 |
 ```
@@ -1109,14 +1125,21 @@ $ rowshape compare base.json head.json --declared declared.md
 holds unique member_id: 0 -> 1-4
 holds uniqueness member_id: 0 -> 1-4
 mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 0
-8 declared
+6 declared
 ```
 
 - Target は、`compare` が出すとおりの対象です。
   バッククォートで囲んでもかまいません。
-  Observation は、判定の行なら `x_row_invalid`、制約なら `x_constraint_broken` です。
+  Observation は、エラーと判定なら `x_row_invalid`、制約なら `x_constraint_broken` です。
   ほかの Observation の行はほかのツールのものとして、そのままにします。
   そのため、1 つの表に両方を書けます。
+- 変更のルールが出すエラーを、ルール 1 つにつき 1 行で宣言します。
+  その行がほかに何を破っていてもかまいません。
+  チームは、コピーを読む前に表を書けます。
+  `--combinations` の行である判定を書いてもかまいません。
+  どの行も宣言していない判定は、`--combinations` のときだけ出します。
+  出ないものを宣言してもかまいません。
+  `members error fines_cents:less_than_or_equal_to` は、変更の後の件数が 0 より多くありうるので、合っています。
 - Before と After は、件数、`1-4` のような範囲、`>N`、`any` のどれかです。
   コピーは毎日変わります。
   件数が動くところは範囲か `>0` で、気にしないところは `any` で宣言します。
@@ -1145,6 +1168,7 @@ $ rowshape compare base.json head.json --json | head -2
 ```
 
 件数をなぜ範囲として比べるのか、宣言をなぜ Markdown の表にしたのかは、[docs/decisions/0024-compare-prints-what-a-change-moves.md](docs/decisions/0024-compare-prints-what-a-change-moves.md) に書いています。
+行がエラーの組ではなくエラーを数える理由は、[docs/decisions/0027-compare-prints-each-error.md](docs/decisions/0027-compare-prints-each-error.md) に書いています。
 
 ### コピーの外に出るもの
 
@@ -1204,7 +1228,7 @@ usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule]
                      [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
        rowshape verdicts [MODEL...] [--all] [--table NAME]... --out FILE [--schema-from NAME] [--no-schema] [--except NAME]... [--counts hidden]
                          [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N] [--resume] [--pause MS]
-       rowshape compare BASE_FILE HEAD_FILE [--declared FILE | --json]
+       rowshape compare BASE_FILE HEAD_FILE [--combinations] [--declared FILE | --json]
        rowshape merge FILE... --out FILE
        rowshape audit FILE
        rowshape rows FILE TABLE
@@ -1458,7 +1482,7 @@ every.unread                           # {"reviews" => "ActiveRecord::StatementI
 keys = Rowshape::Verdicts::RowsFile.new("prod.json.rows")   # the key of each row whose verdict is not ok, which stays with the copy
 verdicts = Rowshape.verdicts([Member, Loan], schema: "test", rows: keys)   # in the app, against the copy; takes scan's from:, to:, sample:, checkpoint:, pause:, counts:, except:
 verdicts.table("members").constraints.map(&:name)   # ["members unique name", "members uniqueness name", "members.preferences not null"]
-Rowshape::Verdicts.compare(Rowshape.load("base.json"), Rowshape.load("head.json")).map(&:line)   # the lines compare prints; to_h gives a line of compare --json
+Rowshape::Verdicts.compare(Rowshape.load("base.json"), Rowshape.load("head.json")).map(&:line)   # the lines compare prints; combinations: true adds the verdicts; to_h gives a line of compare --json
 
 members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features
