@@ -27,9 +27,10 @@ module Rowshape
 
   class Shape
     # Each pair in one order, whatever order the features came in, so two
-    # files can be compared pair by pair.
+    # files can be compared pair by pair. The features are sorted once,
+    # so each pair comes out in order without a sort of its own.
     # @rbs return: Array[Array[Feature]]
-    def pairs = features.combination(2).map { |pair| pair.sort_by(&:to_a) }
+    def pairs = features.sort_by(&:to_a).combination(2).to_a
 
     # @rbs return: Hash[String, String]
     def to_h = features.to_h(&:to_a)

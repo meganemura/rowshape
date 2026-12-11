@@ -18,10 +18,13 @@ module Rowshape
 
   class Census
     # @rbs @kept: Hash[Symbol, Array[Shape]]
+    # @rbs @holders: Hash[Array[Feature], Array[Shape]]
+    # @rbs @rows: Hash[Array[Feature], Integer]
 
     # A census never changes, so what it works out once, such as its
-    # cover, it keeps. Data freezes the census when it is made, so the
-    # place to keep it in is made first.
+    # cover and the shapes that hold each feature and pair, it keeps. Data
+    # freezes the census when it is made, so the places to keep them in
+    # are made first.
     # @rbs table: Table
     # @rbs counts: Hash[Shape, Integer]
     # @rbs sample: Integer?
@@ -29,6 +32,8 @@ module Rowshape
     # @rbs return: void
     def initialize(table:, counts:, sample: nil, constraints: [])
       @kept = {}
+      @holders = {}
+      @rows = {}
       super
     end
 
@@ -48,11 +53,13 @@ module Rowshape
     # @rbs return: Integer
     def rows = counts.values.sum
 
+    # The rows that hold each feature.
     # @rbs return: Hash[Feature, Integer]
-    def singles = tally(&:features)
+    def singles = held_rows.filter_map { |item, rows| [item.fetch(0), rows] if item.size == 1 }.to_h
 
+    # The rows that hold each pair of features.
     # @rbs return: Hash[Array[Feature], Integer]
-    def pairs = tally(&:pairs)
+    def pairs = held_rows.select { |item, _| item.size == 2 }
 
     # Shapes that today's validations refuse.
     # @rbs return: Array[Shape]
@@ -64,7 +71,7 @@ module Rowshape
     # worked out on the first ask and kept: a generator built inside a
     # property's body asks for it on every test case.
     # @rbs return: Array[Shape]
-    def cover = @kept[:cover] ||= choose(counts.keys.flat_map { items(_1) }.uniq)
+    def cover = @kept[:cover] ||= choose(holders.keys)
 
     # Pairs of features of no common column that no row holds, although
     # each is common enough that min_expected rows would hold both if the
@@ -101,9 +108,8 @@ module Rowshape
     # @rbs all: bool
     # @rbs return: Array[String]
     def absent_lines(min_expected: 5, all: false)
-      holders = self.holders
       groups = absent_pairs(min_expected:).group_by do |first, second, _|
-        all ? [first, second] : [holders.fetch([first]), holders.fetch([second])].to_set
+        all ? [first, second] : [holding([first]), holding([second])].to_set
       end
       lines = groups.values.map do |group|
         pair = simplest(group.map { |first, second, _| [first, second] })
@@ -171,13 +177,20 @@ module Rowshape
     def smallest_rows(shapes = cover) = shapes.to_h { [_1, row(_1)] }
 
     # The shapes that hold each feature and each pair, in the order of the
-    # counts.
+    # counts: each shape's features, then its pairs.
     # @rbs return: Hash[Array[Feature], Array[Shape]]
     def holders
-      holders = {} #: Hash[Array[Feature], Array[Shape]]
-      counts.each_key { |shape| items(shape).each { (holders[_1] ||= []) << shape } }
-      holders
+      hold
+      @holders
     end
+
+    # The shapes that hold +item+, by identity: two items held by the same
+    # shapes give the same list. A Shape hashes each of its features, so
+    # a list of thousands of them as a key took seconds where these take
+    # none; holders and counts hold the same Shape objects.
+    # @rbs item: Array[Feature]
+    # @rbs return: Array[Integer]
+    def holding(item) = holders.fetch(item).map(&:__id__)
 
     # The census of the rows of both, as one scan of both counts them, for
     # one table read in parts: key ranges, shards, tenants' databases. A
@@ -271,17 +284,31 @@ module Rowshape
     # @rbs return: Array[Shape]
     def choose(targets)
       holders = self.holders
-      left = targets.uniq { holders.fetch(_1) }.to_set
-      sole = left.filter_map { |target| holders.fetch(target).then { _1.fetch(0) if _1.size == 1 } }.to_set
-      held = counts.keys.to_h { [_1, items(_1).to_set] }
+      # A Shape hashes each of its features, and a large table's targets
+      # are held by thousands of shapes, so the choice tells shapes apart
+      # by identity: holders and counts hold the same objects.
+      left = targets.uniq { holding(_1) }.to_set
+      sole = left.filter_map { |target| holders.fetch(target).then { _1.fetch(0) if _1.size == 1 } }.to_set.compare_by_identity
+      # Each shape with the targets it holds, and no shape that holds
+      # none: a gap's few targets are held by few of a large table's
+      # shapes, and the choice reads only what each holds of what is left.
+      held = {} #: Hash[Shape, Set[Array[Feature]]]
+      held.compare_by_identity
+      left.each { |target| holders.fetch(target).each { (held[_1] ||= Set.new) << target } }
+      rows = {} #: Hash[Shape, Integer]
+      rows.compare_by_identity
+      counts.each { |shape, count| rows[shape] = count }
+      keys = {} #: Hash[Shape, Array[[String, String]]]
+      keys.compare_by_identity
+      held.each_key { keys[_1] = _1.key }
       chosen = [] #: Array[Shape]
       until left.empty?
-        best = held.keys.min_by { |shape| [sole.include?(shape) ? 0 : 1, -(held.fetch(shape) & left).size, -counts.fetch(shape), shape.key] } or break
-        break if (held.fetch(best) & left).empty?
+        held.delete_if { |_, targets| targets.none? { left.include?(_1) } }
+        best = held.keys.min_by { |shape| [sole.include?(shape) ? 0 : 1, -held.fetch(shape).count { left.include?(_1) }, -rows.fetch(shape), keys.fetch(shape)] } or break
 
         chosen << best
         sole.delete(best)
-        left -= held.fetch(best)
+        left -= held.delete(best).to_a
       end
       chosen
     end
@@ -313,18 +340,51 @@ module Rowshape
     # @rbs return: String
     def fraction(sample) = sample ? "1/#{sample}" : "none"
 
-    # @rbs &block: (Shape) -> Array[untyped]
-    # @rbs return: Hash[untyped, Integer]
-    def tally(&block)
-      counts.each_with_object(Hash.new(0)) do |(shape, count), sums| #$ Hash[untyped, Integer]
-        block.call(shape).each { sums[_1] += count }
-      end.to_h
+    # The rows that hold each feature and each pair, in holders' order.
+    # @rbs return: Hash[Array[Feature], Integer]
+    def held_rows
+      hold
+      @rows
     end
 
-    # A feature on its own and each pair, as the items a shape holds.
-    # @rbs shape: Shape
-    # @rbs return: Array[Array[Feature]]
-    def items(shape) = shape.features.map { [_1] } + shape.pairs
+    # A pair's place among the numbers hold gives its items: above every
+    # feature's.
+    WIDE = 1 << 32 #: Integer
+
+    # Works out, once, the shapes and the rows that hold each feature and
+    # each pair, and keeps them: gaps asks for them for the gap, for each
+    # set of shapes it chooses, and for its lines. A table of 13,000
+    # shapes of 30 columns holds about six million pairs, and an Array of
+    # two Features as a Hash's key took most of a minute to hash that
+    # often, so each feature is numbered once, a pair is a number made of
+    # its two, and only the items are built as Arrays.
+    # @rbs return: void
+    def hold
+      return unless @holders.empty? && !counts.empty?
+
+      number = {} #: Hash[Feature, Integer]
+      numbered = [] #: Array[Feature]
+      shapes = {} #: Hash[Integer, Array[Shape]]
+      rows = Hash.new(0) #: Hash[Integer, Integer]
+      counts.each do |shape, count|
+        held = shape.features.map { |feature| number[feature] ||= numbered.push(feature).size - 1 }
+        held.each { (shapes[_1] ||= []) << shape }
+        held.each { rows[_1] += count }
+        sorted = held.sort_by { numbered.fetch(_1).to_a }
+        sorted.each_with_index do |first, at|
+          sorted.drop(at + 1).each do |second|
+            pair = (first + 1) * WIDE + second
+            (shapes[pair] ||= []) << shape
+            rows[pair] += count
+          end
+        end
+      end
+      shapes.each do |item, holding|
+        key = item < WIDE ? [numbered.fetch(item)] : [numbered.fetch(item / WIDE - 1), numbered.fetch(item % WIDE)]
+        @holders[key] = holding
+        @rows[key] = rows.fetch(item)
+      end
+    end
   end
 
   # What one census has and another does not. A feature only here is
@@ -411,8 +471,7 @@ module Rowshape
     # @rbs all: bool
     # @rbs return: Array[Array[Array[Feature]]]
     def grouped(all)
-      holders = census.holders
-      pairs.keys.group_by { all ? _1 : holders.fetch(_1) }.values
+      pairs.keys.group_by { all ? _1 : census.holding(_1) }.values
     end
   end
 end

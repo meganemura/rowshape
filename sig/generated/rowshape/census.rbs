@@ -26,11 +26,16 @@ module Rowshape
   end
 
   class Census
+    @rows: Hash[Array[Feature], Integer]
+
+    @holders: Hash[Array[Feature], Array[Shape]]
+
     @kept: Hash[Symbol, Array[Shape]]
 
     # A census never changes, so what it works out once, such as its
-    # cover, it keeps. Data freezes the census when it is made, so the
-    # place to keep it in is made first.
+    # cover and the shapes that hold each feature and pair, it keeps. Data
+    # freezes the census when it is made, so the places to keep them in
+    # are made first.
     # @rbs table: Table
     # @rbs counts: Hash[Shape, Integer]
     # @rbs sample: Integer?
@@ -50,9 +55,11 @@ module Rowshape
     # @rbs return: Integer
     def rows: () -> Integer
 
+    # The rows that hold each feature.
     # @rbs return: Hash[Feature, Integer]
     def singles: () -> Hash[Feature, Integer]
 
+    # The rows that hold each pair of features.
     # @rbs return: Hash[Array[Feature], Integer]
     def pairs: () -> Hash[Array[Feature], Integer]
 
@@ -126,9 +133,17 @@ module Rowshape
     def smallest_rows: (?Array[Shape] shapes) -> Hash[Shape, Hash[String, untyped]]
 
     # The shapes that hold each feature and each pair, in the order of the
-    # counts.
+    # counts: each shape's features, then its pairs.
     # @rbs return: Hash[Array[Feature], Array[Shape]]
     def holders: () -> Hash[Array[Feature], Array[Shape]]
+
+    # The shapes that hold +item+, by identity: two items held by the same
+    # shapes give the same list. A Shape hashes each of its features, so
+    # a list of thousands of them as a key took seconds where these take
+    # none; holders and counts hold the same Shape objects.
+    # @rbs item: Array[Feature]
+    # @rbs return: Array[Integer]
+    def holding: (Array[Feature] item) -> Array[Integer]
 
     # The census of the rows of both, as one scan of both counts them, for
     # one table read in parts: key ranges, shards, tenants' databases. A
@@ -205,14 +220,23 @@ module Rowshape
     # @rbs return: String
     def fraction: (Integer? sample) -> String
 
-    # @rbs &block: (Shape) -> Array[untyped]
-    # @rbs return: Hash[untyped, Integer]
-    def tally: () { (Shape) -> Array[untyped] } -> Hash[untyped, Integer]
+    # The rows that hold each feature and each pair, in holders' order.
+    # @rbs return: Hash[Array[Feature], Integer]
+    def held_rows: () -> Hash[Array[Feature], Integer]
 
-    # A feature on its own and each pair, as the items a shape holds.
-    # @rbs shape: Shape
-    # @rbs return: Array[Array[Feature]]
-    def items: (Shape shape) -> Array[Array[Feature]]
+    # A pair's place among the numbers hold gives its items: above every
+    # feature's.
+    WIDE: Integer
+
+    # Works out, once, the shapes and the rows that hold each feature and
+    # each pair, and keeps them: gaps asks for them for the gap, for each
+    # set of shapes it chooses, and for its lines. A table of 13,000
+    # shapes of 30 columns holds about six million pairs, and an Array of
+    # two Features as a Hash's key took most of a minute to hash that
+    # often, so each feature is numbered once, a pair is a number made of
+    # its two, and only the items are built as Arrays.
+    # @rbs return: void
+    def hold: () -> void
   end
 
   # What one census has and another does not. A feature only here is
