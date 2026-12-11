@@ -50,8 +50,8 @@ class PartsTest < Minitest::Test
 
   # The key is what tells rows apart, so it is no column of a shape.
   def test_every_column_of_the_key_is_left_out
-    assert_equal %w[member_id holder], Rowshape::Source::ActiveRecord.table(Card).columns.map(&:name)
-    assert_equal %w[placed_at], Rowshape::Source::ActiveRecord.table(Hold).columns.map(&:name)
+    assert_equal %w[member_id holder kind], Rowshape::Source::ActiveRecord.table(Card).columns.map(&:name)
+    assert_equal %w[placed_at card_number], Rowshape::Source::ActiveRecord.table(Hold).columns.map(&:name)
   end
 
   def test_a_table_with_no_primary_key_is_refused

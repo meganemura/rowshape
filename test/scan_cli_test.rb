@@ -49,7 +49,7 @@ class ScanCLITest < Minitest::Test
   # needs none, and the rule, which reads the holder, gives the error.
   def test_an_encrypted_column_needs_no_key_and_the_rule_says_what_a_missing_key_raises
     assert_equal ["wrote #{path("cards.json")}\ncards rows=6 shapes=5\n", "", 0], rowshape("scan", "Card", "--out", path("cards.json"))
-    assert_equal [%w[nil holder:blank], ["set", "raised ActiveRecord::Encryption::Errors::Configuration"]],
+    assert_equal [%w[nil holder:blank,kind:inclusion], ["set", "raised ActiveRecord::Encryption::Errors::Configuration"]],
       Rowshape.load(path("cards.json")).table("cards").counts.keys.map { _1.to_h.values_at("holder", "rule") }.uniq.sort
   end
 
@@ -89,7 +89,7 @@ class ScanCLITest < Minitest::Test
     assert_equal [<<~TEXT, 1], [out, status]
       wrote #{path("all.json")}
       cards rows=6 shapes=5
-      holds rows=6 shapes=5
+      holds rows=7 shapes=6
       items rows=5 shapes=5
       legacy_fines rows=2 shapes=2
       loans rows=7 shapes=7

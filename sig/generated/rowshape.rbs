@@ -147,8 +147,10 @@ module Rowshape
   # Writes +row+, a row of a shape (Census#row, a row line of gaps or rows,
   # or a draw of Rowshape::Hegel.rows), into +model+'s table exactly as
   # given, as an older version of the code could have left it, and gives
-  # the record read back. It is the one method of rowshape that writes, and
-  # it refuses to run in production.
+  # the record read back: for a row whose type names no class of the code,
+  # a record of the table's columns alone, as no find of +model+ reads it.
+  # It is the one method of rowshape that writes, and it refuses to run in
+  # production.
   # @rbs model: untyped
   # @rbs row: Hash[String, untyped]
   # @rbs return: untyped

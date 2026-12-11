@@ -261,8 +261,8 @@ Expected -1.000011574074074 to be >= 0.
 
 **Parents.** `parents=` says what the row's parent was through each `belongs_to`. rowshape plants no parent for you: `Rowshape.plant` writes the one row it is given, so the test shows every row it writes. For each association, `parents=` holds one of four things:
 
-- A Hash, such as `{"member":{"plan":"basic","status":"closed"}}`: plant the parent first, the `row` of a line of `rowshape rows tmp/test.json members` with these columns put in, as above, and point the foreign key at it.
-- `"missing"`: the key names no row. Plant the row last, with a key no row has: `"member_id" => Member.unscoped.maximum(:id).to_i + 1`.
+- A Hash, such as `{"member":{"plan":"basic","status":"closed"}}`: plant the parent first, the `row` of a line of `rowshape rows tmp/test.json members` with these columns put in, as above, and point the foreign key at it. A parent in a table of several classes has its type among them, such as `{"item":{"type":"a"}}`, a class the code does not have. No find of the model reads such a row, so `Rowshape.plant` gives it back as a record of the table's columns alone; point the key at its `id` all the same. An empty Hash, `{"card":{}}`, is a parent with no state column to put in.
+- `"missing"`: the key names no row. Plant the row last, with a key no row has: `"member_id" => Member.unscoped.maximum(:id).to_i + 1`, or, for a parent keyed by text, `"card_number" => "gone"`.
 - `"n/a"`: the key is `nil`. Merge `"member_id" => nil`.
 - `"unknown type"`: a polymorphic type that names no model of the app. Merge a type that names none, such as `"subject_type" => "Gone"`, and any id.
 

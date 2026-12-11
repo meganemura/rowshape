@@ -463,6 +463,25 @@ loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
 オーナーを受け取るスコープと、複数の列からなる外部キーはたどりません。
 `parents: false` か `--no-parents` を付けると、親を読まず、その問い合わせも走らせません。
 
+親は、`belongs_to` が挙げる列で、その型にかかわらず探します。
+そのため、`holds` の行は `cards` の行を、テキストのキーであるカードの番号で見つけます。
+複数のクラスの行を持つテーブルの親は、そのクラスにかかわらず見つけます。
+その型の列は、コードが値を列挙している列と同じく、親の状態の列の 1 つです。
+コードがもう持たないクラスの `items` の行を指す `holds` の行は、`item.type not listed` になります。
+親の暗号化された列は、コードが値を列挙していても、状態の列にはなりません。
+スキャンはその列を、値があるか無いかでしか読まないからです。
+`--parents` で名前を挙げると、`nil` か `set` になります。
+図書館アプリのカタログでは、コピーの `holds` に、テストの `holds` に無い特徴が 3 つあります。
+
+```
+holds feature card parent missing rows=1
+holds feature item.type not listed rows=1
+holds feature member.plan not listed rows=1
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"active"},"item":{"type":"a"},"card":{}}
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"closed"},"item":{"type":"Disc"},"card":"missing"}
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"a","status":"active"},"item":{"type":"Book"},"card":{}}
+```
+
 親は列ではないので、形から作った行には入りません。
 ファイルは関連の名前をテーブルの `parents` に残し、`gaps`、`rows`、`row.parents` は親を行のそばに出します。
 [docs/decisions/0008-a-rows-parent-is-a-feature.md](docs/decisions/0008-a-rows-parent-is-a-feature.md) に、親を特徴にした理由と、親を書き込むメソッドを置かない理由を書いています。
@@ -789,6 +808,8 @@ Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as give
 時刻は、`Time` でも、`gaps` や `rows` が出す ISO 8601 のテキストでも、ActiveRecord がその列の型を書くときと同じ形で書きます。
 形の行は主キーの列を持たないので、テキストや複数の列のように、データベースが作らないキーは行に入れてください。
 `Rowshape.plant(Hold, row.merge("member_id" => member.id, "item_id" => item.id))` のように書きます。
+型が `a` の `items` の行のように、型がコードのどのクラスも指さない行は、モデルの find では読めません。
+そのような行は、テーブルの列だけを持つレコードとして返し、子が指すキーを読めるようにします。
 `Rails.env.production?` が true のところでは、`Rowshape::InProduction` を上げて何も書きません。
 [docs/decisions/0002-plant-below-the-attribute-types.md](docs/decisions/0002-plant-below-the-attribute-types.md) に、`insert!` が古い行をどう書き換えるかを記録しています。
 

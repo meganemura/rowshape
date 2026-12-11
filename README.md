@@ -292,6 +292,17 @@ loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
 
 The scan finds the parents of each batch of rows with one query per association, never one per row: for a polymorphic association, one per type the batch names. It reads the parent table as it reads any table, without the default scope, so a parent that a soft delete hides is `present`. It keeps the association's own scope but its order, so a parent the scope hides is `missing`, as the association reads it. A scope that takes the owner and a foreign key of more than one column are not followed. `parents: false` and `--no-parents` read no parent and run none of those queries.
 
+A parent is found by the column its `belongs_to` names, of whatever type, so a hold finds its card by the card's number, a key of text. A parent in a table of several classes is found whatever its class, and its type column is one of its state columns, as any column whose values the code lists is: a hold on an item of a class the code no longer has is `item.type not listed`. An encrypted column of the parent is never a state column, even where the code lists its values, because the scan reads it only as there or not; named with `--parents`, it is `nil` or `set`. On the catalog of the library app, the holds of the copy show three features that the holds of the tests lack:
+
+```
+holds feature card parent missing rows=1
+holds feature item.type not listed rows=1
+holds feature member.plan not listed rows=1
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"active"},"item":{"type":"a"},"card":{}}
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"basic","status":"closed"},"item":{"type":"Disc"},"card":"missing"}
+holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={"member":{"plan":"a","status":"active"},"item":{"type":"Book"},"card":{}}
+```
+
 A parent is not a column, so a row built from a shape leaves it out. The file names each association as the table's `parents`, and `gaps`, `rows`, and `row.parents` give the parent beside the row. [docs/decisions/0008-a-rows-parent-is-a-feature.md](docs/decisions/0008-a-rows-parent-is-a-feature.md) records why a parent is a feature, and why no method plants it.
 
 ## The shape file
@@ -496,7 +507,7 @@ Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as give
 
 The scan reads each table in key order, in batches, inside `ActiveRecord::Base.while_preventing_writes`. Run it against a copy, not against the primary: it reads every row, and with `rule` on it runs every validation, including the ones that query.
 
-`Rowshape.plant` is the one method of rowshape that writes. It builds the INSERT with Arel below the model's attribute types, so no validation, callback, `normalizes`, or enum runs, and a padded name stays padded, where `insert!` strips it. What the database refuses (a NOT NULL, a check, a foreign key) raises the error ActiveRecord raises for it. A time, as a `Time` or as the ISO 8601 text that `gaps` and `rows` print, is written as ActiveRecord writes the column's type. A row of a shape holds no column of the key, so give a key the database does not make, text or several columns, in the row: `Rowshape.plant(Hold, row.merge("member_id" => member.id, "item_id" => item.id))`. Where `Rails.env.production?` is true, it raises `Rowshape::InProduction` and writes nothing. [docs/decisions/0002-plant-below-the-attribute-types.md](docs/decisions/0002-plant-below-the-attribute-types.md) records what `insert!` does to an old row.
+`Rowshape.plant` is the one method of rowshape that writes. It builds the INSERT with Arel below the model's attribute types, so no validation, callback, `normalizes`, or enum runs, and a padded name stays padded, where `insert!` strips it. What the database refuses (a NOT NULL, a check, a foreign key) raises the error ActiveRecord raises for it. A time, as a `Time` or as the ISO 8601 text that `gaps` and `rows` print, is written as ActiveRecord writes the column's type. A row of a shape holds no column of the key, so give a key the database does not make, text or several columns, in the row: `Rowshape.plant(Hold, row.merge("member_id" => member.id, "item_id" => item.id))`. A row whose type names no class of the code, such as an item of type `a`, no find of the model can read, so it is given back as a record of the table's columns alone, with the key a child points at. Where `Rails.env.production?` is true, it raises `Rowshape::InProduction` and writes nothing. [docs/decisions/0002-plant-below-the-attribute-types.md](docs/decisions/0002-plant-below-the-attribute-types.md) records what `insert!` does to an old row.
 
 ## Install
 

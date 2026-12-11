@@ -439,7 +439,16 @@ module Rowshape
         end
         # An INSERT hands back one column's value, so a key of several
         # columns is read back by the values the row gave for it.
-        readable(model).find(several ? primary_key.map { given[_1] } : id)
+        key = several ? primary_key.map { given[_1] } : id
+        begin
+          readable(model).find(key)
+        rescue ::ActiveRecord::SubclassNotFound
+          # A row whose type names no class of the code is the row a shape
+          # of a type not listed asks for, and no find of the model can
+          # read it. Read back as its table's columns, as --table reads a
+          # table, it still gives the test its key, to point a child at.
+          readable(anonymous(model.table_name)).find(key)
+        end
       end
 
       # +model+'s rows without the default scope, with each column as the

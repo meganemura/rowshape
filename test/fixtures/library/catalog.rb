@@ -4,10 +4,11 @@ require_relative "library"
 
 # The library's catalog: the tables a scan of a whole app meets beyond
 # members and loans. Items are one table of several classes, a card is
-# keyed by its number and holds its holder's name encrypted, a hold is
-# keyed by its member and item together, a visit has no key at all, no
-# model reads legacy_fines any more, and the copy was restored from a
-# backup older than the reviews table.
+# keyed by its number and holds its holder's name and its kind
+# encrypted, a hold is keyed by its member and item together and names
+# the card it was placed with, a visit has no key at all, no model reads
+# legacy_fines any more, and the copy was restored from a backup older
+# than the reviews table.
 
 class Item < ActiveRecord::Base
   serialize :tags, coder: JSON
@@ -25,14 +26,18 @@ end
 class Card < ActiveRecord::Base
   self.primary_key = "number"
   belongs_to :member
-  encrypts :holder
+  # Which cards are children's is the app's to know, so a card's kind is
+  # encrypted, though the code lists the kinds.
+  encrypts :holder, :kind
   validates :holder, presence: true
+  validates :kind, inclusion: {in: %w[adult child]}
 end
 
 class Hold < ActiveRecord::Base
   self.primary_key = %w[member_id item_id]
   belongs_to :member
   belongs_to :item
+  belongs_to :card, foreign_key: :card_number, optional: true
 end
 
 class Visit < ActiveRecord::Base
@@ -62,11 +67,13 @@ module Catalog
         t.string :number, primary_key: true
         t.references :member, null: false
         t.string :holder
+        t.string :kind
       end
       create_table :holds, primary_key: %i[member_id item_id], force: true do |t|
         t.integer :member_id, null: false
         t.integer :item_id, null: false
         t.datetime :placed_at, null: false
+        t.string :card_number
       end
       create_table :visits, id: false, force: true do |t|
         t.references :member, null: false
@@ -91,8 +98,8 @@ module Catalog
         Item.create!(title: "Map of the town")
       ]
       Member.order(:id).each_with_index do |member, at|
-        Card.create!(number: format("C-%04d", at + 1), member:, holder: member.name)
-        Hold.create!(member:, item: items.fetch(at % items.size), placed_at: Time.current)
+        card = Card.create!(number: format("C-%04d", at + 1), member:, holder: member.name, kind: "adult")
+        Hold.create!(member:, item: items.fetch(at % items.size), placed_at: Time.current, card:)
         Visit.create!(member:, at: Time.current)
       end
     end
@@ -102,12 +109,17 @@ module Catalog
   end
 
   # Rows an older version left: an item of a class the code no longer
-  # has, a book of no pages, and a card whose holder was never written.
+  # has, with a hold on it, a book of no pages, a card whose holder and
+  # kind were never written, and a hold placed with a card that was since
+  # replaced and deleted.
   def self.legacy!
     ActiveRecord::Base.with_connection do |connection|
       connection.execute("INSERT INTO items (type, title) VALUES ('Scroll', 'The Sutra')")
     end
+    scroll = Item.unscoped.where(type: "Scroll").pick(:id)
+    Library.on(17) { Hold.insert!({member_id: 1, item_id: scroll, placed_at: Time.current, card_number: "C-0001"}) }
     Book.find_by!(title: "Dune").update_columns(pages: 0)
-    Card.find("C-0002").update_columns(holder: nil)
+    Card.find("C-0002").update_columns(holder: nil, kind: nil)
+    Hold.where(member_id: 3).update_all(card_number: "C-0099")
   end
 end
