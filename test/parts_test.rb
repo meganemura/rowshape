@@ -75,6 +75,29 @@ class PartsTest < Minitest::Test
     assert_equal "members.id is an integer, and two is none", error.message
   end
 
+  # A card's number as a key type that casts what is not a card's number
+  # to nil, as Postgres's uuid casts a number. A bound cast to nil would
+  # read no row in every part, and a scan of parts would lose the table
+  # without a word, so the bound is refused before any row is read.
+  class CardNumber < ActiveRecord::Type::String
+    def type = :card_number
+
+    def cast(value) = value.to_s.start_with?("C-") ? super : nil
+  end
+
+  class NumberedCard < ActiveRecord::Base
+    self.table_name = "cards"
+    self.primary_key = "number"
+    attribute :number, CardNumber.new
+  end
+
+  def test_a_bound_a_key_casts_to_no_key_is_refused
+    progress = ->(name, _) { flunk "read #{name}" }
+    error = assert_raises(Rowshape::Error) { Rowshape.scan([Member, NumberedCard], to: 3, progress:) }
+    assert_equal "cards.number holds card_number keys, and 3 is none", error.message
+    assert_equal 2, Rowshape.scan([NumberedCard], from: "C-0005").table("cards").rows
+  end
+
   # How the file writes a count, and so what a count read back is.
   def floor(count) = count < Rowshape::ShapeFile::FLOOR ? 1 : count
 

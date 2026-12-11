@@ -377,7 +377,11 @@ module Rowshape
 
       # Refuses a bound of +part+ that +model+'s key cannot read. A scan
       # asks before it reads any table, so a bound the arguments got wrong
-      # stops it at once, not after hours of the tables before.
+      # stops it at once, not after hours of the tables before. A bound
+      # bounds every table a scan reads, and a key type that casts it to
+      # nil, as Postgres's uuid casts a number, would read no row of the
+      # table in every part: the parts' files would merge into a file that
+      # holds none of its rows and says nothing of it.
       # @rbs model: untyped
       # @rbs part: Part
       # @rbs return: void

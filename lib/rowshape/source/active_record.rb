@@ -572,16 +572,21 @@ module Rowshape
 
       # Refuses a bound of +part+ that +model+'s key cannot read. A scan
       # asks before it reads any table, so a bound the arguments got wrong
-      # stops it at once, not after hours of the tables before.
+      # stops it at once, not after hours of the tables before. A bound
+      # bounds every table a scan reads, and a key type that casts it to
+      # nil, as Postgres's uuid casts a number, would read no row of the
+      # table in every part: the parts' files would merge into a file that
+      # holds none of its rows and says nothing of it.
       # @rbs model: untyped
       # @rbs part: Part
       # @rbs return: void
       def self.key_bounds(model, part)
         key = key(model).fetch(0)
+        type = model.type_for_attribute(key)
         [part.from, part.to].each do |bound|
-          next if bound.nil? || bound.is_a?(Integer) || model.columns_hash.fetch(key).type != :integer
-
-          raise Error, "#{model.table_name}.#{key} is an integer, and #{bound} is none"
+          next if bound.nil?
+          raise Error, "#{model.table_name}.#{key} is an integer, and #{bound} is none" if model.columns_hash.fetch(key).type == :integer && !bound.is_a?(Integer)
+          raise Error, "#{model.table_name}.#{key} holds #{type.type} keys, and #{bound} is none" if type.cast(bound).nil?
         end
       end
 

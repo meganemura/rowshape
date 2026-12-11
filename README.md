@@ -813,7 +813,7 @@ visits error Rowshape::Error
 
 The scan reads a table in pages of its primary key, in key order. The key can be a number, a string such as a uuid, or a key of several columns, which the scan pages by in column order. The key is no column of a shape, because every row has one. A table with no primary key is refused with its name, `visits has no primary key, and a scan pages by it`: a page by any other column can skip a row or read it twice.
 
-`--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out. Either end can stay open. Ranges laid end to end, such as `--to 4` and `--from 4`, read every row once. A key of several columns is bounded by its first column. A bound of an integer key must be an integer. `--batch N` sets the rows each query reads, 1000 by default.
+`--from KEY` and `--to KEY` read only the rows whose key is from `--from`, included, up to `--to`, left out. Either end can stay open. Ranges laid end to end, such as `--to 4` and `--from 4`, read every row once. A key of several columns is bounded by its first column. A bound of an integer key must be an integer. A bound bounds the key of every table the scan reads, and one a key's type cannot hold, such as a number under a uuid key, stops the scan before any row is read, `api_tokens.id holds uuid keys, and 100 is none`: leave such a table out of the ranged parts with `--except` and scan it in a run of its own. `--batch N` sets the rows each query reads, 1000 by default.
 
 ```
 $ rowshape scan Member Loan --to 4 --out prod-1.json
