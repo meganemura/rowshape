@@ -43,6 +43,20 @@ module Rowshape
   # sample reads 1 row in that many, chosen by key (Part), and the file
   # says so on each table. batch is the rows each query reads.
   #
+  # tables names tables the code has no model of. Each is read through a
+  # model the scan makes (Source::ActiveRecord.anonymous), as the database
+  # declares its columns, with no rule and no children: no code declares
+  # them. A table is read once, by the first model of it.
+  #
+  # failed, when given, is called with a table's name and the error that
+  # stopped its read, and the scan goes on to the next table; the file
+  # names the table as unread, with the error's class. Without it, the
+  # error stops the scan. A scan of every table of a large copy runs for
+  # hours, and one table the code cannot read is no reason to lose the
+  # others. A refusal of the arguments, a key that is no JSON column or a
+  # bound the key cannot read, stops the scan either way, before any row
+  # is read.
+  #
   # A row is counted by its classes alone, and a shape is made once for
   # each set of classes, after the last row: a shape per row, hashed as a
   # list of features, was a tenth of a scan.
@@ -55,38 +69,75 @@ module Rowshape
   # @rbs to: untyped
   # @rbs sample: Integer?
   # @rbs batch: Integer
+  # @rbs tables: Array[String]
+  # @rbs failed: (^(String, StandardError) -> void)?
   # @rbs return: ShapeFile
-  def self.scan(models, rule: true, keys: [], children: true, progress: nil, from: nil, to: nil, sample: nil, batch: Source::ActiveRecord::BATCH)
+  def self.scan(models, rule: true, keys: [], children: true, progress: nil, from: nil, to: nil, sample: nil, batch: Source::ActiveRecord::BATCH, tables: [], failed: nil)
     part = Part.new(from:, to:, sample:)
-    tables = tables(models, keys:, children:).to_h do |model, table|
-      functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
-      names = functions.flat_map(&:names)
-      counts = Hash.new(0) #: Hash[Array[String], Integer]
-      read = 0
-      progress&.call(table.name, read)
-      Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:) do |rows, _, size|
-        unless rows.empty?
-          results = functions.map { _1.classes(rows) }
-          rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
-        end
-        progress&.call(table.name, read += size)
-      end
-      [table.name, Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample:)]
+    plain = tables.map { Source::ActiveRecord.anonymous(_1) }
+    report = failed || ->(_, error) { raise error }
+    unread = {} #: Hash[String, String]
+    note = lambda do |name, error|
+      report.call(name, error)
+      unread[name] = String(error.class.name)
     end
-    ShapeFile.new(tables:)
+    built = tables(models + plain, keys:, children:, failed: note)
+    built.each_key { Source::ActiveRecord.key_bounds(_1, part) } if part.ranged?
+    read = {} #: Hash[String, Census]
+    built.each do |model, table|
+      read[table.name] = census(model, table, rule: rule && !plain.include?(model), part:, batch:, progress:)
+    rescue StandardError => e
+      note.call(table.name, e)
+    end
+    ShapeFile.new(tables: read, unread:)
   end
 
-  # The table of each model. A name in keys that is no JSON column of
-  # these tables is refused before any row is read: a misspelt name would
-  # otherwise scan for hours and keep no key.
+  # The census of +model+'s rows of +part+.
+  # @rbs model: untyped
+  # @rbs table: Table
+  # @rbs rule: bool
+  # @rbs part: Part
+  # @rbs batch: Integer
+  # @rbs progress: (^(String, Integer) -> void)?
+  # @rbs return: Census
+  def self.census(model, table, rule:, part:, batch:, progress:)
+    functions = functions(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
+    names = functions.flat_map(&:names)
+    counts = Hash.new(0) #: Hash[Array[String], Integer]
+    read = 0
+    progress&.call(table.name, read)
+    Source::ActiveRecord.each_batch(model, records: rule, size: batch, part:) do |rows, _, size|
+      unless rows.empty?
+        results = functions.map { _1.classes(rows) }
+        rows.each_index { |at| counts[results.flat_map { _1.fetch(at) }] += 1 }
+      end
+      progress&.call(table.name, read += size)
+    end
+    Census.new(table:, counts: counts.to_h { |classes, count| [Shape.new(features: Features.named(names, classes)), count] }, sample: part.sample)
+  end
+
+  # The table of each model, one model per table, the first. A name in
+  # keys that is no JSON column of these tables is refused before any row
+  # is read: a misspelt name would otherwise scan for hours and keep no
+  # key. A model whose table cannot be read, such as one with no key or
+  # no table, goes to failed, which raises by default, and a key of its
+  # table is not refused.
   # @rbs models: Array[untyped]
   # @rbs keys: Array[String]
   # @rbs children: bool
+  # @rbs failed: ^(String, StandardError) -> void
   # @rbs return: Hash[untyped, Table]
-  def self.tables(models, keys: [], children: true)
-    tables = models.to_h { [_1, Source::ActiveRecord.table(_1, keys:, children:)] }
+  def self.tables(models, keys: [], children: true, failed: ->(_, error) { raise error })
+    tables = {} #: Hash[untyped, Table]
+    unread = [] #: Array[String]
+    models.uniq(&:table_name).each do |model|
+      tables[model] = Source::ActiveRecord.table(model, keys:, children:)
+    rescue StandardError => e
+      failed.call(model.table_name, e)
+      unread << model.table_name
+    end
     kept = tables.values.flat_map { |table| table.columns.select(&:keys).map { "#{table.name}.#{_1.name}" } }
-    unknown = keys - kept
+    unknown = keys - kept - keys.select { unread.include?(_1.rpartition(".").first) }
     raise Error, "no JSON column #{unknown.join(", ")} in #{tables.values.map(&:name).join(", ")}" unless unknown.empty?
 
     tables
@@ -135,13 +186,19 @@ module Rowshape
   # shards, tenants' databases), as one file in which the counts of each
   # table add up (Census#+). A table that two files describe differently
   # is refused with both files named: its shapes were read by other code.
+  # A table that a file names as unread is unread in the merge, with the
+  # error of the first such file: the others hold the counts of a part of
+  # it, which would read as the whole.
   # @rbs paths: Array[String]
   # @rbs return: ShapeFile
   def self.merge(paths)
     first = {} #: Hash[String, String]
     tables = {} #: Hash[String, Census]
+    unread = {} #: Hash[String, String]
     paths.each do |path|
-      load(path).tables.each do |name, census|
+      file = load(path)
+      file.unread.each { |name, error| unread[name] ||= error }
+      file.tables.each do |name, census|
         seen = tables[name]
         unless seen
           first[name] = path
@@ -154,7 +211,7 @@ module Rowshape
         tables[name] = seen + census
       end
     end
-    ShapeFile.new(tables:)
+    ShapeFile.new(tables: tables.reject { |name, _| unread.key?(name) }, unread:)
   end
 
   # Writes +row+, a row of a shape (Census#row, a row line of gaps or rows,

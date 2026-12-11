@@ -17,7 +17,11 @@ module Rowshape
     end
 
     # The progress goes to err, where a terminal shows it, or with
-    # --progress, where a log keeps it.
+    # --progress, where a log keeps it. --all reads every model of the app
+    # after the ones named, and --table a table the code has no model of.
+    # A table that cannot be read is said on err with its error, at once,
+    # and named in the file and on out; the others are read and written,
+    # and the command exits 1.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs err: IO
@@ -31,7 +35,8 @@ module Rowshape
     def self.merge: (Array[String] args, untyped out) -> Integer
 
     # Writes +file+ to +path+, and says so with the rows and shapes of
-    # each table.
+    # each table, or the error of a table that was not read. It gives 1
+    # when a table was not read, so a script that runs it stops.
     # @rbs file: ShapeFile
     # @rbs path: String
     # @rbs out: IO
@@ -57,10 +62,11 @@ module Rowshape
 
     # What production has that the tests do not make. Exits 1 when there
     # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own. A table either file holds as a
-    # sample is named first: a sample misses the rare shapes, and the gaps
-    # that follow can miss them too, or name a shape the tests' sample
-    # missed.
+    # echoes another on a line of its own. A table either file could not
+    # read is named first, and has no gap lines: its gaps are not known,
+    # so the command exits 1 for it too. Then a table either file holds as
+    # a sample: a sample misses the rare shapes, and the gaps that follow
+    # can miss them too, or name a shape the tests' sample missed.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -95,10 +101,12 @@ module Rowshape
     # @rbs return: Integer?
     def self.count: (Array[String] args, String flag) -> Integer?
 
-    # Takes each --keys TABLE.COLUMN out of args.
+    # Takes each +flag+ and the value after it out of args, such as each
+    # --keys TABLE.COLUMN.
     # @rbs args: Array[String]
+    # @rbs flag: String
     # @rbs return: Array[String]
-    def self.keys: (Array[String] args) -> Array[String]
+    def self.values: (Array[String] args, String flag) -> Array[String]
 
     # Loads the app in the current directory and finds each model by name.
     # @rbs names: Array[String]

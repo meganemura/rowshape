@@ -19,7 +19,7 @@ Use it when:
 Do not use it when:
 
 - there is no production copy. A scan of the test database alone shows only what the tests already make.
-- the rows you care about have no ActiveRecord model. rowshape reads models only.
+- the rows you care about are in a table with no primary key. rowshape pages by the key, and refuses such a table.
 - the question is one exact value, such as one customer's name. A shape holds the class of a value, never the value.
 
 ## Install
@@ -46,11 +46,7 @@ bundle install
 
 ### 1. Scan the copy
 
-Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in key order, and refuses to write. Name the model of every table whose rows you care about. This lists the app's models:
-
-```sh
-bin/rails runner 'Rails.application.eager_load!; puts ApplicationRecord.descendants.reject(&:abstract_class?).map(&:name).sort'
-```
+Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in key order, and refuses to write. Name the model of every table whose rows you care about, or read every model of the app with `--all`. `--table NAME` reads a table no model reads, such as one older code wrote, as the database declares its columns, with no rule and no children.
 
 Write the shape files under `tmp/`, which git ignores in a Rails app, until a person has read them (see "What the shape file holds"):
 
@@ -65,6 +61,28 @@ wrote tmp/prod.json
 loans rows=5 shapes=5
 members rows=6 shapes=6
 ```
+
+A table that cannot be read does not stop the scan. Its error goes to stderr at once, the summary and the file name the table with the class of its error, the other tables are written, and the command exits 1. On the library app with its catalog, which holds a model whose table the copy lacks and a table with no primary key:
+
+```sh
+DATABASE_URL=sqlite3:/backups/prod-copy.sqlite3 bundle exec rowshape scan --all --table legacy_fines --out tmp/all.json
+```
+
+```text
+reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
+visits: Rowshape::Error: visits has no primary key, and a scan pages by it
+wrote tmp/all.json
+cards rows=6 shapes=2
+holds rows=6 shapes=1
+items rows=5 shapes=5
+legacy_fines rows=2 shapes=2
+loans rows=5 shapes=5
+members rows=6 shapes=6
+reviews error ActiveRecord::StatementInvalid
+visits error Rowshape::Error
+```
+
+Report each `error` line to the person: a model whose table the copy lacks is code newer than the copy, or a model nothing uses, and a table with no primary key cannot be scanned. `gaps` names a table either file could not read before anything else, prints no gap of it, and exits 1.
 
 The scan runs every validation on every row to give its `rule` feature, the ones that query included. Run it against a copy, never against the primary. `--no-rule` leaves the validations out.
 
@@ -339,4 +357,4 @@ A pair can be absent by chance. `expected=` is the number of rows that would hol
 - What an encrypted or a serialized column holds. An attribute the model `encrypts` is `nil` or `set`, and its class needs no key; without the app's keys, the rule of each row that holds one is `raised ActiveRecord::Encryption::Errors::Configuration`. A `serialize`d or `store` column is the class of the text its coder wrote. A row built from a shape holds `0` or text such as `aa` there, which the model cannot read back, so set such an attribute through the model where the test reads it.
 - Rows across tables, beyond how many children a row has through each `has_many` and `has_one`. What the children hold, and a `through:` or polymorphic (`as:`) association, are not read.
 - Three features at once. The cover holds every pair; draw from `census.counts.keys` for a bug that needs three.
-- A table with no model, a column of a kind it does not know (a float, a binary: only `nil` or `set`), and rows the scan was not pointed at.
+- The rule and the children of a table with no model, which `--table` reads as the database declares its columns; a table with no primary key, which no scan reads; a column of a kind it does not know (a float, a binary: only `nil` or `set`); and rows the scan was not pointed at.

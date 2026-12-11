@@ -10,8 +10,8 @@ module Rowshape
   # output is for an agent: one fact per line, in a stable order.
   module CLI
     USAGE = <<~TEXT #: String
-      usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
-                           [--from KEY] [--to KEY] [--sample N] [--batch N]
+      usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children]
+                           [--keys TABLE.COLUMN]... [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N]
              rowshape merge FILE... --out FILE
              rowshape rows FILE TABLE
              rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -44,7 +44,11 @@ module Rowshape
     class Usage < StandardError; end
 
     # The progress goes to err, where a terminal shows it, or with
-    # --progress, where a log keeps it.
+    # --progress, where a log keeps it. --all reads every model of the app
+    # after the ones named, and --table a table the code has no model of.
+    # A table that cannot be read is said on err with its error, at once,
+    # and named in the file and on out; the others are read and written,
+    # and the command exits 1.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs err: IO
@@ -53,12 +57,19 @@ module Rowshape
       rule = !args.delete("--no-rule")
       children = !args.delete("--no-children")
       progress = !args.delete("--progress").nil? || err.tty?
-      keys = keys(args)
+      all = !args.delete("--all").nil?
+      keys = values(args, "--keys")
+      tables = values(args, "--table")
       path = value(args, "--out") or raise Usage
       from, to = %w[--from --to].map { |flag| value(args, flag)&.then { Integer(_1, 10, exception: false) || _1 } }
       sample = count(args, "--sample")
       batch = count(args, "--batch") || Source::ActiveRecord::BATCH
-      file = Rowshape.scan(models(args), rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:)
+      raise Usage if args.empty? && !all && tables.empty?
+
+      models = models(args)
+      models += Source::ActiveRecord.models if all
+      failed = ->(table, error) { err.puts "#{table}: #{error.class}: #{error.message}" }
+      file = Rowshape.scan(models, rule:, keys:, children:, progress: progress ? progress(err) : nil, from:, to:, sample:, batch:, tables:, failed:)
       wrote(file, path, out)
     end
 
@@ -74,7 +85,8 @@ module Rowshape
     end
 
     # Writes +file+ to +path+, and says so with the rows and shapes of
-    # each table.
+    # each table, or the error of a table that was not read. It gives 1
+    # when a table was not read, so a script that runs it stops.
     # @rbs file: ShapeFile
     # @rbs path: String
     # @rbs out: IO
@@ -82,8 +94,10 @@ module Rowshape
     def self.wrote(file, path, out)
       file.write(path)
       out.puts "wrote #{path}"
-      file.tables.sort.each { |name, census| out.puts "#{name} rows=#{census.rows} shapes=#{census.counts.size}#{" sample=1/#{census.sample}" if census.sample}" }
-      0
+      read = file.tables.map { |name, census| [name, "#{name} rows=#{census.rows} shapes=#{census.counts.size}#{" sample=1/#{census.sample}" if census.sample}"] }
+      unread = file.unread.map { |name, error| [name, "#{name} error #{error}"] }
+      (read + unread).sort_by(&:first).each { out.puts _1.last }
+      file.unread.empty? ? 0 : 1
     end
 
     # A line on +err+ at most once a second: the table, the rows read from
@@ -124,10 +138,11 @@ module Rowshape
 
     # What production has that the tests do not make. Exits 1 when there
     # is anything, so a check can stop on it. --all prints each pair that
-    # echoes another on a line of its own. A table either file holds as a
-    # sample is named first: a sample misses the rare shapes, and the gaps
-    # that follow can miss them too, or name a shape the tests' sample
-    # missed.
+    # echoes another on a line of its own. A table either file could not
+    # read is named first, and has no gap lines: its gaps are not known,
+    # so the command exits 1 for it too. Then a table either file holds as
+    # a sample: a sample misses the rare shapes, and the gaps that follow
+    # can miss them too, or name a shape the tests' sample missed.
     # @rbs args: Array[String]
     # @rbs out: IO
     # @rbs return: Integer
@@ -137,11 +152,15 @@ module Rowshape
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
       files = [[prod_path, prod], [test_path, test]] #: Array[[String, ShapeFile]]
       files.each do |path, file|
+        file.unread.sort.each { |name, error| out.puts "#{name} error #{error} in #{path}: its rows were not read" }
+      end
+      files.each do |path, file|
         file.tables.sort.each { |name, census| out.puts "#{name} sample 1/#{census.sample} in #{path}: a shape few rows hold can be missing" if census.sample }
       end
-      gaps = prod.tables.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
+      known = prod.tables.reject { |name, _| test.unread.key?(name) }
+      gaps = known.sort.map { |name, census| census - (test.tables[name] || Census.empty(census.table)) }
       gaps.each { |gap| gap.lines(all:).each { out.puts _1 } }
-      gaps.all?(&:empty?) ? 0 : 1
+      gaps.all?(&:empty?) && prod.unread.empty? && test.unread.empty? ? 0 : 1
     end
 
     # Pairs of common features no row holds together, one line per fact.
@@ -168,7 +187,9 @@ module Rowshape
     def self.results(args, out)
       rule = !args.delete("--no-rule")
       children = !args.delete("--no-children")
-      keys = keys(args)
+      keys = values(args, "--keys")
+      raise Usage if args.empty?
+
       Rowshape.tables(models(args), keys:, children:).each do |model, table|
         function = Rowshape.features(table, rule:, count: Source::ActiveRecord.counter(model, table.children))
         Source::ActiveRecord.each_result(model, function) do |result|
@@ -205,26 +226,28 @@ module Rowshape
       count
     end
 
-    # Takes each --keys TABLE.COLUMN out of args.
+    # Takes each +flag+ and the value after it out of args, such as each
+    # --keys TABLE.COLUMN.
     # @rbs args: Array[String]
+    # @rbs flag: String
     # @rbs return: Array[String]
-    def self.keys(args)
-      keys = [] #: Array[String]
-      while (at = args.index("--keys"))
+    def self.values(args, flag)
+      values = [] #: Array[String]
+      while (at = args.index(flag))
         args.delete_at(at)
-        name = args.delete_at(at)
-        raise Usage if name.nil? || name.start_with?("-")
+        value = args.delete_at(at)
+        raise Usage if value.nil? || value.start_with?("-")
 
-        keys << name
+        values << value
       end
-      keys
+      values
     end
 
     # Loads the app in the current directory and finds each model by name.
     # @rbs names: Array[String]
     # @rbs return: Array[untyped]
     def self.models(names)
-      raise Usage if names.empty? || names.any? { _1.start_with?("-") }
+      raise Usage if names.any? { _1.start_with?("-") }
 
       environment = ::File.expand_path("config/environment.rb")
       raise Error, "no config/environment.rb in #{Dir.pwd}; run rowshape in the root of the app" unless ::File.exist?(environment)

@@ -80,4 +80,41 @@ class ScanCLITest < Minitest::Test
     assert_equal ["", "no file #{path("none.json")}\n", 1], rowshape("merge", path("prod.json"), path("none.json"), "--out", path("x.json"))
     assert_equal ["", "no file #{path("none.json")}\n", 1], rowshape("gaps", path("none.json"), path("prod.json"))
   end
+
+  # --all reads every model of the app and --table a table with no model.
+  # A table that cannot be read is said on stderr at once, named in the
+  # file and the summary, and the others are written; the command exits 1.
+  def test_every_table_is_read_and_one_that_cannot_be_is_named
+    out, err, status = rowshape("scan", "--all", "--table", "legacy_fines", "--out", path("all.json"))
+    assert_equal [<<~TEXT, 1], [out, status]
+      wrote #{path("all.json")}
+      cards rows=6 shapes=2
+      holds rows=6 shapes=1
+      items rows=5 shapes=5
+      legacy_fines rows=2 shapes=2
+      loans rows=5 shapes=5
+      members rows=6 shapes=6
+      reviews error ActiveRecord::StatementInvalid
+      visits error Rowshape::Error
+    TEXT
+    reviews, visits = err.lines(chomp: true)
+    assert_match(/\Areviews: ActiveRecord::StatementInvalid: ./, reviews)
+    assert_equal "visits: Rowshape::Error: visits has no primary key, and a scan pages by it", visits
+    assert_equal({"reviews" => "ActiveRecord::StatementInvalid", "visits" => "Rowshape::Error"}, Rowshape.load(path("all.json")).unread)
+    assert_equal ["", Rowshape::CLI::USAGE, 2], rowshape("scan", "--out", path("x.json"))
+  end
+
+  # gaps names a table either file could not read before anything else,
+  # and exits 1, since its gaps are not known. rows refuses it.
+  def test_a_table_that_was_not_read_is_named_before_the_gaps
+    rowshape("scan", "Member", "Visit", "--out", path("prod.json"))
+    rowshape("scan", "Member", "--sample", "2", "--out", path("test.json"))
+    out, err, status = rowshape("gaps", path("prod.json"), path("test.json"))
+    assert_equal [<<~TEXT, "", 1], [out.lines.first(2).join, err, status]
+      visits error Rowshape::Error in #{path("prod.json")}: its rows were not read
+      members sample 1/2 in #{path("test.json")}: a shape few rows hold can be missing
+    TEXT
+    assert_equal ["", "visits was not read: Rowshape::Error\n", 1], rowshape("rows", path("prod.json"), "visits")
+    assert_equal ["wrote #{path("merged.json")}\nmembers rows=6 shapes=6\nvisits error Rowshape::Error\n", "", 1], rowshape("merge", path("prod.json"), "--out", path("merged.json"))
+  end
 end

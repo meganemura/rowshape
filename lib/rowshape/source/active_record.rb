@@ -101,6 +101,32 @@ module Rowshape
         Table.new(name: model.table_name, columns: columns.map { column(model, _1, references, keys) }, children: children ? counted(model).map { _1.name.to_s } : [])
       end
 
+      # Every model the app defines whose table a scan can read, one per
+      # table, in order of name: concrete and named, and the base class of
+      # a table of several classes, which reads every row of it. Where two
+      # models name one table, the first by name reads it. A Rails app
+      # loads its models when one is first named, so the app is loaded
+      # whole first. The join class a has_and_belongs_to_many builds is left
+      # out: its table has no key, and no code of the app names it.
+      # @rbs return: Array[untyped]
+      def self.models
+        ::Rails.application.eager_load! if defined?(::Rails.application) && ::Rails.application
+        concrete = ::ActiveRecord::Base.descendants.reject { _1.abstract_class? || _1.name.nil? || _1.name.start_with?("HABTM_") }
+        concrete.map(&:base_class).uniq.sort_by(&:name).uniq(&:table_name)
+      end
+
+      # A model of +name+, a table the code has no model of, which reads
+      # its columns as the database declares them. It reads no type column
+      # as a class, since no class of the code is stored there.
+      # @rbs name: String
+      # @rbs return: untyped
+      def self.anonymous(name)
+        model = ::Class.new(::ActiveRecord::Base) #: untyped
+        model.table_name = name
+        model.inheritance_column = "_rowshape_no_type"
+        model
+      end
+
       # The has_many and has_one associations whose children a row counts.
       # One grouped query per batch counts them, so an association that
       # such a query cannot read is left out: through, whose children are
@@ -219,12 +245,23 @@ module Rowshape
       def self.within(relation, model, key, part)
         return relation unless part.ranged?
 
+        key_bounds(model, part)
+        relation.where(key => part.from...part.to)
+      end
+
+      # Refuses a bound of +part+ that +model+'s key cannot read. A scan
+      # asks before it reads any table, so a bound the arguments got wrong
+      # stops it at once, not after hours of the tables before.
+      # @rbs model: untyped
+      # @rbs part: Part
+      # @rbs return: void
+      def self.key_bounds(model, part)
+        key = key(model).fetch(0)
         [part.from, part.to].each do |bound|
           next if bound.nil? || bound.is_a?(Integer) || model.columns_hash.fetch(key).type != :integer
 
           raise Error, "#{model.table_name}.#{key} is an integer, and #{bound} is none"
         end
-        relation.where(key => part.from...part.to)
       end
 
       # The rows after +last+ in key order: the first column greater, or

@@ -84,6 +84,23 @@ module Rowshape
       # @rbs return: Table
       def self.table: (untyped model, ?keys: Array[String], ?children: bool) -> Table
 
+      # Every model the app defines whose table a scan can read, one per
+      # table, in order of name: concrete and named, and the base class of
+      # a table of several classes, which reads every row of it. Where two
+      # models name one table, the first by name reads it. A Rails app
+      # loads its models when one is first named, so the app is loaded
+      # whole first. The join class a has_and_belongs_to_many builds is left
+      # out: its table has no key, and no code of the app names it.
+      # @rbs return: Array[untyped]
+      def self.models: () -> Array[untyped]
+
+      # A model of +name+, a table the code has no model of, which reads
+      # its columns as the database declares them. It reads no type column
+      # as a class, since no class of the code is stored there.
+      # @rbs name: String
+      # @rbs return: untyped
+      def self.anonymous: (String name) -> untyped
+
       # The has_many and has_one associations whose children a row counts.
       # One grouped query per batch counts them, so an association that
       # such a query cannot read is left out: through, whose children are
@@ -154,6 +171,14 @@ module Rowshape
       # @rbs part: Part
       # @rbs return: untyped
       def self.within: (untyped relation, untyped model, String key, Part part) -> untyped
+
+      # Refuses a bound of +part+ that +model+'s key cannot read. A scan
+      # asks before it reads any table, so a bound the arguments got wrong
+      # stops it at once, not after hours of the tables before.
+      # @rbs model: untyped
+      # @rbs part: Part
+      # @rbs return: void
+      def self.key_bounds: (untyped model, Part part) -> void
 
       # The rows after +last+ in key order: the first column greater, or
       # the first equal and the second greater, and so on. Arel builds it

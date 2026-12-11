@@ -10,11 +10,22 @@ module Rowshape
   # says so first, as "sample": N for 1 row in N, and a table it read
   # whole says nothing, so a file of whole tables is as it was.
   # It holds no value of a row except the values a column's code lists.
+  #
+  # A table the scan could not read is in unread, with the class of the
+  # error, and holds no columns and no shapes: counts of the rows read
+  # before the error would read as the whole table. The error's message
+  # stays out, because a database puts values of rows into its messages.
   ShapeFile = Data.define(
-    :tables #: Hash[String, Census]
+    :tables, #: Hash[String, Census]
+    :unread #: Hash[String, String]
   )
 
   class ShapeFile
+    # @rbs tables: Hash[String, Census]
+    # @rbs unread: Hash[String, String]
+    # @rbs return: void
+    def initialize(tables:, unread: {}) = super
+
     VERSION = 2 #: Integer
     # A count under FLOOR is written as 1: a shape that few rows have can
     # point at one person.
@@ -43,14 +54,16 @@ module Rowshape
       data = JSON.parse(text)
       raise Error, "not a rowshape file: version #{data["version"].inspect}, expected #{VERSION}" unless data.is_a?(Hash) && data["version"] == VERSION
 
-      tables = data.fetch("tables").to_h do |name, entry|
+      entries = data.fetch("tables")
+      unread = entries.select { |_, entry| entry.key?("error") }.to_h { |name, entry| [String(name), String(entry.fetch("error"))] }
+      tables = entries.reject { |name, _| unread.key?(name) }.to_h do |name, entry|
         table = Table.new(name:, columns: entry.fetch("columns").map { column(_1) }, children: entry.fetch("children").map { String(_1) })
         counts = entry.fetch("shapes").to_h do |shape|
           [Shape.new(features: shape.fetch("features").map { |column, klass| Feature.new(column: String(column), klass: String(klass)) }), Integer(shape.fetch("count"))]
         end
         [String(name), Census.new(table:, counts:, sample: entry["sample"]&.then { Integer(_1) })]
       end
-      new(tables:)
+      new(tables:, unread:)
     rescue JSON::ParserError, KeyError, TypeError, ArgumentError, NoMethodError => e
       raise Error, "not a rowshape file: #{e.message}"
     end
@@ -69,21 +82,29 @@ module Rowshape
 
     # @rbs name: String
     # @rbs return: Census
-    def table(name) = tables.fetch(name) { raise Error, "no table #{name}; the file has #{tables.keys.sort.join(", ")}" }
+    def table(name)
+      tables.fetch(name) do
+        raise Error, "#{name} was not read: #{unread.fetch(name)}" if unread.key?(name)
+
+        raise Error, "no table #{name}; the file has #{tables.keys.sort.join(", ")}"
+      end
+    end
 
     # One column or one shape per line, tables and shapes sorted, so the
     # diff of two files reads line by line.
     # @rbs return: String
     def to_json
-      entries = tables.sort.map do |name, census|
+      read = tables.map do |name, census|
         columns = census.table.columns.map { "        #{JSON.generate(_1.to_h)}" }
         shapes = census.counts.sort_by { |shape, _| shape.key }.map do |shape, count|
           "        #{JSON.generate({count: count < FLOOR ? 1 : count, features: shape.key})}"
         end
         children = JSON.generate(census.table.children)
         sample = "      \"sample\": #{census.sample},\n" if census.sample
-        "    #{JSON.generate(name)}: {\n#{sample}      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"shapes\": #{list(shapes, 6)}\n    }"
+        [name, "    #{JSON.generate(name)}: {\n#{sample}      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"shapes\": #{list(shapes, 6)}\n    }"]
       end
+      failed = unread.map { |name, error| [name, "    #{JSON.generate(name)}: {\n      \"error\": #{JSON.generate(error)}\n    }"] }
+      entries = (read + failed).sort_by(&:first).map(&:last)
       "{\n  \"version\": #{VERSION},\n  \"tables\": #{entries.empty? ? "{}" : "{\n#{entries.join(",\n")}\n  }"}\n}\n"
     end
 

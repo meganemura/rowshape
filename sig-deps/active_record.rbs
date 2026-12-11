@@ -4,6 +4,7 @@
 module ActiveRecord
   class Base
     def self.while_preventing_writes: [T] () { () -> T } -> T
+    def self.descendants: () -> Array[untyped]
   end
 
   # Raised when a row names a class the inheritance column does not list.
@@ -31,7 +32,9 @@ module Arel
   end
 end
 
-# Rails is defined only in a Rails app; plant asks it for the environment.
+# Rails is defined only in a Rails app; plant asks it for the environment,
+# and a scan of every model asks it to load the app whole.
 module Rails
   def self.env: () -> untyped
+  def self.application: () -> untyped
 end

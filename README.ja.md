@@ -391,8 +391,8 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 ## ほかのコマンド
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
-                           [--from KEY] [--to KEY] [--sample N] [--batch N]
+usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children]
+                           [--keys TABLE.COLUMN]... [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -443,6 +443,42 @@ stderr が端末のときは、付けなくても出します。
 
 実際のサービスのコピーには数百のテーブルがあり、そのいくつかは数億の行を持ちます。
 rowshape は、そうしたコピーを部分に分けて読み、そのファイルを合わせます。
+
+### すべてのテーブル
+
+`--all` は、名前を挙げたモデルのあとに、アプリのすべてのモデルを読みます。
+各テーブルを 1 回ずつ、複数のクラスが使うテーブルは基底クラスで、名前の順に読みます。
+Rails のアプリは先に丸ごと読み込むので、まだどのコードも名前を出していないモデルも含まれます。
+`--table NAME` は、コードにモデルの無いテーブルを、スキャンが作るモデルを通して読みます。
+列はデータベースが宣言するとおりに読み、名前が `_id` で終わる列は reference とします。
+ルールと子の数は、コードだけが宣言するものなので、読みません。
+
+読めないテーブルがあっても、スキャンは止まりません。
+そのエラーはすぐに stderr に出し、要約とファイルにはテーブルの名前とエラーのクラスを書きます。
+ほかのテーブルは読んで書き出し、最後にコマンドは 1 で終わります。
+ファイルには、そのテーブルのそれ以外のものを何も入れません。
+エラーの前に読んだ行はテーブル全体のように読めてしまい、エラーのメッセージにはデータベースが行の値を入れることがあるからです。
+ライブラリーのアプリのカタログには、主キーの無いテーブル `visits`、コピーにテーブルの無いモデル `reviews`、古いコードが書いてどのモデルも読まないテーブル `legacy_fines` があります。
+
+```
+$ rowshape scan --all --table legacy_fines --out prod.json
+reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
+visits: Rowshape::Error: visits has no primary key, and a scan pages by it
+wrote prod.json
+cards rows=6 shapes=2
+holds rows=6 shapes=1
+items rows=5 shapes=5
+legacy_fines rows=2 shapes=2
+loans rows=5 shapes=5
+members rows=6 shapes=6
+reviews error ActiveRecord::StatementInvalid
+visits error Rowshape::Error
+```
+
+`gaps` は、どちらかのファイルが読めなかったテーブルを、`visits error Rowshape::Error in prod.json: its rows were not read` のように最初に出します。
+そのテーブルの差は分からないので、差の行は出さず、1 で終わります。
+`rows` と `absent` はそのテーブルを断り、`merge` はどれかのファイルが読めなかったテーブルを、読めなかったまま残します。
+テーブルが受け取れない引数、つまり JSON の列でない `--keys` の列や、整数のキーが読めない範囲は、行を 1 つも読む前にスキャンを止めます。
 
 ### キーと部分
 
@@ -532,6 +568,9 @@ rowshape の本来の目的には向きません。
 file = Rowshape.scan([Member, Loan])   # in the app, against the copy
 file.write("prod.json")
 
+every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })
+every.unread                           # {"reviews" => "ActiveRecord::StatementInvalid", "visits" => "Rowshape::Error"}
+
 members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features
 members.smallest_rows                  # {shape => row} for the cover
@@ -595,7 +634,9 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 
 ## 限界
 
-- 読めるのは ActiveRecord のモデルだけです。
+- ActiveRecord を通して読みます。
+  モデルの無いテーブルは、スキャンが作るモデルを通して読み(`--table`)、ルールと子の数は読みません。
+  主キーの無いテーブルは読みません。
 - 分類は、その中の値については何も言いません。
   ある決まった値でだけ起きるバグには、別の特徴関数が要ります。
   `Rowshape::Features::_Function` がその継ぎ目です。

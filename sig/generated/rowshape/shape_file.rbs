@@ -7,18 +7,30 @@ module Rowshape
   # says so first, as "sample": N for 1 row in N, and a table it read
   # whole says nothing, so a file of whole tables is as it was.
   # It holds no value of a row except the values a column's code lists.
+  #
+  # A table the scan could not read is in unread, with the class of the
+  # error, and holds no columns and no shapes: counts of the rows read
+  # before the error would read as the whole table. The error's message
+  # stays out, because a database puts values of rows into its messages.
   class ShapeFile < Data
     attr_reader tables(): Hash[String, Census]
 
-    def self.new: (Hash[String, Census] tables) -> instance
-                | (tables: Hash[String, Census]) -> instance
+    attr_reader unread(): Hash[String, String]
 
-    def self.members: () -> [ :tables ]
+    def self.new: (Hash[String, Census] tables, Hash[String, String] unread) -> instance
+                | (tables: Hash[String, Census], unread: Hash[String, String]) -> instance
 
-    def members: () -> [ :tables ]
+    def self.members: () -> [ :tables, :unread ]
+
+    def members: () -> [ :tables, :unread ]
   end
 
   class ShapeFile
+    # @rbs tables: Hash[String, Census]
+    # @rbs unread: Hash[String, String]
+    # @rbs return: void
+    def initialize: (tables: Hash[String, Census], ?unread: Hash[String, String]) -> void
+
     VERSION: Integer
 
     # A count under FLOOR is written as 1: a shape that few rows have can

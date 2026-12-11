@@ -259,8 +259,8 @@ A count is not a column, so a row built from a shape leaves it out. The file nam
 ## Other commands
 
 ```
-usage: rowshape scan MODEL... --out FILE [--no-rule] [--no-children] [--keys TABLE.COLUMN]... [--progress]
-                           [--from KEY] [--to KEY] [--sample N] [--batch N]
+usage: rowshape scan [MODEL...] [--all] [--table NAME]... --out FILE [--no-rule] [--no-children]
+                           [--keys TABLE.COLUMN]... [--progress] [--from KEY] [--to KEY] [--sample N] [--batch N]
        rowshape merge FILE... --out FILE
        rowshape rows FILE TABLE
        rowshape gaps PROD_FILE TEST_FILE [--all]
@@ -286,6 +286,29 @@ Pairs whose two features the same two sets of rows hold are one line, as in `gap
 ## A large copy
 
 A copy of a real service holds hundreds of tables, and some of them hold hundreds of millions of rows. rowshape reads such a copy in parts and merges the files.
+
+### Every table
+
+`--all` reads every model of the app, after any models named: each table once, a table of several classes by its base class, in order of name. A Rails app is loaded whole first, so a model no code has named yet is there. `--table NAME` reads a table the code has no model of, through a model the scan makes: its columns as the database declares them, a column whose name ends in `_id` as a reference, and no rule and no children, which only code declares.
+
+A table that cannot be read does not stop the scan. Its error goes to stderr at once, the summary and the file name the table with the class of its error, and the other tables are read and written. The command exits 1 at the end. The file holds nothing else of such a table: not the rows read before the error, which would read as the whole table, and not the error's message, which a database can fill with values of rows. The library app's catalog holds a table with no primary key, `visits`, a model whose table the copy lacks, `reviews`, and a table that older code wrote and no model reads, `legacy_fines`:
+
+```
+$ rowshape scan --all --table legacy_fines --out prod.json
+reviews: ActiveRecord::StatementInvalid: Could not find table 'reviews'
+visits: Rowshape::Error: visits has no primary key, and a scan pages by it
+wrote prod.json
+cards rows=6 shapes=2
+holds rows=6 shapes=1
+items rows=5 shapes=5
+legacy_fines rows=2 shapes=2
+loans rows=5 shapes=5
+members rows=6 shapes=6
+reviews error ActiveRecord::StatementInvalid
+visits error Rowshape::Error
+```
+
+`gaps` names a table either file could not read before anything else, `visits error Rowshape::Error in prod.json: its rows were not read`, prints no gap of it, and exits 1, because its gaps are not known. `rows` and `absent` refuse it, and `merge` keeps it unread when any file could not read it. Arguments a table cannot take, a `--keys` column that is no JSON column or a bound its integer key cannot read, stop the scan before any row is read.
 
 ### Keys and parts
 
@@ -340,6 +363,9 @@ A sample is for a first look at a table too large to read soon: its common shape
 file = Rowshape.scan([Member, Loan])   # in the app, against the copy
 file.write("prod.json")
 
+every = Rowshape.scan(Rowshape::Source::ActiveRecord.models, tables: ["legacy_fines"], failed: ->(table, error) { warn "#{table}: #{error.message}" })
+every.unread                           # {"reviews" => "ActiveRecord::StatementInvalid", "visits" => "Rowshape::Error"}
+
 members = Rowshape.load("prod.json").table("members")   # a Rowshape::Census
 members.cover                          # a few shapes, chosen greedily, that hold every pair of features
 members.smallest_rows                  # {shape => row} for the cover
@@ -385,7 +411,7 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 
 ## Limits
 
-- It reads ActiveRecord models only.
+- It reads through ActiveRecord: a table with no model through a model it makes (`--table`), which reads no rule and no children. A table with no primary key is not read.
 - A class says nothing about a value inside it. A bug that needs one exact value needs another feature function: `Rowshape::Features::_Function` is the seam.
 - The cover holds every pair of features, not every whole shape. Draw from `members.counts.keys` for a bug that needs three features at once.
 - A column of another kind is only `nil` or `set`, and its smallest value is 0. A test sets a value of the right type where 0 is not one.
