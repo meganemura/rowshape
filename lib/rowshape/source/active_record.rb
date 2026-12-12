@@ -320,14 +320,17 @@ module Rowshape
         end
       end
 
-      # The models models chooses from, in order of name.
-      # @rbs return: Array[untyped]
-      def self.concrete
-        ::Rails.application.eager_load! if defined?(::Rails.application) && ::Rails.application
-        named = ::ActiveRecord::Base.descendants.reject { _1.abstract_class? || _1.name.nil? || _1.name.start_with?("HABTM_") }
-        named.map(&:base_class).uniq.sort_by(&:name)
+      class << self
+        private
+
+        # The models models chooses from, in order of name.
+        # @rbs return: Array[untyped]
+        def concrete
+          ::Rails.application.eager_load! if defined?(::Rails.application) && ::Rails.application
+          named = ::ActiveRecord::Base.descendants.reject { _1.abstract_class? || _1.name.nil? || _1.name.start_with?("HABTM_") }
+          named.map(&:base_class).uniq.sort_by(&:name)
+        end
       end
-      private_class_method :concrete
 
       # A model of +name+, a table the code has no model of, which reads
       # its columns as the database declares them. It reads no type column

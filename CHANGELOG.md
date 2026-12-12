@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The generated RBS marks `Rowshape::Source::ActiveRecord.concrete` private, matching Ruby.
+
 ## [0.1.0] - 2026-12-11
 
 First version. rowshape reads a production copy into a file of row shapes that holds no value, and gives tests the rows production has and the tests do not make.
