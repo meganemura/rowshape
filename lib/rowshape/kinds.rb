@@ -154,10 +154,10 @@ module Rowshape
 
         parts = ::Date._parse(text)
         parts = {year: 2000, mon: 1, mday: 1, **parts} if parts.slice(:year, :mon, :mday).empty? && parts[:hour]
-        year, month, mday = parts[:year], parts[:mon], parts[:mday]
+        year, month, mday = parts.fetch(:year, nil), parts.fetch(:mon, nil), parts.fetch(:mday, nil)
         # An absent zone means UTC. Date._parse gives an explicit nil
         # offset for a zone it does not recognize.
-        offset = parts.fetch(:offset, 0)
+        offset = parts.fetch(:offset, 0) #: Integer?
         return unless year && month && mday && offset
 
         second = parts.fetch(:sec, 0) + parts.fetch(:sec_fraction, 0)

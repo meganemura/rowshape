@@ -91,7 +91,7 @@ module Rowshape
         raise Error, "#{where} #{held ? "holds" : "lacks"} the rule, and #{name} shape 1 #{ruled ? "holds" : "lacks"} it" if held != ruled
 
         shape.features.each do |feature|
-          admits = features[feature.column] || (->(klass) { Features::Rule.admits?(table, klass) } if held && feature.column == Feature::RULE)
+          admits = features.fetch(feature.column, nil) || (->(klass) { Features::Rule.admits?(table, klass) } if held && feature.column == Feature::RULE)
           raise Error, "#{where} holds #{JSON.generate(feature.column)}, which no column, order, count, or parent of #{name} names" unless admits
           raise Error, "#{name} #{feature.column} has no class #{JSON.generate(feature.klass)}" unless admits.call(feature.klass)
         end

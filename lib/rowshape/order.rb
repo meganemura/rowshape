@@ -103,7 +103,7 @@ module Rowshape
       steps = [] #: Array[[String, String, Integer]]
       table.time_pairs.each do |first, second|
         feature = name(first.name, second.name)
-        klass = classes[feature]
+        klass = classes.fetch(feature, nil)
         next unless klass
 
         both = set.include?(first.name) && set.include?(second.name)

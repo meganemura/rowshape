@@ -403,8 +403,8 @@ module Rowshape
           next
         end
         seen = tables.fetch(name)
-        if (difference = seen.difference(census))
-          what, ours, theirs = difference
+        if (table_difference = seen.difference(census))
+          what, ours, theirs = table_difference
           raise Error, "#{name} differs: #{what} #{ours} in #{first.fetch(name)}, #{theirs} in #{path}"
         end
 

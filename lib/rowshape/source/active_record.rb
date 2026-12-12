@@ -129,10 +129,12 @@ module Rowshape
         validator = ::ActiveRecord::Validations::UniquenessValidator #: untyped
         validator.prepend(Unqueried) unless validator <= Unqueried
         was = Thread.current[UNQUERIED]
-        Thread.current[UNQUERIED] = true
-        block.call
-      ensure
-        Thread.current[UNQUERIED] = was
+        begin
+          Thread.current[UNQUERIED] = true
+          block.call
+        ensure
+          Thread.current[UNQUERIED] = was
+        end
       end
 
       # created_at and updated_at stay: a time's order with them is a
@@ -432,7 +434,7 @@ module Rowshape
         keys.map do |key|
           next Parent::NONE if key.nil?
 
-          row = rows[key.to_s]
+          row = rows.fetch(key.to_s, nil)
           next Parent::MISSING unless row
 
           visible.nil? || visible.include?(key.to_s) ? row : Parent::Hidden.new(state: row)
@@ -545,8 +547,9 @@ module Rowshape
             rows = model.with_connection { _1.select_all(page.arel, "Rowshape scan") }.to_a
             break if rows.empty?
 
-            tip = rows.fetch(-1).values_at(*key)
-            kept = part.sample ? rows.select { part.sampled?(_1.values_at(*key)) } : rows
+            tail = rows.fetch(-1)
+            tip = key.map { tail[_1] }
+            kept = part.sample ? rows.select { |row| part.sampled?(key.map { row[_1] }) } : rows
             batch = kept.map { Row.new(model, _1, records) }
             with_parents(model, batch) if records
             block.call(batch, tip, rows.size)
@@ -699,16 +702,18 @@ module Rowshape
         end
 
         handler = ::ActiveRecord::ConnectionAdapters::ConnectionHandler.new
-        pool = handler.establish_connection(resolved, owner_name: "Rowshape::Schema")
-        pool.with_connection do |schema|
-          ours, theirs = model.with_connection(&:adapter_name), schema.adapter_name
-          raise Error, "the schema's database is #{theirs} and the copy's #{ours}, whose schemas are not written alike" unless ours == theirs
-          raise Error, "the schema's database #{resolved.database} holds no table" if schema.data_sources.empty?
+        begin
+          pool = handler.establish_connection(resolved, owner_name: "Rowshape::Schema")
+          pool.with_connection do |schema|
+            ours, theirs = model.with_connection(&:adapter_name), schema.adapter_name
+            raise Error, "the schema's database is #{theirs} and the copy's #{ours}, whose schemas are not written alike" unless ours == theirs
+            raise Error, "the schema's database #{resolved.database} holds no table" if schema.data_sources.empty?
 
-          block.call(schema)
+            block.call(schema)
+          end
+        ensure
+          handler.clear_all_connections!
         end
-      ensure
-        handler&.clear_all_connections!
       end
 
       # The configuration +config+ names (with_schema).
@@ -881,7 +886,7 @@ module Rowshape
         rows = rows.where(table[named.fetch(0)].not_eq(nil)) if options[:allow_nil]
         sums = "SUM(CASE WHEN #{kept} THEN 1 ELSE 0 END) AS c, SUM(CASE WHEN #{subject} THEN 1 ELSE 0 END) AS s, " \
           "SUM(CASE WHEN #{kept} AND #{subject} THEN 1 ELSE 0 END) AS sc"
-        inner = rows.select(::Arel.sql(sums)).group(*group).having(::Arel.sql("COUNT(*) > 1"))
+        inner = rows.select(::Arel.sql(sums)).group(group).having(::Arel.sql("COUNT(*) > 1"))
         # The alias is no word a server keeps: MySQL 8 reserves GROUPS.
         "SELECT COALESCE(SUM(CASE WHEN c >= 2 THEN s ELSE s - sc END), 0) FROM (#{inner.to_sql}) taken WHERE c >= 1"
       end
@@ -923,7 +928,7 @@ module Rowshape
 
         key = key(model)
         columns = model.with_connection { |connection| key.map { connection.quote_table_name("#{model.table_name}.#{_1}") } }
-        "(#{columns.join(", ")}) IN (#{relation.unscope(:select).select(*key).to_sql})"
+        "(#{columns.join(", ")}) IN (#{relation.unscope(:select).select(key).to_sql})"
       end
 
       # Whether +relation+ is rows of +model+'s table that its conditions
@@ -1035,7 +1040,7 @@ module Rowshape
         rows = base.unscoped
         rows = named.reduce(rows) { |kept, column| kept.where(table[column].not_eq(nil)) } unless equal_nulls?(index) #: untyped
         rows = rows.where(::Arel.sql(index.where)) if index.where
-        inner = rows.select(::Arel.sql("SUM(CASE WHEN #{subject} THEN 1 ELSE 0 END) AS s")).group(*named.map { table[_1] }).having(::Arel.sql("COUNT(*) > 1"))
+        inner = rows.select(::Arel.sql("SUM(CASE WHEN #{subject} THEN 1 ELSE 0 END) AS s")).group(named.map { table[_1] }).having(::Arel.sql("COUNT(*) > 1"))
         "SELECT COALESCE(SUM(s), 0) FROM (#{inner.to_sql}) taken"
       end
 

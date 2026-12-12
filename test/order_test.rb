@@ -52,6 +52,12 @@ class OrderTest < Minitest::Test
     assert_equal ["borrowed_at set", "returned_at nil", "due_at not time", "borrowed_at <=> returned_at n/a", "borrowed_at <=> due_at n/a", "returned_at <=> due_at n/a"], features.map(&:to_s)
   end
 
+  def test_partial_dates_are_not_times_but_a_time_without_a_date_is
+    assert_nil Rowshape::Kinds::Moment.at("4 July")
+    assert_nil Rowshape::Kinds::Moment.at("July 2026")
+    assert_equal Time.utc(2000, 1, 1, 10), Rowshape::Kinds::Moment.at("10:00:00")
+  end
+
   def test_an_unknown_zone_is_not_a_missing_offset
     columns = Rowshape::Features::Columns.new(table("borrowed_at", "returned_at", "due_at"))
     features = columns.of({"borrowed_at" => "10:00:00", "returned_at" => "10:00:00 UNKNOWN", "due_at" => "19:00:00+09:00"})

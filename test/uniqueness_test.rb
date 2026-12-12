@@ -68,6 +68,20 @@ class UniquenessTest < Minitest::Test
     assert badge.errors.of_kind?(:code, :taken)
   end
 
+  def test_an_exception_restores_the_enclosing_uniqueness_check
+    badge = Badge.order(:id).first
+    source = Rowshape::Source::ActiveRecord
+    assert_raises(RuntimeError) do
+      source.unqueried do
+        assert_raises(ArgumentError) { source.unqueried { raise ArgumentError } }
+        assert badge.valid?
+        raise "stop the scan"
+      end
+    end
+    refute badge.valid?
+    assert badge.errors.of_kind?(:code, :taken)
+  end
+
   # The flag is the fiber's, so another fiber, or a thread, that validates
   # while the scan runs finds the code taken as the app does.
   def test_another_fiber_validates_as_the_app_does

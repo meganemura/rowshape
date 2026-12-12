@@ -36,6 +36,14 @@ class PartsTest < Minitest::Test
     assert_equal Hold.count, Rowshape.scan([Hold], batch: 2).table("holds").rows
   end
 
+  def test_sampling_uses_the_whole_key_in_order_even_across_short_pages
+    more_holds
+    part = Rowshape::Part.new(sample: 2)
+    expected = Hold.order(:member_id, :item_id).pluck(:member_id, :item_id).select { part.sampled?(_1) }
+    assert_equal expected, keys(Hold, size: 1, part:)
+    assert_equal expected, keys(Hold, size: 3, part:)
+  end
+
   # A row of a shape holds no key, so a key the database does not make is
   # the test's to give, and the record comes back by it.
   def test_a_row_is_planted_with_the_key_the_test_gives

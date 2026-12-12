@@ -36,6 +36,7 @@ module ActiveRecord
   module Validations
     # The validator rowshape keeps from querying while it reads the rule.
     class UniquenessValidator
+      def validate: (untyped record) -> void
     end
   end
 end
@@ -89,4 +90,8 @@ end
 module Rails
   def self.env: () -> untyped
   def self.application: () -> untyped
+end
+
+# The module is prepended to this validator by unqueried.
+module Rowshape::Source::ActiveRecord::Unqueried : ::ActiveRecord::Validations::UniquenessValidator
 end

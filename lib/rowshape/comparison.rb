@@ -96,7 +96,10 @@ module Rowshape
       # there to be judged.
       ok = moved.none? { other.column(_1) }
       checks[Feature::RULE] ||= ->(klass) { rule && (klass != Features::Rule::OK || ok) && errors(klass).none? { moved.include?(_1) } }
-      ->(feature) { checks.fetch(feature.column) { ->(_) { true } }.call(feature.klass) }
+      lambda do |feature|
+        check = checks.fetch(feature.column, nil)
+        check.nil? || check.call(feature.klass)
+      end
     end
 
     # The columns a rule's class names an error on.

@@ -279,9 +279,10 @@ module Rowshape
           raise Error, "#{path}: no table with the header | Target | Observation | Before | After |"
         seen = {} #: Hash[String, Integer]
         rows = [] #: Array[[Integer, String, String, Value, Value]]
-        lines.each_with_index.drop(start + 2).each do |line, at|
+        entries = lines.each_with_index.drop(start + 2)
+        entries.each do |line, at|
           number = at + 1
-          row = cells(line) or break
+          row = cells(line) or break entries
           raise Error, "#{path}:#{number}: a row of 4 cells, not #{row.size}" unless row.size == 4
 
           target, observation, before, after = row.map { _1.delete_prefix("`").delete_suffix("`").strip }

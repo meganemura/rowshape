@@ -343,7 +343,7 @@ module Rowshape
       by_name = gaps.to_h { [_1.census.table.name, _1] }
       names = (by_name.keys + differences.map(&table_of) + stale.map(&table_of) + samples.map(&:first) + (decided || []).map(&table_of)).uniq - unread.map(&:first)
       lines = names.filter_map do |name|
-        gap = by_name[name]
+        gap = by_name.fetch(name, nil)
         features, pairs = gap ? [gap.singles(all).size, gap.groups(all).size] : [0, 0]
         rows = gap ? gap.rows : 0
         sample = samples.find { _1.first == name }

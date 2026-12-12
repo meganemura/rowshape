@@ -122,7 +122,7 @@ module Rowshape
         next unless @first || written.include?(table.name) || @reached.fetch(table.name).intersect?(written)
 
         census = Rowshape.census(model, table, rule: @scan.rule, part: Part::WHOLE, batch: Source::ActiveRecord::BATCH, progress: nil, checkpoint: nil, pause: 0.0, counts: @scan.counts)
-        held = @tables[table.name]
+        held = @tables.fetch(table.name, nil)
         @tables[table.name] = held ? held + census : census
       rescue StandardError => e
         # A table the tests' database cannot read is named in the file, as
