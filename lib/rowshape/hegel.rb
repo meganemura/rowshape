@@ -92,7 +92,7 @@ module Rowshape
     # needs to lower only the position.
     # @rbs census: Census
     # @rbs shapes: Array[Shape]
-    # @rbs return: ::Hegel::Generator
+    # @rbs return: generator[Row]
     def self.rows(census, shapes: census.cover)
       raise Error, "#{census.table.name} has no shapes to draw from" if shapes.empty?
 
@@ -108,7 +108,7 @@ module Rowshape
     # A generator of values of +column+ in class +klass+.
     # @rbs column: Column
     # @rbs klass: String
-    # @rbs return: ::Hegel::Generator
+    # @rbs return: generator[untyped]
     def self.value(column, klass) = ::Hegel::Generators.composite { Kinds.build(column, klass, Draws.new(_1)) }
   end
 end

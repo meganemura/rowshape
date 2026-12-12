@@ -18,7 +18,7 @@ Gem::Specification.new do |spec|
   spec.required_ruby_version = ">= 3.3.0"
   # The skill ships with the gem, so an app can link the copy that matches
   # the version it bundles.
-  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "exe/*", "skills/**/*", "README.md", "README.ja.md", "LICENSE", "CHANGELOG.md"]
+  spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "sig-hegel/**/*.rbs", "sig-hegel-legacy/*.rbs", "exe/*", "skills/**/*", "README.md", "README.ja.md", "LICENSE", "CHANGELOG.md"]
   spec.bindir = "exe"
   spec.executables = ["rowshape"]
   # No runtime dependency. The scan runs inside the host app and uses its

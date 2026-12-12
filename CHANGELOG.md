@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- The core signatures load without `hegeltest`. Load the optional `sig-hegel` signatures to type check `Rowshape::Hegel`; see the README for older versions of `hegeltest`.
+
 - The generated RBS marks `Rowshape::Source::ActiveRecord.concrete` private, matching Ruby.
 
 ## [0.1.0] - 2026-12-11

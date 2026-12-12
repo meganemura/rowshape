@@ -1,0 +1,6 @@
+# Older hegeltest releases, including the one in the Gemfile, have no type parameter.
+module Rowshape
+  module Hegel
+    type generator[T] = ::Hegel::Generator
+  end
+end

@@ -74,13 +74,13 @@ module Rowshape
     # needs to lower only the position.
     # @rbs census: Census
     # @rbs shapes: Array[Shape]
-    # @rbs return: ::Hegel::Generator
-    def self.rows: (Census census, ?shapes: Array[Shape]) -> ::Hegel::Generator
+    # @rbs return: generator[Row]
+    def self.rows: (Census census, ?shapes: Array[Shape]) -> generator[Row]
 
     # A generator of values of +column+ in class +klass+.
     # @rbs column: Column
     # @rbs klass: String
-    # @rbs return: ::Hegel::Generator
-    def self.value: (Column column, String klass) -> ::Hegel::Generator
+    # @rbs return: generator[untyped]
+    def self.value: (Column column, String klass) -> generator[untyped]
   end
 end

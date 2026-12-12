@@ -1,0 +1,5 @@
+#!/bin/sh
+# Keep the optional adapter out of the signatures RBS loads for every app.
+set -eu
+rbs-inline --output=sig/generated lib
+mv sig/generated/rowshape/hegel.rbs sig-hegel/generated/hegel.rbs

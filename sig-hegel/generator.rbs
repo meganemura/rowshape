@@ -1,0 +1,6 @@
+# hegeltest with a generic Generator preserves the type of each drawn row.
+module Rowshape
+  module Hegel
+    type generator[T] = ::Hegel::Generator[T]
+  end
+end

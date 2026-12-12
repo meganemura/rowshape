@@ -4,7 +4,7 @@
 # holds stubs for the parts of ActiveRecord that the one boundary file
 # calls; it is not shipped. hegeltest ships RBS of its own.
 target :lib do
-  signature "sig", "sig-deps"
+  signature "sig", "sig-deps", "sig-hegel/generated", "sig-hegel-legacy"
   check "lib"
   library "json", "time", "date", "digest", "fileutils", "hegeltest"
 

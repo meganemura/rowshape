@@ -982,6 +982,8 @@ gem "rowshape", group: [:development, :test]
 
 It needs Ruby 3.3 or later and has no runtime dependency. The scan uses the app's own ActiveRecord. `require "rowshape/hegel"` needs `hegeltest` in the test bundle.
 
+The core RBS loads with `library "rowshape"` in a Steep target. For `rowshape/hegel`, also add `library "hegeltest"` and `signature "path/to/rowshape/sig-hegel"`, replacing `path/to/rowshape` with the output of `bundle info --path rowshape`. This gives `Rowshape::Hegel.rows` the type `Hegel::Generator[Rowshape::Hegel::Row]` with hegeltest 0.5.8. If your version declares `Generator` without a type parameter, as 0.1.1 does, use `signature "path/to/rowshape/sig-hegel/generated", "path/to/rowshape/sig-hegel-legacy"` instead of the single signature directory.
+
 The scan and `Rowshape.plant` are tested on SQLite, Postgres 16, MySQL 8.4, and MariaDB 12.3 with ActiveRecord 8.1, and the same rows give the same shape file on each ([docs/decisions/0005-the-same-shapes-on-every-database.md](docs/decisions/0005-the-same-shapes-on-every-database.md)).
 
 ## The agent skill

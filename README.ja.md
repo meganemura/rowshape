@@ -1620,6 +1620,11 @@ Ruby 3.3 以上で動き、実行時の依存はありません。
 スキャンはアプリ自身の ActiveRecord を使います。
 `require "rowshape/hegel"` には、テストのバンドルに `hegeltest` が要ります。
 
+Steep のターゲットに `library "rowshape"` と書くと、本体の RBS を読み込めます。
+`rowshape/hegel` を使うときは、さらに `library "hegeltest"` と `signature "path/to/rowshape/sig-hegel"` を加え、`path/to/rowshape` を `bundle info --path rowshape` の出力に置き換えてください。
+hegeltest 0.5.8 では、これで `Rowshape::Hegel.rows` の戻り値の型が `Hegel::Generator[Rowshape::Hegel::Row]` になります。
+0.1.1 のように `Generator` が型パラメーターを取らない版では、読み込むディレクトリの指定を `signature "path/to/rowshape/sig-hegel/generated", "path/to/rowshape/sig-hegel-legacy"` に替えてください。
+
 スキャンと `Rowshape.plant` は、ActiveRecord 8.1 で SQLite、Postgres 16、MySQL 8.4、MariaDB 12.3 の上でテストしています。
 同じ行からは、どのデータベースでも同じシェイプファイルができます（[docs/decisions/0005-the-same-shapes-on-every-database.md](docs/decisions/0005-the-same-shapes-on-every-database.md)）。
 
