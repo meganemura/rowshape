@@ -151,10 +151,13 @@ module Rowshape
         parts = ::Date._parse(text)
         parts = {year: 2000, mon: 1, mday: 1, **parts} if parts.slice(:year, :mon, :mday).empty? && parts[:hour]
         year, month, mday = parts[:year], parts[:mon], parts[:mday]
-        return unless year && month && mday
+        # An absent zone means UTC. Date._parse gives an explicit nil
+        # offset for a zone it does not recognize.
+        offset = parts.fetch(:offset, 0)
+        return unless year && month && mday && offset
 
         second = parts.fetch(:sec, 0) + parts.fetch(:sec_fraction, 0)
-        ::Time.utc(year, month, mday, parts.fetch(:hour, 0), parts.fetch(:min, 0), second) - parts.fetch(:offset, 0)
+        ::Time.utc(year, month, mday, parts.fetch(:hour, 0), parts.fetch(:min, 0), second) - offset
       rescue ArgumentError, RangeError
         # Date._parse refuses text over 128 characters, and Time.utc a
         # month or a day out of range, such as the zero date's.

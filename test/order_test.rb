@@ -52,6 +52,12 @@ class OrderTest < Minitest::Test
     assert_equal ["borrowed_at set", "returned_at nil", "due_at not time", "borrowed_at <=> returned_at n/a", "borrowed_at <=> due_at n/a", "returned_at <=> due_at n/a"], features.map(&:to_s)
   end
 
+  def test_an_unknown_zone_is_not_a_missing_offset
+    columns = Rowshape::Features::Columns.new(table("borrowed_at", "returned_at", "due_at"))
+    features = columns.of({"borrowed_at" => "10:00:00", "returned_at" => "10:00:00 UNKNOWN", "due_at" => "19:00:00+09:00"})
+    assert_equal ["borrowed_at set", "returned_at not time", "due_at set", "borrowed_at <=> returned_at n/a", "borrowed_at <=> due_at same", "returned_at <=> due_at n/a"], features.map(&:to_s)
+  end
+
   # Ranks 0, 1, and 1: a step of a day and a second keeps the order in a
   # date column and in a time-of-day column too.
   def test_the_smallest_row_puts_each_rank_a_day_and_a_second_after_the_last

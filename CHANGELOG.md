@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A time with an unrecognized zone now scans as `not time` instead of stopping the scan. When planting it, the database decides whether to accept the text.
+
 - The CLI distinguishes a name error while loading the app from a missing model, and names the full model path when lookup fails.
 
 - The RBS for `Rowshape.plant` accepts symbol and string column names in the same row, including primary keys.

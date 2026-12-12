@@ -95,6 +95,7 @@ module Library
   SOME_DATABASES = {
     "a word in an integer column" => {model: "Member", column: "fines_cents", value: "x", klass: "not integer", on: %w[sqlite]},
     "a word in a time column" => {model: "Loan", column: "returned_at", value: "x", klass: "not time", on: %w[sqlite]},
+    "an unknown time zone" => {model: "Loan", column: "returned_at", value: "2026-12-02 10:00:00 UNKNOWN", klass: "not time", on: %w[sqlite]},
     "the zero date" => {model: "Loan", column: "returned_at", value: "0000-00-00 00:00:00", klass: "not time", on: %w[sqlite mysql]},
     "a date with a zero month" => {model: "Loan", column: "returned_at", value: "2026-00-10 00:00:00", klass: "not time", on: %w[sqlite mysql]}
   }.freeze
