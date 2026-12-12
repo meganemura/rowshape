@@ -1,20 +1,26 @@
 # rowshape
 
-rowshape は、本番のデータベースにはあってテストでは作られない行を見つけます。
-古い版のコードが書いた行や、手で直した行、取り込んだ行のことです。
-本物の値はデータベースの外に一切出さずに、そうした行の形をテストに渡します。
+rowshape は、本番データベースには存在してもテストでは作成されない行を見つけます。
+たとえば、旧バージョンのコードが書き込んだ行や、手作業で修正した行、外部から取り込んだ行です。
+実際の値をデータベースの外に出さずに、こうした行の特徴をテストで使えるようにします。
 
-本番のコピーの各行を、**形** として読みます。
-形とは、列ごとの値の分類(`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など)、時刻の組ごとの前後(`borrowed_at <=> returned_at after`)、`has_many` と `has_one` ごとの子の数(`loans count 2+`)、`belongs_to` ごとの親(`member parent missing`、`member.status =closed`)です。
-値そのものは含みません。
-rowshape は形ごとの件数をシェイプファイルに残し、そのファイルからテストに次のものを渡します。
+rowshape は本番データベースのコピーを読み取り、次の特徴の組み合わせを行の**形**として扱います。
+形に値そのものは含まれません。
 
-- 本番にはあってテストには無い形(`rowshape gaps`)
-- 特徴のペアをすべて覆う少数の形と、それぞれの最小の行(`rowshape rows`)
-- それらの形の中で行を引く hegeltest のジェネレーター(`Rowshape::Hegel.rows`)
+- 各列の値の分類（`nil`、`<min`、`len 2+ [ascii] pad`、`not listed` など）
+- 時刻のペアごとの前後関係（`borrowed_at <=> returned_at after`）
+- `has_many` と `has_one` の関連ごとの子の数（`loans count 2+`）
+- `belongs_to` の関連ごとの親の有無や状態（`member parent missing`、`member.status =closed`）
 
-同じコピーは、ルールの変更を出す前のもう 1 つの問いにも答えます。
-新しいバリデーション、NOT NULL、一意のインデックス、チェック制約、外部キーが、本番の行のうちいくつを不正にするかです(各側で `rowshape verdicts`、そのあと `rowshape compare`)。
+形ごとの件数をシェイプファイルに記録すると、テストで次のものを利用できます。
+
+- 本番にだけ存在し、テストでは作成されない形（`rowshape gaps`）
+- 特徴のペアをすべて網羅する少数の形と、各形を再現する最小限の行（`rowshape rows`）
+- それらの形に合う行を生成する hegeltest のジェネレーター（`Rowshape::Hegel.rows`）
+
+同じコピーを使って、ルールの変更をリリースする前に、新しいルールに違反する本番の行が何件あるかも確認できます。
+対象はバリデーション、NOT NULL 制約、一意インデックス、チェック制約、外部キー制約です。
+変更前と変更後のコードでそれぞれ `rowshape verdicts` を実行し、`rowshape compare` で結果を比較します。
 
 ## 見つかるもの
 
@@ -69,7 +75,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 ```
 
 - `feature` の行は確かな差です。
-  本番には、テストのどの行にも無い分類の値を持つ列か、2 つの時刻の前後か、親があります。
+  本番には、テストのどの行にもない分類の値を持つ列か、2 つの時刻の前後か、親があります。
   ここでは、借りる前に返された貸し出しと、会員がもういない貸し出しと、名前が空の会員です。
 - 同じ行が持ち、共通の列を読む特徴は 1 行にまとめます。
   `echoes=2` は、同じ行と同じ列を指す特徴がほかに 2 つあることを示します。
@@ -82,7 +88,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
   決めることが 2 つあるからです。
 - `candidate pair` の行は、どちらのファイルにもある 2 つの特徴が、本番でだけ同じ行にそろっていることを示します。
   ここでは、紛失したのに返却もされた貸し出しと、退会した会員への貸し出しがまだ返っていないものです。
-  今のコードは、貸し出し中のものが無いときにだけ会員を退会させるので、後者を残しません。
+  今のコードは、貸し出し中のものがないときにだけ会員を退会させるので、後者を残しません。
   ペアは候補であって、確かな差ではありません。
   テストが走るたびにランダムに埋める列(コードやトークン)があると、ペアは出たり消えたりします。
 - 同じ行が持つペアは 1 行にまとめます。
@@ -100,7 +106,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
   `children=` は、形が持つ子の数の分類です。
   テストは、行のそばにその数だけ子を作ります。
   `parents=` は、`belongs_to` ごとに行が要る親です。
-  親の状態の列ごとのいちばん小さい値か、行に親が無い理由(`"missing"`)を示します。
+  親の状態の列ごとのいちばん小さい値か、行に親がない理由(`"missing"`)を示します。
   テストは、親を先に書き込みます。
 
 テストがすべての特徴とペアを持っていれば、`gaps` は何も出さずに 0 で終わります。
@@ -145,9 +151,9 @@ members feature preferences string rows=1
 members candidate pair deleted_at set + loans count 2+ rows=1 echoes=5
 ```
 
-行の無いテーブルは、まとめにも出ません。
-本番のファイルに無いテーブルの名前は、`no table visits in prod.json` と断ります。
-打ち間違いが、差の無いテーブルに見えてしまうからです。
+行のないテーブルは、まとめにも出ません。
+本番のファイルにないテーブルの名前は、`no table visits in prod.json` と断ります。
+打ち間違いが、差のないテーブルに見えてしまうからです。
 大きなアプリで特徴の行をどうまとめたかと、断った案は、[docs/decisions/0028-gaps-reads-one-table-at-a-time.md](docs/decisions/0028-gaps-reads-one-table-at-a-time.md) に書いています。
 
 ## テストで形を使う
@@ -273,7 +279,7 @@ Expected -1.000011574074074 to be >= 0.
 
 引いた行には `row.parents` もあります。
 テーブルが読む `belongs_to` ごとに、先に書き込む親を示します。
-中身は、`{"member" => {"plan" => "basic", "status" => "closed"}}` のように親の状態の列ごとに分類の中で引いた値か、行に親が無い理由(`"missing"`、`"n/a"`、`"unknown type"`)です。
+中身は、`{"member" => {"plan" => "basic", "status" => "closed"}}` のように親の状態の列ごとに分類の中で引いた値か、行に親がない理由(`"missing"`、`"n/a"`、`"unknown type"`)です。
 行はあるのにコードが関連から読めない親は `Rowshape::Parent::Hidden` で、その `state` が状態の列を持ちます。
 親は列ではないので、行には入りません。
 たとえば、アプリが `def borrower = member.name` で貸し出しごとに借りた人の名前を表示しているとします。
@@ -367,8 +373,8 @@ $ rowshape rows prod.json loans
 | 範囲のある integer | リテラルの数を書いた numericality バリデーション | `<min`、`min`、`in`、`max`、`>max`、`nil`、`not integer` | 0 にいちばん近い値 |
 | integer | 範囲なし | `neg`、`0`、`1`、`2+`、`nil`、`not integer` | 0 にいちばん近い値 |
 | string | string、text | `empty`、`len 1 [kinds]`、`len 2+ [kinds]`、`len >MAX [kinds]`(値の前後に空白があれば ` pad` が付く)、`nil`、`not utf-8` | その分類でいちばん短い文字列 |
-| 列挙された string | enum、またはリストを書いた inclusion バリデーション | `=value`、`not listed`、`nil` | その値、またはリストに無い単語 |
-| 列挙された integer | integer の enum、またはリストを書いた inclusion バリデーション | `=value`、`not listed`、`nil`、`not integer` | その値、またはリストに無い 0 以上でいちばん小さい整数 |
+| 列挙された string | enum、またはリストを書いた inclusion バリデーション | `=value`、`not listed`、`nil` | その値、またはリストにない単語 |
+| 列挙された integer | integer の enum、またはリストを書いた inclusion バリデーション | `=value`、`not listed`、`nil`、`not integer` | その値、またはリストにない 0 以上でいちばん小さい整数 |
 | JSON | json、jsonb | `null`、`bool`、`number`、`string`、`array 0`、`array 1`、`array 2+`、`object 0`、`object 1`、`object 2+`、`nil`、`not json` | `null`、`false`、`0`、`""`、`[]`、`[null]`、`{"a":null}` など、または `x` |
 | other | float、decimal、binary など | `nil`、`set` | `0` |
 
@@ -381,11 +387,11 @@ $ rowshape rows prod.json loans
 - JSON の分類は、型と、配列やオブジェクトならその大きさの帯を表します。
   値は含まず、キーも、下で述べるように名前を挙げた列でなければ含みません。
   キーは、あるアプリでは名前でも、別のアプリではメールアドレスをキーにした対応表のように人のデータだからです。
-  `null` は JSON の null で、`nil` は列に値が無いことです。
+  `null` は JSON の null で、`nil` は列に値がないことです。
   `not json` は、パースできない保存されたテキストです。
 - 行の中の JSON の値は、`JSON.parse` が返すもの(Hash、Array、数、真偽値)です。
   ただし JSON の文字列と null は、JSON のテキスト(`"\"\""` と `"null"`)のままにします。
-  行の中の素の Ruby の文字列は JSON のテキストを表し、`nil` は値が無いことを表すからです。
+  行の中の素の Ruby の文字列は JSON のテキストを表し、`nil` は値がないことを表すからです。
   `Model.instantiate(row)` はすべての分類を読めます。
   `Rowshape.plant(Model, row)` はすべての分類を書けます。
 - 列挙された列の分類は、データベースが持つ値です。
@@ -401,13 +407,13 @@ $ rowshape rows prod.json loans
   一意性のバリデーションは、スキャンが `rule` を読むあいだは動かないので、問い合わせを送りません。
   使用済みになる行は、代わりに `rowshape verdicts` が 1 回の問い合わせで数えます(「ルールを厳しくする前に」を見てください)。
   バリデーションが例外を出したときは `raised ErrorClass` になります。
-  例外のクラスに名前が無いときは、継承元のうち名前のある最初のクラスの名前になります。
+  例外のクラスに名前がないときは、継承元のうち名前のある最初のクラスの名前になります。
   エラーの種類がシンボルでないときは `attribute:invalid` になります。
   たとえば `errors.add(:name, "#{name} is reserved")` の種類はメッセージで、値を含むことがあるからです。
   `:"#{name} is reserved"` のように識別子でないシンボルも、同じ理由で `invalid` になります。
 - 複数のクラスが使うテーブルの継承の列(`type`、またはモデルの `inheritance_column`)は、列挙された string です。
   リストは、モデルと、コードが定義する各サブクラスの名前です。
-  そのため、コードにもう無いクラスの行は `not listed` になります。
+  そのため、コードにもうないクラスの行は `not listed` になります。
   各行はそれ自身のクラスとして読むので、ルールはそのクラスのバリデーションを走らせます。
   コードのどのクラスも指さない行のルールは、その行を find したときに出る `raised ActiveRecord::SubclassNotFound` です。
   基底クラスをスキャンしてください。
@@ -415,7 +421,7 @@ $ rowshape rows prod.json loans
 - モデルが `encrypts` する属性は other の種類で、`nil` か `set` です。
   暗号文の長さや文字は、値について何も言わないからです。
   この分類に鍵は要りません。
-  ルールは値を読むので、アプリの鍵が無いところでは、値を持つ行のルールが `raised ActiveRecord::Encryption::Errors::Configuration` になります。
+  ルールは値を読むので、アプリの鍵がないところでは、値を持つ行のルールが `raised ActiveRecord::Encryption::Errors::Configuration` になります。
 - `serialize` や `store` の列は、データベースが持つとおりに、列の型で分類します。
   text の列なら、モデルが読み戻す値ではなく、コーダーが書いた YAML や JSON の長さと文字で分類します。
 - 形から作った行は、暗号化された列に `0` を、シリアライズされた列に `aa` のようなテキストを持ち、モデルはそれを読み戻せません。
@@ -443,7 +449,7 @@ $ rowshape rows test.json members   # scanned with --keys members.preferences
 {"count":1,"shape":{"name":"len 1 [ascii]","plan":"=basic","status":"=active","fines_cents":"in","preferences":"object {newsletter:bool}","created_at":"set","updated_at":"set","deleted_at":"nil","created_at <=> deleted_at":"n/a","updated_at <=> deleted_at":"n/a","loans count":"1","rule":"ok"},"row":{"name":"a","plan":"basic","status":"active","fines_cents":1,"preferences":{"newsletter":false},"created_at":"2000-01-01T00:00:00Z","updated_at":"2000-01-01T00:00:00Z","deleted_at":null},"children":{"loans":"1"}}
 ```
 
-### 2 つの時刻の前後
+### 2 つの時刻の前後関係
 
 時刻の列の組ごとに、列の順で、形は `a <=> b` という特徴を持ちます。
 分類は `before`、`same`、`after` のどれかで、どちらかの時刻が `nil` か `not time` なら `n/a` です。
@@ -465,7 +471,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 同じ形の行は、引いた値によらず同じ引き方をします。
 そのため、落ちるプロパティは数千回ではなく数百回の実行で縮みます([docs/decisions/0004-a-shape-makes-the-same-draws-for-every-row.md](docs/decisions/0004-a-shape-makes-the-same-draws-for-every-row.md))。
 
-### 行が持つ子の数
+### 子レコードの数
 
 モデルの `has_many` と `has_one` ごとに、形は `<関連> count` という特徴を持ちます。
 分類は `0`、`1`、`2+` のどれかで、子のテーブルのうち外部キーがその行を指す行の数です。
@@ -486,7 +492,7 @@ date の列は日を、time の列は時刻を残すので、行を書き込ん�
 `gaps` と `rows` は、子の数ごとの分類を行のそばに出します。
 `2+` の最小の数は 2 で、ジェネレーターは 2 から 5 を引きます。
 
-### 行の親
+### 親レコード
 
 モデルの `belongs_to` ごとに、形は `<関連> parent` という特徴を持ちます。
 分類は、外部キーが `nil` なら `n/a`、コードが関連から読める行を指していれば `present`、どの行も指していなければ `missing` です。
@@ -517,7 +523,7 @@ loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
 親のモデルにデフォルトスコープがあるか、関連が自分のスコープを持つときは、関連とバッチごとにもう 1 回問い合わせます。
 デフォルトスコープの次に関連のスコープを並び順を除いて当て、見つかった行のうち関連から読めるものを尋ねます。
 読めない行は、論理削除で隠れた親のように `hidden` です。
-どちらのスコープも無い親では、2 回目の問い合わせはしません。
+どちらのスコープもない親では、2 回目の問い合わせはしません。
 オーナーを受け取るスコープと、複数の列からなる外部キーはたどりません。
 `parents: false` か `--no-parents` を付けると、親を読まず、その問い合わせも走らせません。
 
@@ -527,9 +533,9 @@ loans candidate pair member.deleted_at set + returned_at nil rows=1 echoes=15
 その型の列は、コードが値を列挙している列と同じく、親の状態の列の 1 つです。
 コードがもう持たないクラスの `items` の行を指す `holds` の行は、`item.type not listed` になります。
 親の暗号化された列は、コードが値を列挙していても、状態の列にはなりません。
-スキャンはその列を、値があるか無いかでしか読まないからです。
+スキャンはその列を、値があるかないかでしか読まないからです。
 `--parents` で名前を挙げると、`nil` か `set` になります。
-図書館アプリのカタログでは、コピーの `holds` に、テストの `holds` に無い特徴が 4 つあります。
+図書館アプリのカタログでは、コピーの `holds` に、テストの `holds` にない特徴が 4 つあります。
 
 ```
 holds feature card parent hidden rows=1
@@ -602,13 +608,13 @@ holds row rule=ok {"placed_at":"2000-01-01T00:00:00Z","card_number":1} parents={
 ]
 ```
 
-- `constraints` には、形には無いけれど行が破りうる決まりと、それを破る行の数を書きます。
+- `constraints` には、形にはないけれど行が破りうる決まりと、それを破る行の数を書きます。
   スキャンは何も数えないので、スキャンのファイルでは空のリストです。
 - テーブルと形は並べ替えてあり、1 行に 1 つの列か親か形を書きます。
   そのため、2 回のスキャンの差分を行ごとに読めます。
 - `version` は、ファイルの形か分類の意味が変わると変わります。
   ファイルを読むコマンドはどれも、ほかのバージョンのファイルを `old.json: not a rowshape file: version 7, expected 8` のようにパスを付けて断ります。
-  無いファイルには `no file nothing.json` と伝えます。
+  ないファイルには `no file nothing.json` と伝えます。
   スキャンし直してください。
 
 [docs/decisions/0001-the-shape-file-is-the-contract.md](docs/decisions/0001-the-shape-file-is-the-contract.md) に、このファイルを唯一の契約にした理由、値を分類にするのは列挙された列だけにした理由、覆う単位を形全体ではなくペアにした理由を書いています。
@@ -627,7 +633,7 @@ $ rowshape audit edited.json
 edited.json: members plan has no class "Mei Tanaka"
 ```
 
-レイアウトに無い項目や、ファイルが書かない件数も断ります。
+レイアウトにない項目や、ファイルが書かない件数も断ります。
 件数を丸めるファイルの 2 から 4、件数を隠すファイルの 1 以外がそれです。
 
 `rowshape audit FILE` は、2 つめと 3 つめにあたる文字列をすべて、まとめて数えて表示します。
@@ -660,7 +666,7 @@ JSON の列のキーが名前か人のデータかも、データの持ち主に
 空白やカンマや改行を含む文字列は JSON で表示するので、見ればわかります。
 文法と、それが見つけた 2 か所(スキャンが書くべきでない文字列を書いていたところ)は、[docs/decisions/0018-the-file-has-a-closed-grammar.md](docs/decisions/0018-the-file-has-a-closed-grammar.md) に書いています。
 
-### テーブルや列を外す
+### テーブルや列を除外する
 
 分類は値より伝えることが少なくても、何も伝えないわけではありません。
 名前の長さや、自由に書く列がどの文字で書かれているかは伝わります。
@@ -680,7 +686,7 @@ members rows=6 shapes=6
 
 何も指さない名前は、どの行も読む前に `no table, column, or association members.nmae to leave out of members, loans` と断ります。
 綴りを間違えた名前を通すと、外したつもりの列がファイルに残るからです。
-外したテーブルはまったく読まないので、`--all` ではコピーに無いテーブルや読めないテーブルも外せます。
+外したテーブルはまったく読まないので、`--all` ではコピーにないテーブルや読めないテーブルも外せます。
 
 ```
 $ rowshape scan --all --table legacy_fines --except reviews --except visits --except cards.holder --out prod.json
@@ -698,7 +704,7 @@ members rows=6 shapes=6
 外した名前の違う部分は合わせられず、そういうスキャンが残した位置も断ります。
 どちらも、違う列を挙げて断ります。
 ファイルから作った行は、外した列の値を持ちません。
-その列が `NOT NULL` で既定値も無いときは、テストで値を与えてください。
+その列が `NOT NULL` で既定値もないときは、テストで値を与えてください。
 与えないと、`Rowshape.plant` はデータベースの `NotNullViolation` で止まります。
 特徴がそれを読むものと一緒に外れる理由は、[docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md](docs/decisions/0017-a-scan-leaves-out-what-the-person-names.md) に書いています。
 
@@ -739,7 +745,7 @@ Minitest.after_run { ROWSHAPE.write }
   ファイルが書くのはテーブルの名前で、モデルの名前ではありません。
   スキャンが別のモデルを読んだときは、`models:` を渡してください。
   スキャンが何を外したかもファイルに書かれないので、`except:` はスキャンの `--except` と同じものを渡してください。
-  `like:` が無いときは、スキャンと同じオプションを取ります。
+  `like:` がないときは、スキャンと同じオプションを取ります。
   `models:`、`rule:`、`keys:`、`children:`、`parents:`、`parent_columns:`、`except:`、`counts:` です。
 
 図書館アプリのスイート `test/fixtures/library/suite/` は、会員と貸し出しをモデルで作り、`insert_all` で貸し出しを 2 つ作り、SQL で会員を退会させます。
@@ -770,13 +776,13 @@ members candidate pair loans count 1 + name empty rows=1 echoes=3
   その陰にあるのは、同じ会員の規則と設定です。
   最初の例で、この会員の `row` の行は `children={"loans":"1"}` と言っているので、貸し出しも植えてください。
 - `deleted_at set + loans count 2+` の `echoes=` が 1 つ減りました。
-  テストが、貸し出し中の本を 2 冊持ち、設定の無い会員を作ったからです。
+  テストが、貸し出し中の本を 2 冊持ち、設定のない会員を作ったからです。
   seeds はそういう会員を作りません。
 
 行は、そのテーブルを読むテストのたびに数え直されます。
 seeds とフィクスチャは、そのテーブルに書くテストのたびに数えられます。
 そのため、記録したファイルの数は行の数ではありません。
-形があるか無いかだけが確かで、`gaps` がテストの側に問うのもそれだけです。
+形があるかないかだけが確かで、`gaps` がテストの側に問うのもそれだけです。
 同じ理由で、各ペアをその特徴を持つ行の数で重み付けする `absent` は、記録したファイルではなく、データベースからスキャンしたファイルに対して走らせてください。
 
 会員と貸し出しを 1 つずつ作る小さなテスト 300 個の図書館アプリのスイートでは、レコーダーのコストはテスト 1 つあたり 2.3 から 2.7 ms でした。
@@ -810,7 +816,7 @@ end
 ```
 
 この RSpec の行は走らせていません。
-rowshape の開発用バンドルに RSpec が無いからです。
+rowshape の開発用バンドルに RSpec がないからです。
 この行が書いたファイルを信じる前に、1 つの example だけが作る形がファイルにあるかを確かめてください。
 レコーダーが文ではなくテーブルを読む理由と、その数が行の数でない理由は、[docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md](docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md) に書いています。
 
@@ -881,7 +887,7 @@ stale members feature name empty # today's code must handle it: test/models/memb
 3 decided
 ```
 
-理由の無い行は、`decided.txt:4: no reason: write the gap, then " # " and why it is decided` と行番号を付けて断ります。
+理由のない行は、`decided.txt:4: no reason: write the gap, then " # " and why it is decided` と行番号を付けて断ります。
 2 回決めた差と、数を付けたまま貼った行も断ります。
 数はスキャンのたびに動くからです。
 どちらかのファイルが読めなかったテーブルの行は、決めたことにも古くなったことにもなりません。
@@ -970,9 +976,9 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 貸し出しは変わっていないので、最初の例と同じ行が並びます。
 
 - 違いの行は、テーブルと、それを持つ側を挙げます。
-  片側にしか無い列、`children`、`parent`。
+  片側にしかない列、`children`、`parent`。
   分類の意味を動かす属性(`kind`、`min`、`max`、`max_length`、`keys`、親の `foreign_key` と `foreign_type`)。
-  片側のリストにしか無い値(テーブルの列でも、親の状態の列でも同じです)。
+  片側のリストにしかない値(テーブルの列でも、親の状態の列でも同じです)。
   片側だけがルールを走らせたときの `rule only in PROD` です。
 - 最初の例にあった `fines_cents >max`、`plan not listed`、その 2 つの列についてのルールのエラーは、ここにはありません。
   上限 5000 での `>max` は、6000 と 12000 を見分けられません。
@@ -993,7 +999,7 @@ members row rule=name:too_long {"name":"aaaaaaaaaaaaaaaaaaaaa","plan":"basic","s
 スイッチの違うファイルも断ります。
 それはコードではなく、人の選択で別の特徴を持つからです。
 
-### 2 回の本番スキャンのあいだの変化
+### 2 回の本番スキャンの結果を比較する
 
 本番の 2 回のスキャンを新しい方を先にして比べると、その月に何が増えたかの報告になります。
 1 か月後のコピーで、コードがニックネームと貸し出しのある gold の会員も作ったときは、次のとおりです。
@@ -1014,7 +1020,7 @@ members row rule=ok {"name":"aa","plan":"gold","status":"active","fines_cents":1
 差は、新しい会員とその貸し出しです。
 古いコードが残した gold の会員は今では `=gold` で `ok` になり、延滞料 9000 の会員は今では `max` で `ok` になりました。
 どちらも変わったのはコードだけなので、差にはなりません。
-どの分類を比べるか、片側にしか無い特徴がなぜ差にならないかは、[docs/decisions/0019-files-of-two-versions-of-the-code.md](docs/decisions/0019-files-of-two-versions-of-the-code.md) に書いています。
+どの分類を比べるか、片側にしかない特徴がなぜ差にならないかは、[docs/decisions/0019-files-of-two-versions-of-the-code.md](docs/decisions/0019-files-of-two-versions-of-the-code.md) に書いています。
 
 ## ルールを厳しくする前に
 
@@ -1077,7 +1083,7 @@ members.preferences not null: 0 -> 1-4
   両側で同じように不正な行は、行になりません。
   名前が空の会員がその例で、これはこの変更のせいではありません。
 - エラーの件数は、そのエラーを含む判定の件数を、ファイルが書いたとおりに足したものです。
-  変更の後、設定の無い会員は 2 人です。
+  変更の後、設定のない会員は 2 人です。
   1 人は新しい延滞料の上限を超え、もう 1 人は上限を超えたうえに、もう挙げられていないプランを持っています。
   1 から 4 行の判定が 2 つなので、2 から 8 行です。
   ファイルはエラーごとの件数を書きません。
@@ -1112,7 +1118,7 @@ members rule plan:inclusion: 1-4 -> 0
   テーブルの行を読んだあとに、コピーへの SQL 1 回で数えます。
   制約になるのは、まずコードの一意性のバリデーションです(`members uniqueness name`)。
   スコープがあれば ` scope a,b` が、サブクラスが宣言するものには ` of Class` が付きます。
-  次に、その側のスキーマが宣言していてコピーに無い NOT NULL(`members.preferences not null`)、一意のインデックス(`holds unique member_id`)、チェック制約(`loans check renewals_in_range`)、外部キー(`loans foreign key member_id`)です。
+  次に、その側のスキーマが宣言していてコピーにない NOT NULL(`members.preferences not null`)、一意のインデックス(`holds unique member_id`)、チェック制約(`loans check renewals_in_range`)、外部キー(`loans foreign key member_id`)です。
   条件付きの一意のインデックスと式への一意のインデックスは、`holds unique index NAME` と名前で呼びます。
   チェック制約も名前で呼び、式では呼びません。
   式にはリテラルが入りうるからです。
@@ -1137,7 +1143,7 @@ members rule plan:inclusion: 1-4 -> 0
   `if`、`unless`、レコードを取る `conditions`、`allow_blank`。
   関連の名前で指した属性には `association`。
   `normalizes`、enum、`encrypts` が型を飾る属性には `type`。
-  コピーに無いものには `no column` と `no table`。
+  コピーにないものには `no column` と `no table`。
   式への一意のインデックスと列の先頭部分への一意のインデックスには `expression` と `lengths`。
   コピーが断った問い合わせには `raised CLASS`。
   制約が比べるのは保存されている値で、`before_validation` が書くはずの値ではありません。
@@ -1207,7 +1213,7 @@ mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 0
   `not counted` に合うのも `any` だけです。
 - ファイルが書いた値と宣言した値の両方でありうる件数があれば、その宣言は合っています。
   `1-4` は `2`、`0-2`、`>0` に合い、`>0` は 0 以外のすべての件数に合います。
-- どの行も宣言していない違いは、`--declared` が無いときと同じく出します。
+- どの行も宣言していない違いは、`--declared` がないときと同じく出します。
   ファイルが合わない宣言は、両方の値を書いた `mismatch` の行になります。
   最後の行は、合った宣言の数です。
   宣言していない違いか合わない宣言があると、`compare` は 1 で終わります。
@@ -1216,7 +1222,7 @@ mismatch loans foreign key member_id: 0 -> 1-4, declared 0 -> 0
   ファイルが別の Observation で見る対象(`declared.md:3: members unique name is observed as x_constraint_broken, not x_row_invalid`)。
   2 回宣言した対象。
   どの形でもない値(`declared.md:3: "few" is no count, range such as 1-4, >N, or any`)。
-  そうした表の無いファイル。
+  そうした表のないファイル。
 
 `compare --json` は、違いを 1 つずつ JSON の 1 行で出します。
 宣言を独自の形式で読むツールのためです。
@@ -1271,7 +1277,7 @@ $ cat head.json.rows
 制約は、`--sample` を付けても部分のすべての行で数えます。
 抜き出しはキーのダイジェストで選ぶので、SQL では計算できないからです。
 再開したスキャンは、各テーブルの制約を 1 回だけ数え、`FILE.rows` を続きの場所まで切り詰めます。
-`--table NAME` は、モデルの無いテーブルについてスキーマの制約だけを読みます。
+`--table NAME` は、モデルのないテーブルについてスキーマの制約だけを読みます。
 ルールを宣言するのはコードだけだからです。
 `verdicts` が読まない特徴のスイッチ(`--no-rule`、`--no-children`、`--no-parents`、`--keys`、`--parents`)は断ります。
 
@@ -1356,7 +1362,7 @@ rowshape は、そうしたコピーを部分に分けて読み、そのファ�
 `--all` は、名前を挙げたモデルのあとに、アプリのすべてのモデルを読みます。
 各テーブルを 1 回ずつ、複数のクラスが使うテーブルは基底クラスで、名前の順に読みます。
 Rails のアプリは先に丸ごと読み込むので、まだどのコードも名前を出していないモデルも含まれます。
-`--table NAME` は、コードにモデルの無いテーブルを、スキャンが作るモデルを通して読みます。
+`--table NAME` は、コードにモデルのないテーブルを、スキャンが作るモデルを通して読みます。
 列はデータベースが宣言するとおりに読み、名前が `_id` で終わる列は reference とします。
 ルール、子の数、親は、コードだけが宣言するものなので、読みません。
 
@@ -1365,7 +1371,7 @@ Rails のアプリは先に丸ごと読み込むので、まだどのコード�
 ほかのテーブルは読んで書き出し、最後にコマンドは 1 で終わります。
 ファイルには、そのテーブルのそれ以外のものを何も入れません。
 エラーの前に読んだ行はテーブル全体のように読めてしまい、エラーのメッセージにはデータベースが行の値を入れることがあるからです。
-図書館アプリのカタログには、主キーの無いテーブル `visits`、コピーにテーブルの無いモデル `reviews`、古いコードが書いてどのモデルも読まないテーブル `legacy_fines` があります。
+図書館アプリのカタログには、主キーのないテーブル `visits`、コピーにテーブルのないモデル `reviews`、古いコードが書いてどのモデルも読まないテーブル `legacy_fines` があります。
 
 ```
 $ rowshape scan --all --table legacy_fines --out prod.json
@@ -1386,8 +1392,8 @@ visits error Rowshape::Error
 そのテーブルの差は分からないので、差の行は出さず、1 で終わります。
 `rows` と `absent` はそのテーブルを断り、`merge` はどれかのファイルが読めなかったテーブルを、読めなかったまま残します。
 親のテーブルが読めないテーブルも読まず、親を読んだときのエラーで名前を挙げます。
-コピーに無いのは親のテーブルで、キーが指す行ではありません。
-すべての行の親を `missing` とすると、本番には無い差になってしまうからです。
+コピーにないのは親のテーブルで、キーが指す行ではありません。
+すべての行の親を `missing` とすると、本番にはない差になってしまうからです。
 テーブルが受け取れない引数、つまり JSON の列でない `--keys` の列や、整数のキーが読めない範囲は、行を 1 つも読む前にスキャンを止めます。
 
 ### キーと部分
@@ -1450,7 +1456,7 @@ members rows=6 shapes=6
 範囲は端をつないでください。
 重なった範囲の 2 つのファイルは、重なった行を 2 回数えます。
 
-### 止めて、続ける
+### スキャンの中断と再開
 
 `--resume` は、スキャンの場所を、ファイルの隣のフォルダー `prod.json.checkpoint` に残します。
 テーブルごとに、最後に読んだ行のキー、読んだ行の数、テーブルを読み終えたか、そこまでの分類の組ごとの数を残します。
@@ -1472,9 +1478,9 @@ members rows=6 shapes=6
 できるファイルは、一度も止まらなかったスキャンのファイルと同じです。
 すべてのテーブルを読んでファイルを書いたら、フォルダーを消します。
 読めなかったテーブルは場所を残すので、次に `--resume` で走らせると、そのテーブルだけを読みます。
-コピーに無いテーブルのように、どの回にも読めないテーブルがあると、フォルダーは正確な数を持ったままファイルの隣に残ります。
+コピーにないテーブルのように、どの回にも読めないテーブルがあると、フォルダーは正確な数を持ったままファイルの隣に残ります。
 そのテーブルは `--except` で外してください。
-`--resume` の無いスキャンは、場所が残っているところでは始めず、`prod.json.checkpoint holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again` と伝えます。
+`--resume` のないスキャンは、場所が残っているところでは始めず、`prod.json.checkpoint holds the place of a scan that stopped: run with --resume to go on from it, or delete it to scan again` と伝えます。
 フラグを忘れただけで、何時間分もの行を読み直さないためです。
 `--no-rule`、`--no-parents`、別の `--parents`、別の `--from` のように、特徴や列や親や行の違うスキャンが残した場所は、何が違うかを挙げて断ります。
 親の状態の列は親のテーブルが宣言するとおりに読むので、コードが別の状態を列挙する前に残した場所も断ります。
@@ -1585,7 +1591,7 @@ Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as give
 ただし一意性のバリデーションは除きます。
 これは行ごとにテーブルに問い合わせ、そのエラー `taken` はほかの行によるもので、`rule` には入らないからです。
 飛ばすのはスキャンを走らせるファイバーの中だけなので、スキャンを走らせたコンソールでは、アプリのとおりにバリデーションが動きます。
-`bench/verdicts.rb` が読む図書館のコピーでは、どの 2 人の会員も同じ値を持たずインデックスも無い列への一意性のバリデーションが、1 行あたり 13 ms から 19 ms かかっていました。
+`bench/verdicts.rb` が読む図書館のコピーでは、どの 2 人の会員も同じ値を持たずインデックスもない列への一意性のバリデーションが、1 行あたり 13 ms から 19 ms かかっていました。
 20 万人の会員で 1 時間ほどです。
 厳しいルールで全会員のルールを読むのは、今は 14.5 秒です([docs/decisions/0022-a-uniqueness-validator-does-not-query-while-the-rule-is-read.md](docs/decisions/0022-a-uniqueness-validator-does-not-query-while-the-rule-is-read.md))。
 
@@ -1602,7 +1608,7 @@ Rowshape.plant(Member, members.row(shape))   # in a test: writes the row as give
 `Rails.env.production?` が true のところでは、`Rowshape::InProduction` を上げて何も書きません。
 [docs/decisions/0002-plant-below-the-attribute-types.md](docs/decisions/0002-plant-below-the-attribute-types.md) に、`insert!` が古い行をどう書き換えるかを記録しています。
 
-## 入れ方
+## インストール
 
 development と test のグループに足してください。
 
@@ -1634,8 +1640,8 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 ## 限界
 
 - ActiveRecord を通して読みます。
-  モデルの無いテーブルは、スキャンが作るモデルを通して読み(`--table`)、ルール、子の数、親は読みません。
-  主キーの無いテーブルは読みません。
+  モデルのないテーブルは、スキャンが作るモデルを通して読み(`--table`)、ルール、子の数、親は読みません。
+  主キーのないテーブルは読みません。
 - 分類は、その中の値については何も言いません。
   ある決まった値でだけ起きるバグには、別の特徴関数が要ります。
   `Rowshape::Features::_Function` がその継ぎ目です。
@@ -1652,7 +1658,7 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 - デフォルトスコープが隠す親は `hidden` です。
   ただし、その親に必須の `belongs_to` が出すエラーを、ルールは入れません。
   ほかの行を読むエラーをすべて入れないのと同じです。
-  今のテナントのようにリクエストを読むデフォルトスコープは、リクエストの無いスキャンのプロセスの中で読みます。
+  今のテナントのようにリクエストを読むデフォルトスコープは、リクエストのないスキャンのプロセスの中で読みます。
   そのスコープがすべての行を隠すなら、それを通る親はすべて `hidden` になります。
 - `--from` と `--to` は、どのテーブルも同じキーで区切ります。
   そのため `--all` の部分の大きさは、テーブルのキーの分かれ方しだいでそろいません。
