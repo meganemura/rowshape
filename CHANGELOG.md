@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `gaps` keeps comparing `not listed` and the rule when the same allowed values are repeated or reordered.
+- The RBS for `CLI.progress` accepts a writer such as `StringIO`.
+
 - The core signatures load without `hegeltest`. Load the optional `sig-hegel` signatures to type check `Rowshape::Hegel`; see the README for older versions of `hegeltest`.
 
 - The generated RBS marks `Rowshape::Source::ActiveRecord.concrete` private, matching Ruby.

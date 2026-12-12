@@ -251,6 +251,12 @@ members column nickname only in TEST
 
 Read these lines first: each is code that changed between the two scans. The gaps after them are compared only where both sides mean the same values by a class. `fines_cents >max` and `plan not listed` are gone from that run, because the bound and the list moved, and `rule ok` is not compared on `members`, because a validation moved. A column only one side has, such as `nickname`, is no gap. So when a difference line names a column you are deciding on, scan production again with today's code before you decide that the tests lack a class of it. A difference makes `gaps` exit 1 even with no gap.
 
+Reordering listed values or repeating one leaves the allowed values unchanged, so `not listed` and the rule are still compared. On the library app, changing the test file's list of plans from `["basic", "plus"]` to `["plus", "basic", "plus"]` kept this line:
+
+```text
+members feature plan not listed rows=1 echoes=1
+```
+
 ### 4. Decide each line
 
 For each `feature` and `candidate pair` line, decide one of three, and write down which and why in the decided file (below):

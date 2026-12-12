@@ -508,7 +508,7 @@ module Rowshape
       # @rbs return: bool
       def self.comparable?(ours, theirs, klass)
         return true if klass == Number::NOT_INTEGER
-        return list(ours).sort == list(theirs).sort if klass == NOT_LISTED
+        return list(ours).to_set == list(theirs).to_set if klass == NOT_LISTED
 
         list(theirs).include?(klass.delete_prefix("="))
       end

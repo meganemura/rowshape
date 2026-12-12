@@ -61,6 +61,16 @@ class ComparisonTest < Minitest::Test
     assert_equal [true, false], ["nil", "len 1 [ascii]"].map { comparable.(column("plan", :string), plan, _1) }
   end
 
+  def test_repeating_and_reordering_listed_values_keeps_the_class_and_rule_comparable
+    plan = column("plan", :string, listed: %w[basic plus])
+    prod = census(members(plan, children: []), shape(["plan", "not listed"], %w[rule plan:inclusion]))
+    tests = census(members(plan.with(listed: %w[plus basic plus]), children: []), shape(%w[plan =basic], %w[rule ok]))
+
+    assert_empty Rowshape::Comparison.differences(prod, tests)
+    gap = prod.gap(tests, comparable: Rowshape::Comparison.comparable(prod, tests))
+    assert_equal ["plan not listed", "rule plan:inclusion"], gap.features.keys.map(&:to_s)
+  end
+
   # The rule's errors come from the validations the declarations come
   # from, so an error on a column declared otherwise is not compared.
   def test_a_feature_only_one_side_can_hold_is_no_gap
@@ -121,7 +131,12 @@ class ComparisonTest < Minitest::Test
       kept = columns.zip(changes).filter_map do |column, change|
         case change
         when :keep then column
-        when :redeclare then Draw.column(tc, column.name).then { _1 == column ? nil : _1 } || column.with(max_length: 1 + column.max_length.to_i)
+        when :redeclare
+          # Lists such as [""] and ["", ""] declare the same values. Force
+          # a real change when the second draw only repeats or reorders them.
+          drawn = Draw.column(tc, column.name)
+          same = drawn.with(listed: column.listed) == column && drawn.listed&.to_set == column.listed&.to_set
+          same ? column.with(max_length: 1 + column.max_length.to_i) : drawn
         end
       end
       other = table.with(columns: kept)

@@ -66,16 +66,20 @@ module Rowshape
     # @rbs return: Integer
     def self.wrote: (ShapeFile file, String path, untyped out, ?also: String?) -> Integer
 
+    interface _Output
+      def puts: (String) -> void
+    end
+
     # A line on +err+ at most once a second: the table, the rows read from
     # it so far, and the rows per second since its scan began. A copy of
     # millions of rows takes minutes, and a scan that says nothing for
     # minutes cannot be told from one that hangs. A table's scan begins
     # with its first call, which a resumed scan makes with the rows read
     # before it stopped, so the rate counts the rows this run read.
-    # @rbs err: IO
+    # @rbs err: _Output
     # @rbs clock: ^() -> Float
     # @rbs return: ^(String, Integer) -> void
-    def self.progress: (IO err, ?^() -> Float clock) -> ^(String, Integer) -> void
+    def self.progress: (_Output err, ?^() -> Float clock) -> ^(String, Integer) -> void
 
     # Reads FILE against the grammar of a shape file, which every command
     # does as it reads one, and prints the strings that are no word of

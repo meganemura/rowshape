@@ -82,7 +82,12 @@ module Rowshape
           checks[parent.state(column)] ||= ->(klass) { !state.nil? && (klass == Parent::NONE || Kinds.comparable?(column, state, klass)) }
         end
       end
-      moved = table.columns.reject { other.column(_1.name) == _1 }.map(&:name)
+      # As in the difference lines, a list declares membership. Its order
+      # and repeated values cannot change a validation's verdict.
+      moved = table.columns.reject do |column|
+        twin = other.column(column.name)
+        twin && ATTRIBUTES.all? { column.public_send(_1) == twin.public_send(_1) } && column.listed&.to_set == twin.listed&.to_set
+      end.map(&:name)
       rule = ruled(theirs) != false
       # "ok" names no column, but it is every validation's verdict: where a
       # column both sides declare moved, a row one side's code refused can

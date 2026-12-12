@@ -165,13 +165,18 @@ module Rowshape
       file.unread.empty? ? 0 : 1
     end
 
+    # @rbs!
+    #   interface _Output
+    #     def puts: (String) -> void
+    #   end
+
     # A line on +err+ at most once a second: the table, the rows read from
     # it so far, and the rows per second since its scan began. A copy of
     # millions of rows takes minutes, and a scan that says nothing for
     # minutes cannot be told from one that hangs. A table's scan begins
     # with its first call, which a resumed scan makes with the rows read
     # before it stopped, so the rate counts the rows this run read.
-    # @rbs err: IO
+    # @rbs err: _Output
     # @rbs clock: ^() -> Float
     # @rbs return: ^(String, Integer) -> void
     def self.progress(err, clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) })
