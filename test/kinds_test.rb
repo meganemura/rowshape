@@ -83,6 +83,22 @@ class KindsTest < Minitest::Test
     assert_equal ["set", 0], [Rowshape::Kinds.classify(column("price", :other), 1.5), Rowshape::Kinds.smallest(column("price", :other), "set")]
   end
 
+  def test_a_date_is_midnight_utc_and_a_datetime_keeps_its_instant
+    date = Rowshape::Kinds::Moment.at(Date.new(2026, 12, 2))
+    assert_predicate date, :utc?
+    assert_equal Time.utc(2026, 12, 2), date
+
+    stamp = Time.iso8601("2026-12-02T00:03:04.123456789+09:00").to_datetime
+    assert_equal Time.iso8601("2026-12-01T15:03:04.123456789Z"), Rowshape::Kinds::Moment.at(stamp)
+
+    Hegel.test(test_cases: 100) do |tc|
+      offset = tc.draw(integers(min_value: -720, max_value: 840)) * 60
+      nanos = tc.draw(integers(min_value: 0, max_value: 999_999_999))
+      instant = Time.utc(2026, 12, 2) + Rational(nanos, 1_000_000_000)
+      assert_equal instant, Rowshape::Kinds::Moment.at(instant.getlocal(offset).to_datetime)
+    end
+  end
+
   def test_a_stored_value_that_reads_as_no_time_has_a_class_of_its_own
     opened = column("opened_at", :time)
     assert_equal(

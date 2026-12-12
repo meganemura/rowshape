@@ -137,8 +137,12 @@ module Rowshape
       def self.at(raw)
         case raw
         when ::String then parse(raw)
-        when ::DateTime then raw.to_time
-        when ::Date then ::Time.utc(raw.year, raw.month, raw.day)
+        when ::Date
+          # Date#to_date returns self. A DateTime is also a Date, but
+          # converting it to a date would discard its clock and offset.
+          return raw.to_time unless raw.to_date.equal?(raw)
+
+          ::Time.utc(raw.year, raw.month, raw.day)
         else raw.respond_to?(:to_time) ? raw.to_time : nil
         end
       end
