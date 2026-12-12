@@ -299,7 +299,7 @@ module Rowshape
         children = JSON.generate(census.table.children)
         parents = census.table.parents.map { "        #{JSON.generate(_1.declared)}" }
         constraints = census.constraints.map { "        #{JSON.generate(written(_1))}" }
-        sample = "      \"sample\": #{census.sample},\n" if census.sample
+        sample = census.sample ? "      \"sample\": #{census.sample},\n" : ""
         [name, "    #{JSON.generate(name)}: {\n#{sample}      \"columns\": #{list(columns, 6)},\n      \"children\": #{children},\n      \"parents\": #{list(parents, 6)},\n      \"constraints\": #{list(constraints, 6)},\n      \"shapes\": #{list(shapes, 6)}\n    }"]
       end
       failed = unread.map { |name, error| [name, "    #{JSON.generate(name)}: {\n      \"error\": #{JSON.generate(error)}\n    }"] }

@@ -812,7 +812,7 @@ module Rowshape
         named = [attribute, *scope]
         return if named.any?(&left_out)
 
-        of = " of #{declaring.name}" if declaring < model
+        of = declaring < model ? " of #{declaring.name}" : ""
         name = "#{model.table_name} uniqueness #{attribute}#{" scope #{scope.join(",")}" unless scope.empty?}#{of}"
         conditions = options[:conditions]
         reason = if options[:if] then "if"
@@ -1130,7 +1130,7 @@ module Rowshape
       # make, text or several columns, is the test's to give in +row+, and
       # the database refuses the row without it.
       # @rbs model: untyped
-      # @rbs row: Hash[String, untyped]
+      # @rbs row: Hash[String | Symbol, untyped]
       # @rbs return: untyped
       def self.plant(model, row)
         raise InProduction, "Rowshape.plant writes rows that today's code does not make, and a production database is no place for them" if production?

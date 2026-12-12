@@ -181,6 +181,8 @@ class PartsTest < Minitest::Test
       alone = write.("alone.json", Rowshape.scan([Member], children: false))
       sampled = write.("sampled.json", Rowshape.scan([Member], sample: 2))
       loans = write.("loans.json", Rowshape.scan([Loan]))
+      # The first file need not hold the table that differs.
+      assert_equal "members differs: sample none in #{plain}, 1/2 in #{sampled}", assert_raises(Rowshape::Error) { Rowshape.merge([loans, plain, sampled]) }.message
       orphans = write.("orphans.json", Rowshape.scan([Loan], parents: false))
       deleted = write.("deleted.json", Rowshape.scan([Loan], parent_columns: ["loans.member.deleted_at"]))
       assert_equal "members differs: sample none in #{plain}, 1/2 in #{sampled}", assert_raises(Rowshape::Error) { Rowshape.merge([plain, sampled]) }.message

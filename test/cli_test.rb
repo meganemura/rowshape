@@ -131,6 +131,16 @@ class CLITest < Minitest::Test
     JSONL
   end
 
+  def test_rows_omits_every_optional_field_when_the_scan_read_none
+    path = File.join(@dir, "minimal.json")
+    _, err, status = rowshape("scan", "Loan", "--counts", "hidden", "--no-rule", "--no-children", "--no-parents", "--out", path)
+    assert_equal [0, ""], [status, err]
+    out, err, status = rowshape("rows", path, "loans")
+    assert_equal [0, ""], [status, err]
+    refute_empty out
+    out.each_line { assert_equal %w[shape row], JSON.parse(_1).keys }
+  end
+
   def test_absent_prints_pairs_no_row_holds
     now, = scan("now.json", @now)
     assert_equal [<<~TEXT, "", 0], rowshape("absent", now, "loans", "--min-expected", "0.7")
@@ -454,6 +464,16 @@ class CLITest < Minitest::Test
     progress = Rowshape::CLI.progress(err, -> { times.shift || raise("the clock ran out") })
     [["members", 0], ["members", 1000], ["members", 2000], ["members", 3000], ["members", 5000], ["loans", 0], ["loans", 1000], ["loans", 4000]].each { progress.call(*_1) }
     assert_equal "members rows=2000 rows/s=2000\nmembers rows=5000 rows/s=2000\nloans rows=4000 rows/s=3333\n", err.string
+  end
+
+  def test_an_error_loading_the_app_is_not_a_missing_model
+    config = File.join(@dir, "config")
+    Dir.mkdir(config)
+    File.write(File.join(config, "environment.rb"), 'raise NameError, "internal detail"')
+    path = File.join(@dir, "x.json")
+    assert_equal ["", "NameError loading config/environment.rb\n", 1], rowshape("scan", "Member", "--out", path, chdir: @dir)
+    refute File.exist?(path)
+    assert_equal ["", "no model Catalog::Patron\n", 1], rowshape("scan", "Catalog::Patron", "--out", path)
   end
 
   def test_mistakes_are_named

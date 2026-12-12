@@ -168,6 +168,12 @@ class PlantTest < Minitest::Test
     assert_equal [40, 41], [Rowshape.plant(Notice, {"id" => 40, "copies" => 1}).id, Rowshape.plant(Notice, {"copies" => 1}).id]
   end
 
+  def test_symbol_and_string_keys_name_the_same_columns_including_the_primary_key
+    record = Rowshape.plant(Notice, {id: 40, "copies" => 2})
+    assert_equal [40, 2], [record.id, record.copies]
+    assert_equal 3, Rowshape.plant(Notice, {copies: 3}).copies
+  end
+
   def test_a_name_that_is_no_column_is_refused
     error = assert_raises(Rowshape::Error) { Rowshape.plant(Notice, {"copies" => 1, "title" => "a"}) }
     assert_equal "notices has no column title", error.message

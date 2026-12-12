@@ -92,6 +92,22 @@ class CensusTest < Minitest::Test
     ], gap.lines(all: true).grep(/ candidate /)
   end
 
+  def test_counting_an_empty_part_changes_no_count_or_gap_line
+    table = Rowshape::Table.new(name: "notices", columns: [column("copies", :other)])
+    present = shape(%w[copies set])
+    empty = Rowshape::Census.count(table, [])
+    assert_equal 0, empty.rows
+    Hegel.test(test_cases: 30) do |tc|
+      count = tc.draw(integers(min_value: 1, max_value: 100))
+      census = Rowshape::Census.count(table, Array.new(count, present))
+      assert_equal census, empty + census
+      assert_equal census, census + empty
+      gap = census - empty
+      assert_equal ["notices feature copies set rows=#{count}", 'notices row {"copies":0}'], gap.lines
+      assert_equal ["notices feature copies set", 'notices row {"copies":0}'], gap.lines(counts: false)
+    end
+  end
+
   def test_queries_on_a_small_census
     census = Rowshape::Census.new(table: TABLE, counts: {
       shape(%w[a x], %w[b x], %w[c x], %w[rule ok]) => 40,

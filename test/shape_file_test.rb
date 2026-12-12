@@ -42,6 +42,16 @@ class ShapeFileTest < Minitest::Test
     JSON
   end
 
+  def test_a_sample_is_written_only_for_the_table_read_as_a_sample
+    whole = Rowshape::Census.empty(Rowshape::Table.new(name: "members", columns: []))
+    part = Rowshape::Census.empty(Rowshape::Table.new(name: "loans", columns: [])).with(sample: 2)
+    file = Rowshape::ShapeFile.new(tables: {"loans" => part, "members" => whole})
+    tables = JSON.parse(file.to_json).fetch("tables")
+    assert_equal 2, tables.fetch("loans").fetch("sample")
+    refute tables.fetch("members").key?("sample")
+    assert_equal file.to_json, Rowshape::ShapeFile.parse(file.to_json).to_json
+  end
+
   def test_a_file_of_another_kind_is_refused
     assert_equal "not a rowshape file: version 6, expected 8", assert_raises(Rowshape::Error) { Rowshape::ShapeFile.parse(%q({"version":6})) }.message
     assert_equal 'not a rowshape file: table t column a has an unknown kind "money"', assert_raises(Rowshape::Error) {

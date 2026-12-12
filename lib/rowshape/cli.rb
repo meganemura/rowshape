@@ -220,10 +220,13 @@ module Rowshape
       file = Rowshape.load(path)
       census = file.table(name)
       census.smallest_rows.each do |shape, row|
-        count = %("count":#{census.counts.fetch(shape)},) unless file.scan.hidden?
-        children = %(,"children":#{JSON.generate(census.children(shape))}) unless census.table.children.empty?
-        parents = %(,"parents":#{Rowshape.json(census.parents(shape))}) unless census.table.parents.empty?
-        out.puts %({#{count}"shape":#{JSON.generate(shape.to_h)},"row":#{Rowshape.json(row)}#{children}#{parents}})
+        fields = [] #: Array[String]
+        fields << %("count":#{census.counts.fetch(shape)}) unless file.scan.hidden?
+        fields << %("shape":#{JSON.generate(shape.to_h)})
+        fields << %("row":#{Rowshape.json(row)})
+        fields << %("children":#{JSON.generate(census.children(shape))}) unless census.table.children.empty?
+        fields << %("parents":#{Rowshape.json(census.parents(shape))}) unless census.table.parents.empty?
+        out.puts "{#{fields.join(",")}}"
       end
       0
     end
@@ -272,8 +275,10 @@ module Rowshape
       names = args.drop(2)
       prod, test = Rowshape.load(prod_path), Rowshape.load(test_path)
       decided = decided&.then { Decided.read(_1) }
-      what, ours, theirs = prod.scan.difference(test.scan, %i[columns rule children parents])
-      raise Error, "scan differs: #{what} #{ours} in #{prod_path}, #{theirs} in #{test_path}" if what
+      if (difference = prod.scan.difference(test.scan, %i[columns rule children parents]))
+        what, ours, theirs = difference
+        raise Error, "scan differs: #{what} #{ours} in #{prod_path}, #{theirs} in #{test_path}"
+      end
 
       known_names = prod.tables.keys | prod.unread.keys | test.unread.keys
       missing = names.find { !known_names.include?(_1) }
@@ -412,7 +417,10 @@ module Rowshape
       declared = declared&.then { Verdicts::Declared.read(_1) }
       differences = Verdicts.compare(base, head, base_path:, head_path:, combinations:)
       files = [[base_path, base], [head_path, head]] #: Array[[String, ShapeFile]]
-      unread = files.flat_map { |path, file| file.unread.sort.map { |name, error| [name, error, path] } }
+      unread = [] #: Array[[String, String, String]]
+      files.each do |path, file|
+        file.unread.sort.each { |name, error| unread << [name, error, path] }
+      end
       left_out = unread.map(&:first)
       known = ->(target) { !left_out.include?(target[/\A[^ .]+/]) }
       differences = differences.select { known.call(_1.target) }
@@ -519,10 +527,18 @@ module Rowshape
       environment = ::File.expand_path("config/environment.rb")
       raise Error, "no config/environment.rb in #{Dir.pwd}; run rowshape in the root of the app" unless ::File.exist?(environment)
 
-      require environment
-      names.map { |name| Object.const_get(name) }
-    rescue NameError => e
-      raise Error, "no model #{e.name}"
+      # An exception during boot need not name a constant at all. Only
+      # after the app loads do we know which model we were looking for.
+      begin
+        require environment
+      rescue NameError => e
+        raise Error, "#{Grammar.named(e.class)} loading config/environment.rb"
+      end
+      names.map do |name|
+        Object.const_get(name)
+      rescue NameError
+        raise Error, "no model #{name}"
+      end
     end
 
     # @rbs args: Array[String]

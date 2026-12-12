@@ -51,6 +51,12 @@ bundle install
 
 Run the scan in the root of the app, against the copy. It loads `config/environment.rb`, reads every row of each model you name in key order, and refuses to write. Name the model of every table whose rows you care about, or read every model of the app with `--all`. `--table NAME` reads a table no model reads, such as one older code wrote, as the database declares its columns, with no rule, no children, and no parents.
 
+If the app raises a name error as it loads, check its boot configuration before changing the model list. A missing model names the whole constant you asked for. For example, the library app has no `Catalog::Patron`:
+
+```text
+no model Catalog::Patron
+```
+
 Write the shape files under `tmp/`, which git ignores in a Rails app, until a person has read them (see "What the shape file holds"):
 
 ```sh

@@ -43,7 +43,7 @@ module Rowshape
     def self.count(table, shapes)
       counts = Hash.new(0) #: Hash[Shape, Integer]
       shapes.each { counts[_1] += 1 }
-      new(table:, counts: counts.to_h, sample: nil, constraints: [])
+      new(table:, counts:, sample: nil, constraints: [])
     end
 
     # @rbs table: Table
@@ -202,8 +202,10 @@ module Rowshape
     # @rbs other: Census
     # @rbs return: Census
     def +(other)
-      what, ours, theirs = difference(other)
-      raise Error, "#{table.name} differs: #{what} #{ours} in one, #{theirs} in the other" if what
+      if (mismatch = difference(other))
+        what, ours, theirs = mismatch
+        raise Error, "#{table.name} differs: #{what} #{ours} in one, #{theirs} in the other"
+      end
 
       added = constraints.each_with_index.map { |constraint, at| constraint + other.constraints.fetch(at) }
       with(counts: counts.merge(other.counts) { |_, mine, yours| mine + yours }, constraints: added)
@@ -234,8 +236,8 @@ module Rowshape
         attribute, value = mine.find { |key, held| yours.fetch(key) != held }
         return ["parent #{name} #{attribute}", JSON.generate(value), JSON.generate(yours.fetch(attribute))] if attribute
 
-        columns = columns_difference("parent #{name} ", parent.columns, theirs.fetch(name).columns)
-        return columns if columns
+        parent_columns = columns_difference("parent #{name} ", parent.columns, theirs.fetch(name).columns)
+        return parent_columns if parent_columns
       end
       ours, theirs = constraints.map(&:name), other.constraints.map(&:name)
       return ["constraints", listed(ours), listed(theirs)] if ours != theirs
@@ -415,10 +417,16 @@ module Rowshape
     # @rbs counts: bool
     # @rbs return: Array[String]
     def lines(all: false, counts: true)
-      rows = ->(count) { " rows=#{count}" if counts }
-      echoes = ->(count) { " echoes=#{count}" if count.positive? }
-      (singles(all) + groups(all)).map { |item, count, echoed| "#{key(item)}#{rows.call(count)}#{echoes.call(echoed)}" } +
-        shapes.map { |shape| "#{census.table.name} row #{"rule=#{shape.rule} " if shape.rule}#{Rowshape.json(census.row(shape))}#{beside(shape)}" }
+      facts = (singles(all) + groups(all)).map do |item, count, echoed|
+        line = key(item)
+        line << " rows=#{count}" if counts
+        line << " echoes=#{echoed}" if echoed.positive?
+        line
+      end
+      facts + shapes.map do |shape|
+        rule = shape.rule
+        "#{census.table.name} row #{rule ? "rule=#{rule} " : ""}#{Rowshape.json(census.row(shape))}#{beside(shape)}"
+      end
     end
 
     # Each line lines prints for a feature or a pair, without rows= and
@@ -497,9 +505,10 @@ module Rowshape
     # @rbs shape: Shape
     # @rbs return: String
     def beside(shape)
-      children = " children=#{JSON.generate(census.children(shape))}" unless census.table.children.empty?
-      parents = " parents=#{Rowshape.json(census.parents(shape))}" unless census.table.parents.empty?
-      "#{children}#{parents}"
+      text = +""
+      text << " children=#{JSON.generate(census.children(shape))}" unless census.table.children.empty?
+      text << " parents=#{Rowshape.json(census.parents(shape))}" unless census.table.parents.empty?
+      text
     end
 
     # The features grouped by the shapes that hold them, or each alone

@@ -52,6 +52,16 @@ class VerdictsCLITest < Minitest::Test
 
   def path(name) = File.join(@dir, name)
 
+  def test_compare_names_the_table_error_and_file_on_each_unread_side
+    %w[base head].each do |side|
+      Rowshape::ShapeFile.new(tables: {}, unread: {"members" => "ActiveRecord::StatementInvalid"}, scan: Rowshape::Scan::VERDICTS).write(path("#{side}.json"))
+    end
+    assert_equal [<<~TEXT, "", 1], rowshape("compare", "base.json", "head.json")
+      members error ActiveRecord::StatementInvalid in base.json: its rows were not read
+      members error ActiveRecord::StatementInvalid in head.json: its rows were not read
+    TEXT
+  end
+
   # The verdicts of both sides, as base.json and head.json.
   def both
     out, err, status = rowshape("verdicts", "Member", "Loan", "Hold", "--out", path("base.json"), chdir: APP, schema: @base_schema)

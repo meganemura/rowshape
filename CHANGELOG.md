@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The CLI distinguishes a name error while loading the app from a missing model, and names the full model path when lookup fails.
+
+- The RBS for `Rowshape.plant` accepts symbol and string column names in the same row, including primary keys.
+
 - `gaps` keeps comparing `not listed` and the rule when the same allowed values are repeated or reordered.
 - The RBS for `CLI.progress` accepts a writer such as `StringIO`.
 

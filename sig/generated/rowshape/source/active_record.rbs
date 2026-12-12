@@ -691,9 +691,9 @@ module Rowshape
       # make, text or several columns, is the test's to give in +row+, and
       # the database refuses the row without it.
       # @rbs model: untyped
-      # @rbs row: Hash[String, untyped]
+      # @rbs row: Hash[String | Symbol, untyped]
       # @rbs return: untyped
-      def self.plant: (untyped model, Hash[String, untyped] row) -> untyped
+      def self.plant: (untyped model, Hash[String | Symbol, untyped] row) -> untyped
 
       # +model+'s rows without the default scope, with each column as the
       # driver can hand it over whole: on MySQL, a time column as the text

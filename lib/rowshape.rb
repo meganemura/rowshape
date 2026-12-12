@@ -390,19 +390,23 @@ module Rowshape
       file = load(path)
       scans << [path, file.scan]
       first_path, kept = scans.fetch(0)
-      what, ours, theirs = kept.difference(file.scan)
-      raise Error, "scan differs: #{what} #{ours} in #{first_path}, #{theirs} in #{path}" if what
+      if (difference = kept.difference(file.scan))
+        what, ours, theirs = difference
+        raise Error, "scan differs: #{what} #{ours} in #{first_path}, #{theirs} in #{path}"
+      end
 
       file.unread.each { |name, error| unread[name] ||= error }
       file.tables.each do |name, census|
-        seen = tables[name]
-        unless seen
+        unless tables.key?(name)
           first[name] = path
           tables[name] = census
           next
         end
-        what, ours, theirs = seen.difference(census)
-        raise Error, "#{name} differs: #{what} #{ours} in #{first.fetch(name)}, #{theirs} in #{path}" if what
+        seen = tables.fetch(name)
+        if (difference = seen.difference(census))
+          what, ours, theirs = difference
+          raise Error, "#{name} differs: #{what} #{ours} in #{first.fetch(name)}, #{theirs} in #{path}"
+        end
 
         tables[name] = seen + census
       end
@@ -418,7 +422,7 @@ module Rowshape
   # It is the one method of rowshape that writes, and it refuses to run in
   # production.
   # @rbs model: untyped
-  # @rbs row: Hash[String, untyped]
+  # @rbs row: Hash[String | Symbol, untyped]
   # @rbs return: untyped
   def self.plant(model, row) = Source::ActiveRecord.plant(model, row)
 
