@@ -63,4 +63,6 @@ ln -s "$(bundle info --path rowshape)/skills/rowshape" .claude/skills/rowshape
 
 MIT. See [LICENSE](LICENSE).
 
+---
+
 [Japanese](README.ja.md)

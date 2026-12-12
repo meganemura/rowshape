@@ -296,3 +296,7 @@ end
 ```
 
 These RSpec lines were not run: rowshape's development bundle has no RSpec. Before you trust a file they write, check that it holds a shape that only one example makes. [docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md](../../docs/decisions/0021-the-tests-shapes-are-recorded-while-they-run.md) records why the recorder reads tables rather than statements, and why its counts are not row counts.
+
+---
+
+[Japanese](README.ja.md)

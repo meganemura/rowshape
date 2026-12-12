@@ -276,3 +276,7 @@ A key can be a value, such as an email that is a key, so keep the file on the ma
 `verdicts` reads the copy as `scan` does, with `--all`, `--table`, `--except`, `--from` and `--to`, `--sample`, `--batch`, `--resume`, `--pause`, `--counts hidden`, and `--progress`, and `merge` adds up the files of its parts. A constraint is counted on every row of the part, with `--sample` too, because a sample is chosen by a digest of the key, which SQL cannot compute. A resumed scan counts each table's constraints once, and cuts `FILE.rows` back to the place it goes on from. `--table NAME` reads the constraints of the schema alone on a table with no model, because only code declares a rule. The switches of the features `verdicts` does not read, `--no-rule`, `--no-children`, `--no-parents`, `--keys`, and `--parents`, are refused.
 
 On the library copy of 800,000 rows that `bench/verdicts.rb` reads, `verdicts Member Loan` with the stricter rules took 30 to 36 seconds in three runs, where the scan of the rule alone took 40 to 43: a file of verdicts holds no class of a column. Its five constraints took about 0.2 seconds together, from 0.01 to 0.09 seconds each, and a uniqueness validator SQL counts took 0.08 seconds, 0.10 with a scope, and 0.30 with conditions ([docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md](../../docs/decisions/0023-a-change-of-the-rules-is-counted-on-the-copy.md)).
+
+---
+
+[Japanese](README.ja.md)
