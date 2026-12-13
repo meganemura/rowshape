@@ -16,7 +16,7 @@ Add it to the development and test groups:
 gem "rowshape", group: [:development, :test]
 ```
 
-It needs Ruby 3.3 or later and has no runtime dependency. The scan uses the app's own ActiveRecord. `require "rowshape/hegel"` needs `hegeltest` in the test bundle.
+It needs Ruby 3.4 or later and has no runtime dependency. The scan uses the app's own ActiveRecord. `require "rowshape/hegel"` needs `hegeltest` in the test bundle.
 
 The core RBS loads with `library "rowshape"` in a Steep target. For `rowshape/hegel`, also add `library "hegeltest"` and `signature "path/to/rowshape/sig-hegel"`, replacing `path/to/rowshape` with the output of `bundle info --path rowshape`. This gives `Rowshape::Hegel.rows` the type `Hegel::Generator[Rowshape::Hegel::Row]` with hegeltest 0.5.8. If your version declares `Generator` without a type parameter, as 0.1.1 does, use `signature "path/to/rowshape/sig-hegel/generated", "path/to/rowshape/sig-hegel-legacy"` instead of the single signature directory.
 

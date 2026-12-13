@@ -15,7 +15,7 @@ Gem::Specification.new do |spec|
     "bug_tracker_uri" => "#{spec.homepage}/issues",
     "rubygems_mfa_required" => "true"
   }
-  spec.required_ruby_version = ">= 3.3.0"
+  spec.required_ruby_version = ">= 3.4.0"
   # The skill ships with the gem, so an app can link the copy that matches
   # the version it bundles.
   spec.files = Dir["lib/**/*.rb", "sig/**/*.rbs", "sig-hegel/**/*.rbs", "sig-hegel-legacy/*.rbs", "exe/*", "skills/**/*", "README.md", "README.ja.md", "LICENSE", "CHANGELOG.md"]

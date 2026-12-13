@@ -18,7 +18,7 @@ development と test のグループに足してください。
 gem "rowshape", group: [:development, :test]
 ```
 
-Ruby 3.3 以上で動き、実行時の依存はありません。
+Ruby 3.4 以上で動き、実行時の依存はありません。
 スキャンはアプリ自身の ActiveRecord を使います。
 `require "rowshape/hegel"` には、テストのバンドルに `hegeltest` が要ります。
 

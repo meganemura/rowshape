@@ -4,7 +4,7 @@ source "https://rubygems.org"
 
 gemspec
 
-gem "minitest", "6.0.6"
+gem "minitest", "6.1.0"
 # The tests read rows through ActiveRecord from SQLite, the way a host app
 # hands them to the scan.
 gem "activerecord", "8.1.4.1"
