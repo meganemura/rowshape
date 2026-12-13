@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        ruby: [ "3.3", "3.4", "4.0" ]
+        ruby: [ "3.4", "4.0" ]
     # The SQLite run needs neither database driver.
     env:
       BUNDLE_WITHOUT: databases
